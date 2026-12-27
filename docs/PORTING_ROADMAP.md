@@ -434,7 +434,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`components/features/Wardrobe/*`（18 个组件）、`lib/wardrobe/*`（约 6,000+ 行）、`useWardrobe.ts`（540）、`useWardrobeData.ts`、`public/data/wardrobe/`（50 MB）。
 - **产出**：`xyz-app::screens::wardrobe` + `xyz-core::wardrobe`。
 - **验收**：页签 8 验收点全过；201/201 对拍；缩略图 LRU；内存达标。
-- **状态**：⏳ 待开始。
+- **状态**：🚧 进行中（2026-12-27）：`xyz-core::wardrobe` 数据层（`WardrobeData::load` 读 20 个 JSON + 一次性索引）+ 引擎基础模块 `rng`（CPython MT19937 逐位复刻，含 CPython 参考向量单测）/`slots`/`weights`/`nsfw`/`link`/`outfit_triplet`/`overrides`/`mutex`/`levels`/`characters`/`scenes` 已落地，45 条单测全绿。**剩余**：draw 管线（`draw.ts` 1,454 行 + `sanitize.ts`/`posePack.ts`/`outfitStyle.ts`/`collect.ts`/`duo.ts`/`near.ts`/`repair.ts`/`skinMoisture.ts`/`sceneClothing.ts`/`outfitLibrary.ts`/`text.ts`，约 3,500 行 TS）→ 201 例对拍（`parity.json` + `parity-random.json` 的 `text`/`tags`/`level_num`/`dropped`/`state` 全等）→ `xyz-app::screens::wardrobe`（18 组件原生 UI + 页签 8 验收点 + 缩略图 LRU + 内存实测）。
 
 ### S2.17 Anima 工作台
 - **输入**：`WorkbenchPanel.tsx`、`lib/wardrobe/workbench.ts`、`useAnimaComposer.ts`。
