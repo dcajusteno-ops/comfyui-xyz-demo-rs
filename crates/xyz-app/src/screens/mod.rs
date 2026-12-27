@@ -21,6 +21,7 @@ pub mod prompt;
 pub mod sheet;
 pub mod tagging;
 pub mod text;
+pub mod wardrobe;
 pub mod wheel;
 pub mod workbench;
 pub mod xyz;
@@ -42,13 +43,14 @@ pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: T
         TabId::Slots => wheel::show(ui, &mut cx, state),
         TabId::Wd14 => tagging::show(ui, &mut cx, state),
         TabId::Text => text::show(ui, &mut cx, state),
+        TabId::Wardrobe => wardrobe::show(ui, &mut cx, state),
         TabId::Workbench => workbench::show(ui, &mut cx, state),
         TabId::Xyz => xyz::show(ui, &mut cx, state),
-        _ => placeholder_panel(ui, &mut cx, tab, "原生界面迁移中（Phase 2）"),
     }
 }
 
 /// 占位面板（未迁移页签）：标题 + 图标 + 说明。
+#[allow(dead_code)]
 pub fn placeholder_panel(ui: &mut Ui, cx: &mut UiCtx, tab: TabId, note: &str) {
     let theme = cx.theme;
     let width = ui.available_width();

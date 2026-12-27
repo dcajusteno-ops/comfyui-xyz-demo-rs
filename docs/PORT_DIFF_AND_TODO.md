@@ -135,7 +135,7 @@
 | P2-45 | Anima 基础表单 | 模型栈（UNET/CLIP/CLIP 类型/VAE 下拉，离线时退化为文本输入）+ 3 列基础表单 + 正反向提示词 + LoRA 列表；无提示词侧栏/通配符助手/提示词 lint | 近似（记录） |
 | P2-46 | Anima 图生图 | 参考图上传（rfd）+ 缩放策略/裁剪位置/缩放方式/重绘强度；未迁移拖放上传与参考图缩略图预览 | 近似（记录） |
 | P2-47 | Anima 修复面板 | 5 个修复面板按阶段开关显示（检测器/guide/max/steps/cfg/denoise/阈值/扩张/羽化/裁剪系数/采样器/调度器/独立正向提示词）；sam_* / noise_mask_feather / tiled_* / inpaint_model 等高级字段按默认值写入工作流，未在界面暴露 | 近似（记录） |
-| P2-48 | Anima 词库/造型台按钮 | 底部「词库」「造型台」按钮在 S2.15/S2.16 迁移前点击提示 toast | 待迁移（记录） |
+| P2-48 | Anima 词库/造型台按钮 | 底部「词库」切到 Anima 词库页签（S2.15）、「造型台」切到造型台页签（S2.16） | 完成 |
 | P2-49 | Anima 通配符 | 与前端一致：Anima 工作流只展开 `{a|b}` 动态提示词，不展开 `__wildcards__`（前端 `buildAnimaPrompt` 不传 registry）；开启「通配符节点」阶段时生成 `ImpactWildcardProcessor` | 近似（记录） |
 | P2-50 | Anima 预设条 | 应用/保存/删除（target=anima，存 `comfyui_presets`）；改名/导出/导入在默认生图页签预设条操作 | 近似（记录） |
 | P2-51 | 三视图 LoRA 检索 | 进入页签时 GET `/comfy/api/lm/loras/list?page=1&page_size=100&sort_by=name&search=sheet&fuzzy_search=true&fuzzy=true`，空结果再按 `folder=AnimaLora/三视图` 兜底；失败降级为按相对路径挂载；「重新检索」手动重试（与 `useSheetLora` 一致） | 近似（记录） |
@@ -158,7 +158,7 @@
 | P2-68 | 图片识别页签布局 | 单图/批量表单为 2 列网格（对齐 `.form-grid.two`），批量目录行按子目录 chips 动态增高；输出框为只读文本 + 复制按钮（未迁移 textarea 选中复制，可用复制按钮）；任务卡 tags 折叠时按 40px 裁剪 | 近似（记录） |
 | P2-69 | LoRA 视频预览 | 原生界面不播放视频：卡片封面与示例媒体中的视频显示占位（「视频预览」/「视频示例（原生界面不播放）」），不加载视频帧 | 近似（记录） |
 | P2-70 | LoRA NSFW 模糊 | 用深色遮罩 + 「R-rated Content / NSFW R / Show」替代 CSS blur（不绘制原图），点击 Show 或卡片 Eye 切换后显示原图；阈值读设置 `blur_mature_content`/`blur_mature_content_level` | 近似（记录） |
-| P2-71 | LoRA 插入目标 dataset/wardrobe | 详情弹窗 6 个插入按钮中「数据集」已接线（S2.19：写入 `dataset_tab.params` 当前模型族 LoRA 列表并持久化；触发词写入 `trigger`），「造型台」仍 toast 提示未迁移（S2.16 落地后接线），其余目标（默认/多人/高修/Anima/三视图）写入对应 params 并持久化 | 部分完成（剩 S2.16） |
+| P2-71 | LoRA 插入目标 dataset/wardrobe | 详情弹窗 6 个插入按钮全部接线：默认/多人/高修/Anima/三视图/数据集写入对应 params 并持久化（数据集触发词写入 `trigger`）；「造型台」写入 `wardrobe.generation.params.base.loras` 并持久化（S2.16），触发词追加到造型台 `manual_triggers`（截断 60） | 完成 |
 | P2-72 | LoRA 设置 API Base URL | 字段可编辑但保存时忽略并 toast 提示（本地服务固定 `/comfy` 反代），其余字段（示例图目录/LoRA 语法格式/模糊限制色/阈值/翻译 provider 与密钥）保存到 `/comfy/api/lm/settings` | 近似（记录） |
 | P2-73 | LoRA 触发词头部按钮 | 触发词面板头部按钮改为 `horizontal_wrapped` 左到右排列（不右对齐），避免窄卡片溢出 | 近似（记录） |
 | P2-74 | LoraChips 卡片式选择器 | 未替换现有生成页签的 LoRA 行编辑（默认/多人/高修/Anima/三视图仍用行编辑），LoRA 管理页提供 6 个插入按钮 | 近似（记录） |
@@ -171,7 +171,7 @@
 | P2-81 | Danbooru 请求 | 原生端用 reqwest 直连 `danbooru.donmai.us/posts.json`（`Accept: application/json` + `User-Agent: reqwest/0.12.28`，Cloudflare 对其它 UA 回 403）；429/5xx/网络错误重试 3 次（600ms×attempt），422 立即失败；图片经本地 `/xyz/anima/image` 代理加载，失败按候选档位回退 | 近似（记录） |
 | P2-82 | Anima 拼接台/抽卡布局 | 宽屏两列（拼接台右栏 340px、抽卡左栏 430px、Danbooru 左栏 380px），<1180px 堆叠；右侧预览不吸顶（随页面滚动）；「送入工作台」写入 `comfyui_workbench` 并切到工作台页签（S2.17 落地界面） | 近似（记录） |
 | P2-83 | Anima 词库截图钩子 | 新增 `XYZ_SHOTS_ANIMA_VIEW/SECTION/SEARCH/COMPOSER/GACHA/DANBOORU` 环境变量用于截图种子；`TabId::AnimaLibrary` 截图等待帧上限 600（等待远程缩略图/代理图） | 近似（记录） |
-| P2-84 | 工作台「← 造型台上一轮」数据源 | 读 `comfyui_wardrobe_state.lastResult.slots`（S2.16 落地前由 ui-state 原样保存到 `AppState::wardrobe_state`；S2.16 落地后改为类型化造型台状态，字段语义不变）；`slots` 缺失/非对象/空对象时 toast info「造型台还没有结果」 | 近似（记录） |
+| P2-84 | 工作台「← 造型台上一轮」数据源 | 读 `comfyui_wardrobe_state.lastResult.slots`（S2.16 起由类型化 `WardrobeState::ui.last_result.slots` 提供，字段语义不变）；`slots` 缺失/非对象/空对象时 toast info「造型台还没有结果」 | 完成 |
 | P2-85 | 工作台拼接台复用 | 词库拼接台与工作台共用 `composer_sections_for`/`composer_preview_for`（`ComposerTarget::{Library,Workbench}`）；工作台无「送入工作台」按钮，清空/覆盖走工作台自己的确认弹窗；分区卡片「词库」按钮在工作台只切到 Anima 词库页签（与 `openAnimaLibrary` 一致，不改分区/视图） | 近似（记录） |
 | P2-86 | 工作台画师快取 | 工作台页签按需加载画师库（`tick_workbench` + `AnimaData` 事件在工作台页签接受 Artists）；离开词库页签释放画师库时重置 `artist_started/artist_loading`，回到工作台/词库时重新解析 | 近似（记录） |
 | P2-87 | 数据集「模型与采样」基础表单 | 复用 Rust 各页签的紧凑基础表单（模型栈/大模型 + 宽/高/批量/Seed/随机/Steps/CFG/降噪/输出前缀/采样器/调度器/反向提示词 + LoRA 列表）；未迁移前端的宽高预设下拉/翻转宽高按钮/提示词 lint/通配符选择器 | 近似（记录） |
@@ -189,6 +189,15 @@
 | P2-99 | 提示词侧栏 | 右侧 320px 覆盖层（`egui::Area` Foreground，不挤压主内容）；收藏 / 最近 / 模板 / 我的词条与编辑器共用同一份 `/api/prompts` 状态（每次修改立即 POST，409 对齐 revision）；删除确认用独立小浮层；「收藏当前正向 / 反向」按当前页签取提示词（anima-library / wardrobe / workbench 映射到 Anima，sheet / dataset 取角色描述与当前模型族负向，multi 取 globalPrompt） | 近似（记录） |
 | P2-100 | 通配符助手 | 词库列表来自 `state.wildcards`（启动时 `/xyz/wildcards` 解析），编辑 / 保存走 `/xyz/wildcards`（409 冲突 toast「词库已被其它窗口修改」）；保存后刷新文件并重建注册表；「插入多选」/「插入」写入编辑器当前编辑区（正 / 反向）；示例展开用当前毫秒做 seed | 近似（记录） |
 | P2-101 | 默认生图页签标签块 | 默认生图页签接入 `PromptTagBlocks` + `PromptLintBadge`（lint 上下文 LoRA 名取当前已选 LoRA、通配符名取 `state.wildcards` 键）；其余生成页签（多人 / 高修 / Anima / 三视图 / 数据集）暂未接入标签块与 lint 徽标 | 近似（记录） |
+| P2-102 | 造型台面板布局 | 固定高度两栏：左 400px（<1180px 340px）高级框 + 参数树内部滚动（头部粘顶）；右视图条 + 场景子页签 + 视图区内部滚动 + 结果区粘底（`Panel::bottom`，max 34% 高度）；工具条为 surface-alt 条 + 下边框（TS v6.7.0 起 `.wd-chars-toolbar/.wd-scenes-toolbar` 为 `position: static` 随内容滚动，原生端固定在滚动区外，视觉等价且不遮挡首排卡片）；视图条提示在窄宽隐藏 | 近似（记录） |
+| P2-103 | 造型台缩略图 | 独立 32 MB `TextureCache`（`WARDROBE_THUMB_BUDGET`），仅请求与可视区相交（外扩 240px）的卡片缩略图；角色 160×160 cover，场景/服装 247×440 contain 居中（场景按画幅估算竖/横，`both` 按竖图）；缺图/失败显示占位不重试 | 近似（记录） |
+| P2-104 | 造型台角色库 | 卡片 `minmax(112px, 1fr)`、收藏/服装按钮 hover 或激活时显示（TS `opacity: 0` → hover）、官方套数角标胶囊；搜索框无内嵌放大镜图标；「加载更多」居中；收藏作品条 / 已选栏 / 计数右对齐 | 近似（记录） |
+| P2-105 | 造型台服装库 | `padding 10/12/8`，状态条 + 分类 pills + 微调面板 + 工具条 + `minmax(300px, 1fr)` 双列卡片；预览图 contain 150px 高居中；缺图不展示 | 近似（记录） |
+| P2-106 | 造型台场景库 | 工具条条内包含勾选池 / 随机搭配行（虚线底边）；`minmax(250px, 1fr)` 网格；预览图 contain 220px 高居中；画幅三态循环、勾选池随机、特写搭配与还原权重 | 近似（记录） |
+| P2-107 | 造型台结果区与干爽过滤 | 结果区粘底（`Panel::bottom`，max 34% 高度，内部滚动）；干爽过滤为全宽条（surface-alt + 下边框，关闭按钮右对齐）；19 条逐条 / 按组 / 全选 / 清空 / 按组（默认） | 近似（记录） |
+| P2-108 | 造型台弹窗 | 生图设置（2 列模型栈、画幅 / 宽高预设 / 宽 / 高 / Steps / CFG / 采样器 / 调度器 / Seed / 阶段，滚动区固定高度）；LoRA 管理与触发词（启用 / 强度 / 移除 / 添加 LoRA / 自动加入触发词 / 手动触发词）；简易 LoRA 选择器（读 LoRA 页签已加载列表，未加载时触发 `spawn_lora_list`）；画廊；角色服装预设；确认弹窗（覆盖提示词 / 送入工作台） | 近似（记录） |
+| P2-109 | 造型台生图与连抽 | 一键生图 / 连抽走 `spawn_generation` + `handle_wardrobe_gen_event`（连抽每轮 `random_seed()` 重抽、`loop_done/loop_total`、停止 POST `/comfy/api/interrupt`）；「去 Anima 生图」切到 Anima 页签；「工作台」按 `lastResult.slots` 或 `split_wardrobe_to_workbench` 拆桶，占用时确认；「图片管理」GET `/xyz/images/service` 后 `?dir=造型台` 系统浏览器打开 | 近似（记录） |
+| P2-110 | 造型台截图钩子 | `XYZ_SHOTS_WARDROBE_RUN=1`（数据加载后自动抽一次）、`XYZ_SHOTS_WARDROBE_MODAL=settings|lora|dryskin|gallery|lora-picker|outfit`；截图等待 `pending_thumbs` 清空（上限 240 帧） | 近似（记录） |
 
 ## 4. 工程备注
 

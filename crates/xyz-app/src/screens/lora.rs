@@ -1148,13 +1148,11 @@ impl AppState {
                 self.persist_dataset_params();
             }
             "wardrobe" => {
-                self.push_toast(
-                    ToastKind::Info,
-                    "LoRA 未插入",
-                    "造型台尚未迁移（S2.16）",
-                    now,
+                crate::screens::wardrobe::persist::merge_wardrobe_lora(
+                    &mut self.wardrobe.generation.params.base.loras,
+                    selection,
                 );
-                return;
+                self.wardrobe_persist_generation();
             }
             _ => {
                 self.push_toast(
@@ -1209,10 +1207,19 @@ impl AppState {
                 );
             }
             "wardrobe" => {
+                let mut words_next = self.wardrobe.generation.manual_triggers.clone();
+                for word in words {
+                    if !words_next.iter().any(|w| w == word) {
+                        words_next.push(word.clone());
+                    }
+                }
+                words_next.truncate(60);
+                self.wardrobe.generation.manual_triggers = words_next;
+                self.wardrobe_persist_generation();
                 self.push_toast(
-                    ToastKind::Info,
-                    "触发词未应用",
-                    "造型台尚未迁移（S2.16）",
+                    ToastKind::Success,
+                    "触发词已应用",
+                    "已写入造型台触发词",
                     now,
                 );
             }

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::rng::{py_round, WardrobeRandom};
@@ -12,7 +13,7 @@ pub const WEIGHT_MAX: f64 = 3.0;
 pub const DEFAULT_WEIGHT: f64 = 1.0;
 pub const DEFAULT_BASE_PROB: f64 = 0.65;
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WardrobeWeights {
     pub sections: BTreeMap<String, f64>,
     pub fields: BTreeMap<String, f64>,

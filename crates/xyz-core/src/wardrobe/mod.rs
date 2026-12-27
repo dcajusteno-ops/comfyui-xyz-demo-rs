@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 fn de_null_string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
@@ -525,33 +525,53 @@ pub struct CharAliasesFile {
     pub aliases: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct OutfitSet {
     #[serde(default, deserialize_with = "de_null_string")]
     pub id: String,
     #[serde(default, deserialize_with = "de_null_string")]
     pub zh: String,
-    #[serde(default, deserialize_with = "de_null_string")]
+    #[serde(
+        default,
+        deserialize_with = "de_null_string",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub cat: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<i64>,
     #[serde(default, deserialize_with = "de_null_vec")]
     pub tags: Vec<String>,
     #[serde(default, deserialize_with = "de_null_map")]
     pub fields: BTreeMap<String, String>,
-    #[serde(default, deserialize_with = "de_null_vec")]
+    #[serde(
+        default,
+        deserialize_with = "de_null_vec",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub drop: Vec<String>,
     #[serde(default)]
     pub verified: bool,
-    #[serde(default, deserialize_with = "de_null_string")]
+    #[serde(
+        default,
+        deserialize_with = "de_null_string",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub note: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub official: bool,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct OutfitRecord {
-    #[serde(default, deserialize_with = "de_null_string")]
+    #[serde(
+        default,
+        deserialize_with = "de_null_string",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub enabled: String,
     #[serde(default, deserialize_with = "de_null_vec")]
     pub list: Vec<OutfitSet>,
@@ -775,6 +795,7 @@ pub struct WardrobeData {
     pub output_tag_map: HashMap<String, String>,
     pub output_tag_set: HashSet<String>,
     pub outfit_index: HashMap<String, OutfitRecord>,
+    pub base_outfits: BTreeMap<String, OutfitRecord>,
     pub scene_index: HashMap<String, usize>,
     pub canon: BTreeMap<String, PresetMap>,
     pub scene_aspects_map: BTreeMap<String, SceneAspectRec>,
@@ -786,13 +807,6 @@ pub struct WardrobeData {
     pub raise_map: HashMap<(String, String), (i64, String)>,
     pub term_hints: BTreeMap<String, BTreeMap<String, String>>,
     pub nsfw_patterns: HashMap<String, Pattern>,
-}
-
-fn load_json<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<T, String> {
-    let path = dir.join(name);
-    let text =
-        std::fs::read_to_string(&path).map_err(|e| format!("造型台数据加载失败：{name}（{e}）"))?;
-    serde_json::from_str(&text).map_err(|e| format!("造型台数据解析失败：{name}（{e}）"))
 }
 
 pub fn work_slug(en: &str) -> String {
@@ -815,27 +829,42 @@ const WORK_ZH_HINT: &[(&str, &str)] = &[("fx senshi kurumi-chan", "FX战士久�
 
 impl WardrobeData {
     pub fn load(dir: &Path) -> Result<Self, String> {
-        let pools: Pools = load_json(dir, "pools.json")?;
-        let levels: Levels = load_json(dir, "levels.json")?;
-        let characters: CharactersFile = load_json(dir, "characters.json")?;
-        let user_characters: UserCharacters = load_json(dir, "user-characters.json")?;
-        let scenes: ScenesFile = load_json(dir, "scenes.json")?;
-        let scene_aspects: SceneAspectsFile = load_json(dir, "scene-aspects.json")?;
-        let color_matrix: ColorMatrixFile = load_json(dir, "color-matrix.json")?;
-        let hair_style: HairStyleFile = load_json(dir, "char-hair-style.json")?;
-        let char_feat: CharFeatFile = load_json(dir, "char-feat.json")?;
-        let char_output_tags: CharOutputTagsFile = load_json(dir, "char-output-tags.json")?;
-        let char_aliases: CharAliasesFile = load_json(dir, "char-aliases.json")?;
-        let character_outfits: CharacterOutfitsFile = load_json(dir, "character-outfits.json")?;
+        Self::load_with(|name| {
+            let path = dir.join(name);
+            std::fs::read_to_string(&path).map_err(|e| format!("造型台数据加载失败：{name}（{e}）"))
+        })
+    }
+
+    /// 从任意来源加载 20 个 JSON（桌面端走内嵌 dist，测试走磁盘目录）。
+    pub fn load_with(loader: impl Fn(&str) -> Result<String, String>) -> Result<Self, String> {
+        fn parse<T: DeserializeOwned>(
+            loader: &impl Fn(&str) -> Result<String, String>,
+            name: &str,
+        ) -> Result<T, String> {
+            let text = loader(name)?;
+            serde_json::from_str(&text).map_err(|e| format!("造型台数据解析失败：{name}（{e}）"))
+        }
+        let pools: Pools = parse(&loader, "pools.json")?;
+        let levels: Levels = parse(&loader, "levels.json")?;
+        let characters: CharactersFile = parse(&loader, "characters.json")?;
+        let user_characters: UserCharacters = parse(&loader, "user-characters.json")?;
+        let scenes: ScenesFile = parse(&loader, "scenes.json")?;
+        let scene_aspects: SceneAspectsFile = parse(&loader, "scene-aspects.json")?;
+        let color_matrix: ColorMatrixFile = parse(&loader, "color-matrix.json")?;
+        let hair_style: HairStyleFile = parse(&loader, "char-hair-style.json")?;
+        let char_feat: CharFeatFile = parse(&loader, "char-feat.json")?;
+        let char_output_tags: CharOutputTagsFile = parse(&loader, "char-output-tags.json")?;
+        let char_aliases: CharAliasesFile = parse(&loader, "char-aliases.json")?;
+        let character_outfits: CharacterOutfitsFile = parse(&loader, "character-outfits.json")?;
         let term_hints_file: BTreeMap<String, serde_json::Value> =
-            load_json(dir, "term-hints.json")?;
-        let outfit_templates: OutfitListFile = load_json(dir, "outfit-templates.json")?;
-        let outfit_library: OutfitLibraryFile = load_json(dir, "outfit-library.json")?;
-        let nsfw_tables: NsfwTables = load_json(dir, "nsfw-tables.json")?;
-        let overrides: Overrides = load_json(dir, "overrides.json")?;
-        let outfit_style: OutfitStyle = load_json(dir, "outfit-style.json")?;
-        let link: LinkData = load_json(dir, "link.json")?;
-        let manifest: serde_json::Value = load_json(dir, "manifest.json")?;
+            parse(&loader, "term-hints.json")?;
+        let outfit_templates: OutfitListFile = parse(&loader, "outfit-templates.json")?;
+        let outfit_library: OutfitLibraryFile = parse(&loader, "outfit-library.json")?;
+        let nsfw_tables: NsfwTables = parse(&loader, "nsfw-tables.json")?;
+        let overrides: Overrides = parse(&loader, "overrides.json")?;
+        let outfit_style: OutfitStyle = parse(&loader, "outfit-style.json")?;
+        let link: LinkData = parse(&loader, "link.json")?;
+        let manifest: serde_json::Value = parse(&loader, "manifest.json")?;
         Ok(Self::new(
             pools,
             levels,
@@ -921,6 +950,7 @@ impl WardrobeData {
             output_tag_map: HashMap::new(),
             output_tag_set: HashSet::new(),
             outfit_index: HashMap::new(),
+            base_outfits: BTreeMap::new(),
             scene_index: HashMap::new(),
             canon: BTreeMap::new(),
             scene_aspects_map: BTreeMap::new(),
@@ -1247,9 +1277,42 @@ impl WardrobeData {
                 }
             }
         }
+        self.base_outfits = self.character_outfits.outfits.clone();
         for (role, rec) in &self.character_outfits.outfits {
             self.outfit_index.insert(role.clone(), rec.clone());
         }
+    }
+
+    /// 用户服装预设覆盖层（`comfyui_wardrobe_outfits`）：按角色整条替换内置表。
+    pub fn apply_outfit_overlay(&mut self, roles: &BTreeMap<String, OutfitRecord>) {
+        let mut merged = self.base_outfits.clone();
+        for (role, rec) in roles {
+            merged.insert(role.clone(), rec.clone());
+        }
+        self.character_outfits.outfits = merged;
+        self.outfit_index.clear();
+        for (role, rec) in &self.character_outfits.outfits {
+            self.outfit_index.insert(role.clone(), rec.clone());
+        }
+    }
+
+    /// 全局服装库覆盖层（`outfitLibrary` 状态 → 引擎 `_meta`）。
+    pub fn apply_library_overlay(
+        &mut self,
+        active: &str,
+        socks: &str,
+        shoes: &str,
+        scene_override: bool,
+        pool: &outfit_library::OutfitPoolState,
+    ) {
+        let meta = &mut self.outfit_library.meta;
+        meta.active = active.trim().to_lowercase();
+        meta.overrides
+            .insert("socks".to_string(), socks.trim().to_lowercase());
+        meta.overrides
+            .insert("shoes".to_string(), shoes.trim().to_lowercase());
+        meta.scene_override = scene_override;
+        meta.pool = Some(serde_json::to_value(pool).unwrap_or(serde_json::Value::Null));
     }
 
     fn build_scenes(&mut self) {

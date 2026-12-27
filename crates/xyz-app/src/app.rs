@@ -1367,6 +1367,10 @@ impl XyzApp {
             TabId::Slots => self.state.wheel.loaded || self.state.wheel.error.is_some(),
             TabId::AnimaLibrary => self.state.anima_library_ready(),
             TabId::Workbench => self.state.workbench_ready(),
+            TabId::Wardrobe => {
+                self.state.wardrobe_ready()
+                    && (self.state.wardrobe.pending_thumbs.is_empty() || config.frames >= 240)
+            }
             TabId::Dataset => self.state.dataset_ready(),
             _ => true,
         } && !(matches!(self.modal, Some(ModalKind::Launcher))
@@ -1526,6 +1530,7 @@ impl XyzApp {
         self.state.tick_lora(&ctx, now);
         self.state.tick_anima_library(&ctx, now);
         self.state.tick_workbench(&ctx, now);
+        self.state.tick_wardrobe(&ctx, now);
         self.state.tick_dataset(&ctx, now);
         self.handle_shortcuts(&ctx);
         if self.state.ui_state_loaded

@@ -2529,6 +2529,7 @@ mod tests {
             sha256: None,
             preview_url: None,
             patch_name: None,
+            trigger_words: Vec::new(),
         });
         let composed = compose_dataset_prompt(&cfg, &axis_tags);
         assert!(composed.text.starts_with("1girl, mychar, blue hair"));
@@ -2639,6 +2640,7 @@ mod tests {
             sha256: None,
             preview_url: None,
             patch_name: None,
+            trigger_words: Vec::new(),
         });
         assert_ne!(base, build_dataset_signature(&other));
         // 采样参数不影响签名

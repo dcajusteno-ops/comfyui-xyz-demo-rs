@@ -1075,6 +1075,7 @@ pub fn make_lora_selection(
         sha256: item.sha256.clone(),
         preview_url,
         patch_name: None,
+        trigger_words: Vec::new(),
     }
 }
 

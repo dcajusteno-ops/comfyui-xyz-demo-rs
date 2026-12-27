@@ -33,6 +33,8 @@ pub struct LoraSelection {
     pub preview_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patch_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trigger_words: Vec<String>,
 }
 
 impl LoraSelection {
@@ -47,6 +49,7 @@ impl LoraSelection {
             sha256: None,
             preview_url: None,
             patch_name: None,
+            trigger_words: Vec::new(),
         }
     }
 }

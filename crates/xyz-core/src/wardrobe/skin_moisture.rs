@@ -109,6 +109,33 @@ pub fn skin_moisture_group_options() -> Vec<(String, String, Vec<String>)> {
         .collect()
 }
 
+/// 反向：把「要剔除的 tag 集合」写回 `onlyTags`（`none` / `all` / 逗号串）。
+pub fn skin_moisture_only_tags_from_set(active: &HashSet<String>) -> String {
+    let all = skin_moisture_all_tags();
+    let mut set: HashSet<String> = HashSet::new();
+    for raw in active {
+        let tag = raw.trim().to_lowercase();
+        if all.contains(&tag) {
+            set.insert(tag);
+        }
+    }
+    if set.is_empty() {
+        return "none".to_string();
+    }
+    if set.len() == all.len() {
+        return "all".to_string();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (_, _, tags) in SKIN_MOISTURE_GROUPS {
+        for tag in tags {
+            if set.contains(*tag) {
+                out.push((*tag).to_string());
+            }
+        }
+    }
+    out.join(",")
+}
+
 pub fn skin_moisture_ban_set(groups: Option<&str>, only_tags: Option<&str>) -> HashSet<String> {
     let all = skin_moisture_all_tags();
     let raw = only_tags.unwrap_or("").trim().to_lowercase();

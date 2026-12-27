@@ -434,7 +434,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`components/features/Wardrobe/*`（18 个组件）、`lib/wardrobe/*`（约 6,000+ 行）、`useWardrobe.ts`（540）、`useWardrobeData.ts`、`public/data/wardrobe/`（50 MB）。
 - **产出**：`xyz-app::screens::wardrobe` + `xyz-core::wardrobe`。
 - **验收**：页签 8 验收点全过；201/201 对拍；缩略图 LRU；内存达标。
-- **状态**：🚧 进行中（2026-12-27）：`xyz-core::wardrobe` 数据层（`WardrobeData::load` 读 20 个 JSON + 一次性索引）+ 引擎基础模块 `rng`（CPython MT19937 逐位复刻，含 CPython 参考向量单测）/`slots`/`weights`/`nsfw`/`link`/`outfit_triplet`/`overrides`/`mutex`/`levels`/`characters`/`scenes` 已落地，45 条单测全绿。**剩余**：draw 管线（`draw.ts` 1,454 行 + `sanitize.ts`/`posePack.ts`/`outfitStyle.ts`/`collect.ts`/`duo.ts`/`near.ts`/`repair.ts`/`skinMoisture.ts`/`sceneClothing.ts`/`outfitLibrary.ts`/`text.ts`，约 3,500 行 TS）→ 201 例对拍（`parity.json` + `parity-random.json` 的 `text`/`tags`/`level_num`/`dropped`/`state` 全等）→ `xyz-app::screens::wardrobe`（18 组件原生 UI + 页签 8 验收点 + 缩略图 LRU + 内存实测）。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::wardrobe` 数据层 + 引擎全量移植（rng/slots/weights/nsfw/link/outfit_triplet/overrides/mutex/levels/characters/scenes/draw/sanitize/pose_pack/outfit_style/collect/duo/near/repair/skin_moisture/scene_clothing/outfit_library/text），201/201 对拍全等；`xyz-app::screens::wardrobe`（状态与动作 / 五件套持久化 / 参数树 15 段 57 字段选项抽屉 / 角色库 2,432 / 服装库 167 / 场景库 782 五子页签 + 画幅三态 + 勾选池 / 命名预设 / 结果区 + 干爽过滤 19 条 / 画廊 / LoRA 管理与简易选择器 / 生图设置 / 服装预设弹窗 / 确认弹窗）；缩略图独立 32 MB LRU + 仅可视卡片懒加载；LoRA 页签「造型台」插入目标接线；截图 `.scratch/wardrobe-shots/`；fmt/clippy/test 全绿；差异见 PORT_DIFF P2-102..P2-110。
 
 ### S2.17 Anima 工作台
 - **输入**：`WorkbenchPanel.tsx`、`lib/wardrobe/workbench.ts`、`useAnimaComposer.ts`。

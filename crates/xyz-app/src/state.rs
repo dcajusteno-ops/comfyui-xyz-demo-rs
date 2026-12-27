@@ -43,6 +43,7 @@ use crate::screens::tagging::{
     WD14_TAB_KEY, WD_BATCH_PARAMS_KEY, WD_TAGS_KEY,
 };
 use crate::screens::text::{self as text_screen, HwStroke, TextTabState};
+use crate::screens::wardrobe::{self as wardrobe_screen, WardrobeState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
 use crate::screens::workbench::{WorkbenchConfirm, WARDROBE_STATE_KEY};
 use crate::screens::xyz::{
@@ -302,6 +303,12 @@ pub enum AppEvent {
         result: Result<i64, WildcardSaveError>,
     },
     PromptImportDone(Result<Vec<PromptEntry>, String>),
+    WardrobeData(Result<Box<xyz_core::wardrobe::WardrobeData>, String>),
+    WardrobeThumb {
+        key: String,
+        result: Result<ColorImage, String>,
+    },
+    WardrobeImageService(Result<String, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -359,6 +366,7 @@ pub struct AppState {
     pub workbench: xyz_core::anima_library::AnimaComposerState,
     pub workbench_confirm: Option<WorkbenchConfirm>,
     pub wardrobe_state: Option<Value>,
+    pub wardrobe: WardrobeState,
     pub dataset_tab: DatasetTabState,
     pub prompt: PromptState,
     pub noobai: NoobaiState,
@@ -424,6 +432,7 @@ impl AppState {
             workbench: xyz_core::anima_library::AnimaComposerState::default(),
             workbench_confirm: None,
             wardrobe_state: None,
+            wardrobe: WardrobeState::default(),
             dataset_tab: DatasetTabState::default(),
             prompt: PromptState::default(),
             noobai: NoobaiState::default(),
@@ -601,6 +610,7 @@ impl AppState {
             if let Some(value) = data.get(WARDROBE_STATE_KEY) {
                 self.wardrobe_state = Some(value.clone());
             }
+            wardrobe_screen::load_persisted(self, data);
             let dataset_defaults = xyz_core::dataset::default_dataset_params(
                 &self.anima_tab.params,
                 &self.default_tab.params,
@@ -2286,6 +2296,9 @@ impl AppState {
             self.handle_dataset_gen_event(ctx, event, now);
             return;
         }
+        if self.handle_wardrobe_gen_event(ctx, event.clone(), now) {
+            return;
+        }
         match event {
             GenEvent::Submitted { prompt_id } => {
                 self.progress.prompt_id = Some(prompt_id);
@@ -2976,6 +2989,9 @@ impl AppState {
             AppEvent::DatasetReferenceUploaded(result) => {
                 self.handle_dataset_reference_uploaded(result)
             }
+            event @ (AppEvent::WardrobeData(_)
+            | AppEvent::WardrobeThumb { .. }
+            | AppEvent::WardrobeImageService(_)) => self.handle_wardrobe_event(ctx, event, now),
             AppEvent::Wildcards(map) => self.wildcards = map,
             AppEvent::NotesLoaded(result) => self.handle_notes_loaded(result, now),
             AppEvent::NotesSaved {
@@ -4186,9 +4202,10 @@ mod xyz_tests {
         state.lora_insert(&ctx, &item, "dataset", 1.0);
         assert_eq!(state.dataset_tab.params.sdxl.base.loras.len(), 1);
         state.lora_insert(&ctx, &item, "wardrobe", 1.0);
+        assert_eq!(state.wardrobe.generation.params.base.loras.len(), 1);
         assert_eq!(
             state.notification_log.first().map(|r| r.message.as_str()),
-            Some("造型台尚未迁移（S2.16）")
+            Some("My LoRA -> 造型台")
         );
     }
 
