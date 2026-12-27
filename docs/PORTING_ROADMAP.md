@@ -475,7 +475,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`standalone.html`、`src/standalone.tsx`、`components/mobile/*`、`components/features/ImageManager/StandaloneImageManager.tsx`。
 - **产出**：Rust 服务端继续发这两套网页（不占桌面内存）；验证从 Rust 服务访问正常。
 - **验收**：外置图片管理页 9124–9133 可用；手机页 `#/mobile-tag` 可用。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`--web` 实测主页面/`mobile-tag` 路由/`/api/mobile/tasks` 200；外置图片管理服务 9124 返回 200（标题「图片管理 · ComfyUI XYZ」）、`standalone-*.js` 200、`/xyz/images/service` 返回 9124 地址；无残留进程。
 
 ### S2.24 切换与发布
 - **输入**：`run-exe.bat`、`README.md`、`CHANGELOG.md`、`scripts/build-exe.ps1`。
