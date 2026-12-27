@@ -1,6 +1,6 @@
 //! 应用状态：主题库、页签、侧栏、toast、连接、ui-state 持久化、壁纸加载、窗口外观。
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
@@ -22,6 +22,9 @@ use crate::modals::{
 use crate::screens::anima::{self as anima_screen, AnimaTabState, ANIMA_PARAMS_KEY};
 use crate::screens::default::DefaultTabState;
 use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_PARAMS_KEY};
+use crate::screens::lora::{
+    ExtractOutcome, LoraListPayload, LoraTabState, PullOneOutcome, LORA_SIDEBAR_COLLAPSED_KEY,
+};
 use crate::screens::multi::{self as multi_screen, MultiTabState, MULTI_PARAMS_KEY};
 use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
@@ -39,6 +42,7 @@ use crate::screens::xyz::{
 };
 use crate::tabs::TabId;
 use crate::theme_panel::ThemePanelState;
+use xyz_core::lora_manager::{LoraExampleMedia, LoraManagerSettings};
 use xyz_core::sheet::SheetLoraItem;
 use xyz_core::tagging::{append_prompt_text, split_tags};
 use xyz_core::wheel::PromptRecord;
@@ -203,6 +207,67 @@ pub enum AppEvent {
         key: String,
         result: Result<FolderBrowseData, String>,
     },
+    LoraList {
+        model_type: String,
+        append: bool,
+        reload_facets: bool,
+        result: Result<LoraListPayload, String>,
+    },
+    LoraExampleFiles {
+        result: Result<HashMap<String, Vec<LoraExampleMedia>>, String>,
+    },
+    LoraExampleInfo {
+        status: Result<xyz_core::lora_manager::ExampleImagesStatus, String>,
+        pending: Result<xyz_core::lora_manager::ExampleImagesPending, String>,
+    },
+    LoraExampleStatus(Result<xyz_core::lora_manager::ExampleImagesStatus, String>),
+    LoraDetailLoaded {
+        file_path: String,
+        metadata: Result<Option<Value>, String>,
+        local_files: Vec<LoraExampleMedia>,
+        recipes: Result<Vec<Value>, String>,
+        resolved_path: Option<String>,
+        resolved_sha: Option<String>,
+    },
+    LoraRecipes {
+        file_path: String,
+        result: Result<Vec<Value>, String>,
+    },
+    LoraTriggerRead {
+        key: String,
+        result: Result<Vec<String>, String>,
+    },
+    LoraTriggerExtracted {
+        key: String,
+        file_path: String,
+        result: Result<ExtractOutcome, String>,
+    },
+    LoraTriggerSaved {
+        key: String,
+        file_path: String,
+        words: Vec<String>,
+        result: Result<(), String>,
+    },
+    LoraRecipeSyntax {
+        recipe_id: String,
+        title: String,
+        result: Result<String, String>,
+    },
+    LoraRenamed {
+        file_path: String,
+        result: Result<(), String>,
+    },
+    LoraPullAll(Result<xyz_core::lora_manager::ExampleImagesStatus, String>),
+    LoraPullOne {
+        hash: String,
+        file_path: String,
+        result: Result<PullOneOutcome, String>,
+    },
+    LoraSettingsLoaded(Result<LoraManagerSettings, String>),
+    LoraSettingsSaved {
+        result: Result<LoraManagerSettings, String>,
+        translation: xyz_core::translation::TranslationSettings,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -242,6 +307,7 @@ pub struct AppState {
     pub preview: Option<egui::TextureHandle>,
     pub textures: TextureCache,
     pub pending_images: HashSet<String>,
+    pub failed_images: HashSet<String>,
     pub lightbox: Option<String>,
     pub wildcards: BTreeMap<String, Vec<String>>,
     pub notes: NotesState,
@@ -254,6 +320,7 @@ pub struct AppState {
     pub xyz_tab: XyzTabState,
     pub xyz_queue: XyzQueueState,
     pub tagging_tab: TaggingTabState,
+    pub lora_tab: LoraTabState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -299,6 +366,7 @@ impl AppState {
             preview: None,
             textures: TextureCache::default(),
             pending_images: HashSet::new(),
+            failed_images: HashSet::new(),
             lightbox: None,
             wildcards: BTreeMap::new(),
             notes: NotesState::default(),
@@ -311,6 +379,7 @@ impl AppState {
             xyz_tab: XyzTabState::default(),
             xyz_queue: XyzQueueState::default(),
             tagging_tab: TaggingTabState::default(),
+            lora_tab: LoraTabState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -451,6 +520,16 @@ impl AppState {
             }
             if let Some(notifier) = data.get(NOTIFIER_KEY) {
                 self.modals.load_notifier(notifier);
+            }
+            if let Some(collapsed) = data
+                .get(LORA_SIDEBAR_COLLAPSED_KEY)
+                .and_then(Value::as_array)
+            {
+                self.lora_tab.sidebar_collapsed = collapsed
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
             }
         }
         self.ui_state_loaded = true;
@@ -1985,7 +2064,10 @@ impl AppState {
     }
 
     pub fn ensure_image(&mut self, ctx: &Context, path: &str) {
-        if self.textures.contains(path) || self.pending_images.contains(path) {
+        if self.textures.contains(path)
+            || self.pending_images.contains(path)
+            || self.failed_images.contains(path)
+        {
             return;
         }
         self.pending_images.insert(path.to_owned());
@@ -1994,9 +2076,12 @@ impl AppState {
         let ctx = ctx.clone();
         let key = path.to_owned();
         std::thread::spawn(move || {
-            let result = api
-                .get_bytes(&key)
-                .and_then(|bytes| xyz_media::decode_image(&bytes));
+            let bytes = if key.starts_with("http://") || key.starts_with("https://") {
+                api.get_external_bytes(&key)
+            } else {
+                api.get_bytes(&key)
+            };
+            let result = bytes.and_then(|bytes| xyz_media::decode_image(&bytes));
             let _ = tx.send(AppEvent::Image { key, result });
             ctx.request_repaint();
         });
@@ -2608,7 +2693,12 @@ impl AppState {
                     Ok(image) => {
                         self.textures.insert(ctx, &key, image);
                     }
-                    Err(err) => self.push_toast(ToastKind::Error, "图片加载失败", err, now),
+                    Err(err) => {
+                        if err.contains("HTTP 404") || err.contains("HTTP 400") {
+                            self.failed_images.insert(key.clone());
+                        }
+                        self.push_toast(ToastKind::Error, "图片加载失败", err, now);
+                    }
                 }
             }
             AppEvent::ReferenceUploaded(Ok(name)) => {
@@ -2743,6 +2833,21 @@ impl AppState {
                     }
                 }
             }
+            event @ (AppEvent::LoraList { .. }
+            | AppEvent::LoraExampleFiles { .. }
+            | AppEvent::LoraExampleInfo { .. }
+            | AppEvent::LoraExampleStatus(_)
+            | AppEvent::LoraDetailLoaded { .. }
+            | AppEvent::LoraRecipes { .. }
+            | AppEvent::LoraTriggerRead { .. }
+            | AppEvent::LoraTriggerExtracted { .. }
+            | AppEvent::LoraTriggerSaved { .. }
+            | AppEvent::LoraRecipeSyntax { .. }
+            | AppEvent::LoraRenamed { .. }
+            | AppEvent::LoraPullAll(_)
+            | AppEvent::LoraPullOne { .. }
+            | AppEvent::LoraSettingsLoaded(_)
+            | AppEvent::LoraSettingsSaved { .. }) => self.handle_lora_event(ctx, event, now),
             AppEvent::Wildcards(map) => self.wildcards = map,
             AppEvent::NotesLoaded(result) => self.handle_notes_loaded(result, now),
             AppEvent::NotesSaved {
@@ -3729,5 +3834,570 @@ mod xyz_tests {
         assert_eq!(entry.error, "open x: 找不到");
         assert!(entry.path.is_none());
         assert!(entry.folders.is_empty());
+    }
+
+    fn sample_lora_item() -> xyz_core::lora_manager::LoraItem {
+        xyz_core::lora_manager::LoraItem {
+            model_name: "My LoRA".to_owned(),
+            file_name: "my-lora.safetensors".to_owned(),
+            folder: "anime".to_owned(),
+            file_path: "anime/my-lora.safetensors".to_owned(),
+            base_model: Some("SDXL".to_owned()),
+            file_size: Some(2048.0),
+            sha256: Some("ABC123".to_owned()),
+            preview_url: Some("/api/lm/previews?path=x.png".to_owned()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn apply_ui_state_reads_lora_sidebar_collapsed() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.apply_ui_state(
+            &ctx,
+            &json!({"data": {"comfyui_lora_sidebar_collapsed": ["anime", "style"]}}),
+        );
+        assert_eq!(
+            state.lora_tab.sidebar_collapsed,
+            vec!["anime".to_owned(), "style".to_owned()]
+        );
+    }
+
+    #[test]
+    fn lora_insert_merges_into_targets_and_persists() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let item = sample_lora_item();
+        state.lora_insert(&ctx, &item, "default", 0.8);
+        assert_eq!(state.default_tab.params.loras.len(), 1);
+        let lora = &state.default_tab.params.loras[0];
+        assert_eq!(lora.name, "anime/my-lora.safetensors");
+        assert_eq!(lora.display_name.as_deref(), Some("My LoRA"));
+        assert_eq!(lora.strength, 0.8);
+        assert_eq!(lora.clip_strength, 0.8);
+        assert!(lora.active);
+        assert_eq!(lora.file_path.as_deref(), Some("anime/my-lora.safetensors"));
+        assert_eq!(lora.sha256.as_deref(), Some("ABC123"));
+        assert_eq!(
+            lora.preview_url.as_deref(),
+            Some("/api/lm/previews?path=x.png")
+        );
+        assert!(state.pending_writes.contains_key("comfyui_default_params"));
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("LoRA 已插入")
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("My LoRA -> 默认生图")
+        );
+
+        state.lora_insert(&ctx, &item, "default", 1.0);
+        assert_eq!(state.default_tab.params.loras.len(), 1);
+
+        state.lora_insert(&ctx, &item, "multi", 1.0);
+        state.lora_insert(&ctx, &item, "highres", 1.0);
+        state.lora_insert(&ctx, &item, "anima", 1.0);
+        state.lora_insert(&ctx, &item, "sheet", 1.0);
+        assert_eq!(state.multi_tab.params.base.loras.len(), 1);
+        assert_eq!(state.highres_tab.params.base.loras.len(), 1);
+        assert_eq!(state.anima_tab.params.base.loras.len(), 1);
+        assert_eq!(state.sheet_tab.params.anima.base.loras.len(), 1);
+        assert!(state.sheet_tab.params.sdxl.base.loras.is_empty());
+
+        state.sheet_tab.params.mode = "sdxl".to_owned();
+        state.lora_insert(&ctx, &item, "sheet", 1.0);
+        assert_eq!(state.sheet_tab.params.sdxl.base.loras.len(), 1);
+
+        state.lora_insert(&ctx, &item, "dataset", 1.0);
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("LoRA 未插入")
+        );
+        state.lora_insert(&ctx, &item, "wardrobe", 1.0);
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("造型台尚未迁移（S2.16）")
+        );
+    }
+
+    #[test]
+    fn lora_apply_trigger_words_targets() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.default_tab.params.positive_prompt = "1girl".to_owned();
+        state.lora_apply_trigger_words(&ctx, "default", &["a".to_owned(), "b".to_owned()]);
+        assert_eq!(state.default_tab.params.positive_prompt, "1girl, a, b");
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("已追加到 默认生图 正向提示词")
+        );
+
+        state.active_tab = TabId::Multi;
+        state.lora_apply_trigger_words(&ctx, "multi", &["c".to_owned()]);
+        assert_eq!(state.multi_tab.params.global_prompt, "c");
+        assert!(state.multi_tab.params.base.positive_prompt.is_empty());
+        state.active_tab = TabId::Default;
+        state.lora_apply_trigger_words(&ctx, "multi", &["d".to_owned()]);
+        assert_eq!(state.multi_tab.params.base.positive_prompt, "d");
+
+        state.lora_apply_trigger_words(&ctx, "highres", &["e".to_owned()]);
+        state.lora_apply_trigger_words(&ctx, "anima", &["f".to_owned()]);
+        assert_eq!(state.highres_tab.params.base.positive_prompt, "e");
+        assert_eq!(state.anima_tab.params.base.positive_prompt, "f");
+
+        state.sheet_tab.params.character_prompt = "silver hair".to_owned();
+        state.lora_apply_trigger_words(&ctx, "sheet", &["g".to_owned()]);
+        assert_eq!(state.sheet_tab.params.character_prompt, "silver hair, g");
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("已追加到 三视图 角色描述")
+        );
+
+        state.lora_apply_trigger_words(&ctx, "dataset", &["h".to_owned()]);
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("触发词未应用")
+        );
+    }
+
+    #[test]
+    fn lora_list_event_merges_and_updates_facets() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let item = sample_lora_item();
+        state.lora_tab.loading = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraList {
+                model_type: "loras".to_owned(),
+                append: false,
+                reload_facets: true,
+                result: Ok(LoraListPayload {
+                    list: xyz_core::lora_manager::LoraListResult {
+                        items: vec![item.clone()],
+                        total: 2,
+                        page: 1,
+                        page_size: 48,
+                        total_pages: 2,
+                    },
+                    folders: vec!["anime".to_owned()],
+                    base_models: vec![xyz_core::lora_manager::LoraBaseModel {
+                        name: "SDXL".to_owned(),
+                        count: 1,
+                    }],
+                    tags: vec!["style".to_owned()],
+                }),
+            },
+            1.0,
+        );
+        assert!(!state.lora_tab.loading);
+        assert!(state.lora_tab.loaded_once);
+        assert_eq!(state.lora_tab.result.items.len(), 1);
+        assert_eq!(state.lora_tab.result.total_pages, 2);
+        assert_eq!(state.lora_tab.folders, vec!["anime".to_owned()]);
+        assert_eq!(state.lora_tab.base_models[0].name, "SDXL");
+        assert_eq!(state.lora_tab.tags, vec!["style".to_owned()]);
+
+        let mut second = sample_lora_item();
+        second.file_path = "anime/second.safetensors".to_owned();
+        second.model_name = "Second".to_owned();
+        state.lora_tab.loading = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraList {
+                model_type: "loras".to_owned(),
+                append: true,
+                reload_facets: false,
+                result: Ok(LoraListPayload {
+                    list: xyz_core::lora_manager::LoraListResult {
+                        items: vec![item, second],
+                        total: 2,
+                        page: 2,
+                        page_size: 48,
+                        total_pages: 2,
+                    },
+                    folders: Vec::new(),
+                    base_models: Vec::new(),
+                    tags: Vec::new(),
+                }),
+            },
+            2.0,
+        );
+        assert_eq!(state.lora_tab.result.items.len(), 2);
+        assert_eq!(state.lora_tab.result.page, 2);
+        assert_eq!(state.lora_tab.folders, vec!["anime".to_owned()]);
+
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraList {
+                model_type: "embeddings".to_owned(),
+                append: false,
+                reload_facets: true,
+                result: Err("ignored".to_owned()),
+            },
+            3.0,
+        );
+        assert!(state.notification_log.is_empty());
+    }
+
+    #[test]
+    fn lora_detail_events_update_state() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let item = sample_lora_item();
+        state.lora_tab.detail = Some(crate::screens::lora::LoraDetailState::new(item.clone()));
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraDetailLoaded {
+                file_path: item.file_path.clone(),
+                metadata: Ok(Some(json!({"name": "v1", "baseModel": "SDXL"}))),
+                local_files: vec![xyz_core::lora_manager::LoraExampleMedia {
+                    name: Some("image_0.png".to_owned()),
+                    path: Some("/xyz/example-images/file/abc/image_0.png".to_owned()),
+                    source: Some("local".to_owned()),
+                    ..Default::default()
+                }],
+                recipes: Ok(vec![json!({"recipe_id": "r1", "title": "Recipe"})]),
+                resolved_path: Some("anime/my-lora.safetensors".to_owned()),
+                resolved_sha: Some("abc123".to_owned()),
+            },
+            1.0,
+        );
+        let detail = state.lora_tab.detail.as_ref().unwrap();
+        assert!(!detail.loading);
+        assert!(!detail.recipes_loading);
+        assert_eq!(detail.metadata.as_ref().unwrap()["name"], "v1");
+        assert_eq!(detail.local_files.len(), 1);
+        assert_eq!(detail.recipes.as_ref().unwrap().len(), 1);
+        assert_eq!(detail.item.sha256.as_deref(), Some("abc123"));
+        assert!(state.lora_tab.example_files.contains_key("abc123"));
+
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraRecipes {
+                file_path: item.file_path.clone(),
+                result: Err("no plugin".to_owned()),
+            },
+            2.0,
+        );
+        let detail = state.lora_tab.detail.as_ref().unwrap();
+        assert!(detail.recipes_failed);
+        assert!(!detail.recipes_loading);
+    }
+
+    #[test]
+    fn lora_trigger_events_update_words_and_items() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let item = sample_lora_item();
+        state.lora_tab.result.items = vec![item.clone()];
+        state.lora_tab.detail = Some(crate::screens::lora::LoraDetailState::new(item.clone()));
+
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraTriggerRead {
+                key: "My LoRA".to_owned(),
+                result: Ok(vec!["w1".to_owned(), "w2".to_owned()]),
+            },
+            1.0,
+        );
+        assert_eq!(
+            state.lora_tab.trigger_words.get("My LoRA").cloned(),
+            Some(vec!["w1".to_owned(), "w2".to_owned()])
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("触发词已读取")
+        );
+
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraTriggerSaved {
+                key: "My LoRA".to_owned(),
+                file_path: item.file_path.clone(),
+                words: vec!["w3".to_owned()],
+                result: Ok(()),
+            },
+            2.0,
+        );
+        assert_eq!(
+            state.lora_tab.trigger_words.get("My LoRA").cloned(),
+            Some(vec!["w3".to_owned()])
+        );
+        assert_eq!(
+            state.lora_tab.result.items[0].civitai.as_ref().unwrap()["trainedWords"][0],
+            "w3"
+        );
+        let detail = state.lora_tab.detail.as_ref().unwrap();
+        assert!(!detail.trigger_editing);
+        assert_eq!(detail.draft_words, vec!["w3".to_owned()]);
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("触发词已同步")
+        );
+
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraTriggerExtracted {
+                key: "My LoRA".to_owned(),
+                file_path: item.file_path.clone(),
+                result: Ok(ExtractOutcome {
+                    words: vec!["e1".to_owned()],
+                    save: Err("denied".to_owned()),
+                }),
+            },
+            3.0,
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("提取成功但保存失败")
+        );
+        assert_eq!(
+            state.lora_tab.trigger_words.get("My LoRA").cloned(),
+            Some(vec!["e1".to_owned()])
+        );
+
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraTriggerExtracted {
+                key: "My LoRA".to_owned(),
+                file_path: item.file_path.clone(),
+                result: Ok(ExtractOutcome {
+                    words: Vec::new(),
+                    save: Ok(()),
+                }),
+            },
+            4.0,
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("文件中未发现明显触发词元数据")
+        );
+    }
+
+    #[test]
+    fn lora_recipe_syntax_inserts_into_default_prompt() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.default_tab.params.positive_prompt = "1girl".to_owned();
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraRecipeSyntax {
+                recipe_id: "r1".to_owned(),
+                title: "Recipe".to_owned(),
+                result: Ok("<lora:x:1>".to_owned()),
+            },
+            1.0,
+        );
+        assert_eq!(
+            state.default_tab.params.positive_prompt,
+            "1girl, <lora:x:1>"
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("配方已插入")
+        );
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraRecipeSyntax {
+                recipe_id: "r2".to_owned(),
+                title: "Empty".to_owned(),
+                result: Ok("  ".to_owned()),
+            },
+            2.0,
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("配方语法为空")
+        );
+    }
+
+    #[test]
+    fn lora_pull_one_and_status_events() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let item = sample_lora_item();
+        state.lora_tab.pulling_hashes = vec!["abc123".to_owned()];
+        state.lora_tab.detail = Some(crate::screens::lora::LoraDetailState::new(item.clone()));
+        state.lora_tab.detail.as_mut().unwrap().pulling = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraPullOne {
+                hash: "abc123".to_owned(),
+                file_path: item.file_path.clone(),
+                result: Ok(PullOneOutcome {
+                    files: vec![xyz_core::lora_manager::LoraExampleMedia {
+                        name: Some("image_0.png".to_owned()),
+                        path: Some("/xyz/example-images/file/abc123/image_0.png".to_owned()),
+                        ..Default::default()
+                    }],
+                    metadata: Some(json!({"name": "v2"})),
+                    refresh_warning: Some("civitai timeout".to_owned()),
+                }),
+            },
+            1.0,
+        );
+        assert!(state.lora_tab.pulling_hashes.is_empty());
+        let detail = state.lora_tab.detail.as_ref().unwrap();
+        assert!(!detail.pulling);
+        assert_eq!(detail.local_files.len(), 1);
+        assert_eq!(detail.metadata.as_ref().unwrap()["name"], "v2");
+        assert_eq!(state.lora_tab.example_files["abc123"].len(), 1);
+        assert_eq!(
+            state.lora_tab.example_status.as_ref().unwrap().status,
+            "completed"
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("单独拉取完成")
+        );
+
+        state.lora_tab.example_polling = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraExampleStatus(Ok(xyz_core::lora_manager::ExampleImagesStatus {
+                success: true,
+                is_downloading: false,
+                total: 4,
+                completed: 4,
+                current_model: String::new(),
+                status: "completed".to_owned(),
+                last_error: String::new(),
+            })),
+            2.0,
+        );
+        assert!(!state.lora_tab.example_polling);
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("示例图拉取完成")
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("4/4 个模型已处理")
+        );
+
+        state.lora_tab.example_polling = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraExampleStatus(Ok(xyz_core::lora_manager::ExampleImagesStatus {
+                success: true,
+                is_downloading: false,
+                total: 1,
+                completed: 0,
+                current_model: String::new(),
+                status: "error".to_owned(),
+                last_error: "network down".to_owned(),
+            })),
+            3.0,
+        );
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("network down")
+        );
+    }
+
+    #[test]
+    fn lora_rename_and_settings_events() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let item = sample_lora_item();
+        state.lora_tab.detail = Some(crate::screens::lora::LoraDetailState::new(item.clone()));
+        state.lora_tab.detail.as_mut().unwrap().rename_busy = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraRenamed {
+                file_path: item.file_path.clone(),
+                result: Err("locked".to_owned()),
+            },
+            1.0,
+        );
+        assert!(!state.lora_tab.detail.as_ref().unwrap().rename_busy);
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("重命名失败")
+        );
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraRenamed {
+                file_path: item.file_path.clone(),
+                result: Ok(()),
+            },
+            2.0,
+        );
+        assert!(state.lora_tab.detail.is_none());
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("LoRA 已重命名")
+        );
+
+        state.lora_tab.settings_open = true;
+        state.lora_tab.settings.saving = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraSettingsLoaded(Ok(xyz_core::lora_manager::LoraManagerSettings {
+                blur_mature_content: false,
+                mature_blur_level: "X".to_owned(),
+                example_images_path: "E:/previews".to_owned(),
+                lora_syntax_format: "full".to_owned(),
+                onboarding_completed: true,
+                raw: serde_json::Map::new(),
+            })),
+            3.0,
+        );
+        assert!(!state.lora_tab.settings.loading);
+        assert!(!state.lora_tab.settings.blur_mature_content);
+        assert_eq!(state.lora_tab.settings.mature_blur_level, "X");
+        assert_eq!(state.lora_tab.settings.example_images_path, "E:/previews");
+
+        let translation = xyz_core::translation::TranslationSettings {
+            provider: "baidu".to_owned(),
+            baidu_app_id: Some("app".to_owned()),
+            ..Default::default()
+        };
+        state.handle_event(
+            &ctx,
+            AppEvent::LoraSettingsSaved {
+                result: Ok(xyz_core::lora_manager::LoraManagerSettings {
+                    blur_mature_content: true,
+                    mature_blur_level: "R".to_owned(),
+                    example_images_path: "E:/new".to_owned(),
+                    lora_syntax_format: String::new(),
+                    onboarding_completed: true,
+                    raw: serde_json::Map::new(),
+                }),
+                translation: translation.clone(),
+            },
+            4.0,
+        );
+        assert!(!state.lora_tab.settings.saving);
+        assert!(!state.lora_tab.settings_open);
+        assert_eq!(
+            state.default_tab.options.lora_settings.example_images_path,
+            "E:/new"
+        );
+        assert_eq!(state.default_tab.options.translation, translation);
+        assert_eq!(
+            state.notification_log.first().map(|r| r.title.as_str()),
+            Some("设置已保存")
+        );
+    }
+
+    #[test]
+    fn lora_sidebar_toggle_and_reveal() {
+        let mut state = test_state();
+        state.lora_toggle_folder("anime");
+        assert_eq!(state.lora_tab.sidebar_collapsed, vec!["anime".to_owned()]);
+        assert!(state
+            .pending_writes
+            .contains_key(LORA_SIDEBAR_COLLAPSED_KEY));
+        state.lora_toggle_folder("anime");
+        assert!(state.lora_tab.sidebar_collapsed.is_empty());
+
+        state.lora_toggle_reveal("/comfy/api/lm/previews?path=x.png");
+        assert!(state.lora_is_revealed("/comfy/api/lm/previews?path=x.png"));
+        state.lora_toggle_reveal("/comfy/api/lm/previews?path=x.png");
+        assert!(!state.lora_is_revealed("/comfy/api/lm/previews?path=x.png"));
     }
 }

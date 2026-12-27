@@ -73,6 +73,8 @@ pub struct Options {
     pub cl_models: Vec<String>,
     pub anima_caps: xyz_core::workflow::AnimaCaps,
     pub anima_missing_nodes: Vec<String>,
+    pub lora_settings: xyz_core::lora_manager::LoraManagerSettings,
+    pub translation: xyz_core::translation::TranslationSettings,
 }
 
 impl Default for Options {
@@ -116,6 +118,8 @@ impl Default for Options {
             cl_models: vec!["cl_tagger/cl_tagger_1_02.onnx".to_owned()],
             anima_caps: xyz_core::workflow::AnimaCaps::default(),
             anima_missing_nodes: Vec::new(),
+            lora_settings: xyz_core::lora_manager::LoraManagerSettings::default(),
+            translation: xyz_core::translation::TranslationSettings::default(),
         }
     }
 }
@@ -203,6 +207,14 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let sam_loader = get("SAMLoader");
     let wd14 = get("WD14Tagger|pysssss");
     let cl_tagger = get("cl_tagger_mira");
+    let lora_settings = client
+        .get(format!("{base}/comfy/api/lm/settings"))
+        .send()
+        .ok()
+        .filter(|resp| resp.status().is_success())
+        .and_then(|resp| resp.json::<Value>().ok())
+        .map(|value| xyz_core::lora_manager::normalize_lora_manager_settings(&value))
+        .unwrap_or_default();
     let fallback = Options::default();
     let mut options = Options {
         checkpoints: checkpoint
@@ -351,6 +363,8 @@ pub fn fetch_options_blocking(base: &str) -> Options {
                 .map(|(name, _)| (*name).to_owned())
                 .collect()
         },
+        lora_settings,
+        translation: xyz_core::translation::TranslationSettings::default(),
     };
     if options.checkpoints.is_empty() {
         options.checkpoints = fallback.checkpoints;

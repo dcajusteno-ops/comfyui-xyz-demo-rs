@@ -11,6 +11,7 @@ use crate::tabs::TabId;
 pub mod anima;
 pub mod default;
 pub mod highres;
+pub mod lora;
 pub mod multi;
 pub mod noobai;
 pub mod notes;
@@ -27,6 +28,7 @@ pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: T
         TabId::Anima => anima::show(ui, &mut cx, state),
         TabId::Default => default::show(ui, &mut cx, state),
         TabId::Highres => highres::show(ui, &mut cx, state),
+        TabId::Loras => lora::show(ui, &mut cx, state),
         TabId::Multi => multi::show(ui, &mut cx, state),
         TabId::Notes => notes::show(ui, &mut cx, state),
         TabId::Noobai => noobai::show(ui, &mut cx, state),

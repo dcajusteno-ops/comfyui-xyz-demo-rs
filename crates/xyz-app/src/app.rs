@@ -41,6 +41,7 @@ pub enum ModalKind {
     Launcher,
     Notifications,
     Welcome,
+    LoraSettings,
     Placeholder(&'static str),
 }
 
@@ -138,6 +139,10 @@ impl XyzApp {
             }
             Ok("mobile-connect") => {
                 self.state.tagging_tab.show_connect = true;
+            }
+            Ok("lora-settings") => {
+                self.state.lora_open_settings(ctx);
+                self.modal = Some(ModalKind::LoraSettings);
             }
             _ => {}
         }
@@ -677,7 +682,10 @@ impl XyzApp {
             }
             "queue" => self.modal = Some(ModalKind::Placeholder("任务队列（S2.3 迁移）")),
             "notifications" => self.modal = Some(ModalKind::Notifications),
-            "settings" => self.modal = Some(ModalKind::Placeholder("设置（S2.22 迁移）")),
+            "settings" => {
+                self.state.lora_open_settings(ctx);
+                self.modal = Some(ModalKind::LoraSettings);
+            }
             "prompt-editor" => {
                 self.modal = Some(ModalKind::Placeholder("提示词编辑器（S2.21 迁移）"))
             }
@@ -1187,7 +1195,10 @@ impl XyzApp {
                     self.state.open_launcher(ctx);
                     self.modal = Some(ModalKind::Launcher);
                 }
-                "settings" => self.modal = Some(ModalKind::Placeholder("设置（S2.22 迁移）")),
+                "settings" => {
+                    self.state.lora_open_settings(ctx);
+                    self.modal = Some(ModalKind::LoraSettings);
+                }
                 _ => {}
             }
         }
@@ -1252,6 +1263,11 @@ impl XyzApp {
             }
             ModalKind::Welcome => {
                 if crate::modals::show_welcome(ctx, cx, &mut self.state) {
+                    self.modal = None;
+                }
+            }
+            ModalKind::LoraSettings => {
+                if crate::screens::lora::settings_modal(ctx, cx, &mut self.state) {
                     self.modal = None;
                 }
             }
@@ -1321,7 +1337,16 @@ impl XyzApp {
             TabId::Slots => self.state.wheel.loaded || self.state.wheel.error.is_some(),
             _ => true,
         } && !(matches!(self.modal, Some(ModalKind::Launcher))
-            && self.state.modals.launcher.loading);
+            && self.state.modals.launcher.loading)
+            && !(matches!(self.modal, Some(ModalKind::LoraSettings))
+                && self.state.lora_tab.settings.loading)
+            && !self
+                .state
+                .lora_tab
+                .detail
+                .as_ref()
+                .is_some_and(|detail| detail.loading)
+            && (self.state.pending_images.is_empty() || config.frames >= 240);
         if config.frames >= 3 && ready && !config.requested {
             if let Some(sender) = &self.capture_tx {
                 let sender = sender.clone();
@@ -1453,6 +1478,7 @@ impl XyzApp {
         self.state.tick_wheel(&ctx, now);
         self.state.tick_noobai(&ctx);
         self.state.tick_tagging(&ctx, now);
+        self.state.tick_lora(&ctx, now);
         self.handle_shortcuts(&ctx);
         if self.state.ui_state_loaded
             && !self.state.welcome_seen

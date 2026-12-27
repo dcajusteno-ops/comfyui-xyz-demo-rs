@@ -410,7 +410,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`LoraManagerPanel.tsx`、`LoraCard.tsx`、`LoraChips.tsx`、`FolderSidebar.tsx`、`LoraModals.tsx`、`LoraModalsPanes.tsx`、`LoraExampleParts.tsx`、`LoraMedia.tsx`、`LoraRecipesPanel.tsx`、`lib/lora-helper.ts`、`lora-media.ts`、`folderTree.ts`、`useLoras.ts`（771）。
 - **产出**：`xyz-app::screens::lora` + `xyz-core::lora`。
 - **验收**：页签 15 验收点全过；卡片/文件夹树/详情/示例图/视频预览/插入目标。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::lora_manager` + `xyz-core::translation` + `screens/lora.rs`；列表/文件夹树/筛选/无限滚动/卡片/详情/触发词/配方/示例图/设置弹窗；视频显示占位、NSFW 用深色遮罩、`dataset`/`wardrobe` 插入目标暂 toast（见 PORT_DIFF P2-69–P2-76）。
 
 ### S2.13 记事本
 - **输入**：`NotesPanel.tsx`、`NotesManagerPanel.tsx`、`useNotes.ts`、`server/notes.ts`。

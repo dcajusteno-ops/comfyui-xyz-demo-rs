@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 
 use crate::gopath;
 
+pub use crate::lora_manager::*;
+
 /// 对齐 `isAllowedSafetensorsPath`：
 /// - 硬约束：解析后的扩展名必须是 `.safetensors`；
 /// - 可选约束：`XYZ_LORA_ALLOWED_ROOTS`（Windows 分号分隔）进一步限定根目录。

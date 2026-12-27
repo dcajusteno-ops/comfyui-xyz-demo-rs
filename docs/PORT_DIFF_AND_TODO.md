@@ -156,6 +156,14 @@
 | P2-66 | 文件夹浏览 | FolderField 浏览按钮 GET `/xyz/fs/folders?path=`，子目录 chips 点选追加 `\name\` 并继续浏览，上一级回填父目录；错误显示在字段下方；未迁移 `<datalist>` 输入联想 | 近似（记录） |
 | P2-67 | 手机任务缩略图 | `/api/mobile/tasks/{id}/image` 走 `ensure_image` 纹理缓存（LRU）；截图种子任务（`XYZ_SHOTS_MOBILE_TASKS`）跳过缩略图加载避免 404 toast | 近似（记录） |
 | P2-68 | 图片识别页签布局 | 单图/批量表单为 2 列网格（对齐 `.form-grid.two`），批量目录行按子目录 chips 动态增高；输出框为只读文本 + 复制按钮（未迁移 textarea 选中复制，可用复制按钮）；任务卡 tags 折叠时按 40px 裁剪 | 近似（记录） |
+| P2-69 | LoRA 视频预览 | 原生界面不播放视频：卡片封面与示例媒体中的视频显示占位（「视频预览」/「视频示例（原生界面不播放）」），不加载视频帧 | 近似（记录） |
+| P2-70 | LoRA NSFW 模糊 | 用深色遮罩 + 「R-rated Content / NSFW R / Show」替代 CSS blur（不绘制原图），点击 Show 或卡片 Eye 切换后显示原图；阈值读设置 `blur_mature_content`/`blur_mature_content_level` | 近似（记录） |
+| P2-71 | LoRA 插入目标 dataset/wardrobe | 详情弹窗 6 个插入按钮中「数据集」「造型台」暂 toast 提示未迁移（S2.16/S2.19 落地后接线），其余 4 目标（默认/多人/高修/Anima/三视图）写入对应 params 并持久化 | 待补齐（S2.16/S2.19） |
+| P2-72 | LoRA 设置 API Base URL | 字段可编辑但保存时忽略并 toast 提示（本地服务固定 `/comfy` 反代），其余字段（示例图目录/LoRA 语法格式/模糊限制色/阈值/翻译 provider 与密钥）保存到 `/comfy/api/lm/settings` | 近似（记录） |
+| P2-73 | LoRA 触发词头部按钮 | 触发词面板头部按钮改为 `horizontal_wrapped` 左到右排列（不右对齐），避免窄卡片溢出 | 近似（记录） |
+| P2-74 | LoraChips 卡片式选择器 | 未替换现有生成页签的 LoRA 行编辑（默认/多人/高修/Anima/三视图仍用行编辑），LoRA 管理页提供 6 个插入按钮 | 近似（记录） |
+| P2-75 | LoraOperationModal 运维操作 | move/delete/bulk/duplicates/updates/doctor/download/civitai 拉取等运维操作无 UI 入口未迁移；已迁移列表/详情/示例图拉取/触发词读取·提取·保存/配方/重命名/设置 | 待补齐（记录） |
+| P2-76 | 外链图片与失败缓存 | `ensure_image` 支持 http(s) 外链（Civitai 预览等）；HTTP 404/400 记入 `failed_images` 不再重试，避免重试风暴 | 近似（记录） |
 
 ## 4. 工程备注
 
