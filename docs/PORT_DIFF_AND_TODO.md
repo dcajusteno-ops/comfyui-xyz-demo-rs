@@ -158,7 +158,7 @@
 | P2-68 | 图片识别页签布局 | 单图/批量表单为 2 列网格（对齐 `.form-grid.two`），批量目录行按子目录 chips 动态增高；输出框为只读文本 + 复制按钮（未迁移 textarea 选中复制，可用复制按钮）；任务卡 tags 折叠时按 40px 裁剪 | 近似（记录） |
 | P2-69 | LoRA 视频预览 | 原生界面不播放视频：卡片封面与示例媒体中的视频显示占位（「视频预览」/「视频示例（原生界面不播放）」），不加载视频帧 | 近似（记录） |
 | P2-70 | LoRA NSFW 模糊 | 用深色遮罩 + 「R-rated Content / NSFW R / Show」替代 CSS blur（不绘制原图），点击 Show 或卡片 Eye 切换后显示原图；阈值读设置 `blur_mature_content`/`blur_mature_content_level` | 近似（记录） |
-| P2-71 | LoRA 插入目标 dataset/wardrobe | 详情弹窗 6 个插入按钮中「数据集」「造型台」暂 toast 提示未迁移（S2.16/S2.19 落地后接线），其余 4 目标（默认/多人/高修/Anima/三视图）写入对应 params 并持久化 | 待补齐（S2.16/S2.19） |
+| P2-71 | LoRA 插入目标 dataset/wardrobe | 详情弹窗 6 个插入按钮中「数据集」已接线（S2.19：写入 `dataset_tab.params` 当前模型族 LoRA 列表并持久化；触发词写入 `trigger`），「造型台」仍 toast 提示未迁移（S2.16 落地后接线），其余目标（默认/多人/高修/Anima/三视图）写入对应 params 并持久化 | 部分完成（剩 S2.16） |
 | P2-72 | LoRA 设置 API Base URL | 字段可编辑但保存时忽略并 toast 提示（本地服务固定 `/comfy` 反代），其余字段（示例图目录/LoRA 语法格式/模糊限制色/阈值/翻译 provider 与密钥）保存到 `/comfy/api/lm/settings` | 近似（记录） |
 | P2-73 | LoRA 触发词头部按钮 | 触发词面板头部按钮改为 `horizontal_wrapped` 左到右排列（不右对齐），避免窄卡片溢出 | 近似（记录） |
 | P2-74 | LoraChips 卡片式选择器 | 未替换现有生成页签的 LoRA 行编辑（默认/多人/高修/Anima/三视图仍用行编辑），LoRA 管理页提供 6 个插入按钮 | 近似（记录） |
@@ -174,6 +174,12 @@
 | P2-84 | 工作台「← 造型台上一轮」数据源 | 读 `comfyui_wardrobe_state.lastResult.slots`（S2.16 落地前由 ui-state 原样保存到 `AppState::wardrobe_state`；S2.16 落地后改为类型化造型台状态，字段语义不变）；`slots` 缺失/非对象/空对象时 toast info「造型台还没有结果」 | 近似（记录） |
 | P2-85 | 工作台拼接台复用 | 词库拼接台与工作台共用 `composer_sections_for`/`composer_preview_for`（`ComposerTarget::{Library,Workbench}`）；工作台无「送入工作台」按钮，清空/覆盖走工作台自己的确认弹窗；分区卡片「词库」按钮在工作台只切到 Anima 词库页签（与 `openAnimaLibrary` 一致，不改分区/视图） | 近似（记录） |
 | P2-86 | 工作台画师快取 | 工作台页签按需加载画师库（`tick_workbench` + `AnimaData` 事件在工作台页签接受 Artists）；离开词库页签释放画师库时重置 `artist_started/artist_loading`，回到工作台/词库时重新解析 | 近似（记录） |
+| P2-87 | 数据集「模型与采样」基础表单 | 复用 Rust 各页签的紧凑基础表单（模型栈/大模型 + 宽/高/批量/Seed/随机/Steps/CFG/降噪/输出前缀/采样器/调度器/反向提示词 + LoRA 列表）；未迁移前端的宽高预设下拉/翻转宽高按钮/提示词 lint/通配符选择器 | 近似（记录） |
+| P2-88 | 数据集「从 LoRA 管理器添加」 | 原生端无「简易 LoRA 管理器」弹窗：按钮切到 LoRA 管理页签并 toast 提示在 LoRA 详情里选「数据集工作台」插入（`lora_insert` 已支持 dataset 目标） | 近似（记录） |
+| P2-89 | 数据集队列与 caption 写盘 | 顺序队列走 `spawn_generation`（每条独立 WS）；单张 12 分钟超时由 `tick_dataset` 计时并 POST `/comfy/api/interrupt`；`> Save Text` 小工作流用独立阻塞任务提交并轮询 `/comfy/api/history/{id}`（120s 超时），不占用生成 WS；`补齐未完成` 从 history 捞回 type≠temp 的图片 | 近似（记录） |
+| P2-90 | 数据集导出与图片管理 | `caption 清单`/`manifest` 用 rfd 保存对话框写文件（manifest `exportedAt` 为 RFC3339 秒级，前端为毫秒 ISO 串）；`图片管理` 先 GET `/xyz/images/service` 再系统浏览器打开 `?dir=<encodeURIComponent(filenameRoot)>` | 近似（记录） |
+| P2-91 | 数据集变化轴词池编辑 | 词池用草稿字符串编辑（失焦或 Ctrl+Enter 提交归一化结果，与前端 `AxisCard` 一致）；折叠状态存内存（前端 `<details>` 默认折叠）；`恢复内置词池` 直接替换草稿与词池 | 近似（记录） |
+| P2-92 | 数据集计划表/结果网格 | 计划表每页 20 条（列宽固定：序号 44 / 变化词 / Seed 100 / Caption / 状态 74 / 操作 58），变化词 chips 超出列宽截断；结果网格默认只显示最近 24 张、可展开全部，缩略图走 `ensure_image` + 纹理缓存（失败显示占位不重试），点击开灯箱 | 近似（记录） |
 
 ## 4. 工程备注
 

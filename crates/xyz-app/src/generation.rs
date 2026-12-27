@@ -54,6 +54,11 @@ impl JobResult {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DatasetCaps {
+    pub save_text: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Options {
     pub checkpoints: Vec<String>,
@@ -73,6 +78,7 @@ pub struct Options {
     pub cl_models: Vec<String>,
     pub anima_caps: xyz_core::workflow::AnimaCaps,
     pub anima_missing_nodes: Vec<String>,
+    pub dataset_caps: DatasetCaps,
     pub lora_settings: xyz_core::lora_manager::LoraManagerSettings,
     pub translation: xyz_core::translation::TranslationSettings,
 }
@@ -118,6 +124,7 @@ impl Default for Options {
             cl_models: vec!["cl_tagger/cl_tagger_1_02.onnx".to_owned()],
             anima_caps: xyz_core::workflow::AnimaCaps::default(),
             anima_missing_nodes: Vec::new(),
+            dataset_caps: DatasetCaps::default(),
             lora_settings: xyz_core::lora_manager::LoraManagerSettings::default(),
             translation: xyz_core::translation::TranslationSettings::default(),
         }
@@ -207,6 +214,7 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let sam_loader = get("SAMLoader");
     let wd14 = get("WD14Tagger|pysssss");
     let cl_tagger = get("cl_tagger_mira");
+    let save_text_node = get("> Save Text");
     let lora_settings = client
         .get(format!("{base}/comfy/api/lm/settings"))
         .send()
@@ -362,6 +370,11 @@ pub fn fetch_options_blocking(base: &str) -> Options {
                 .filter(|(name, info)| info.is_some_and(|v| !has_node_input(v, name)))
                 .map(|(name, _)| (*name).to_owned())
                 .collect()
+        },
+        dataset_caps: DatasetCaps {
+            save_text: save_text_node
+                .as_ref()
+                .is_some_and(|v| has_node_input(v, "> Save Text")),
         },
         lora_settings,
         translation: xyz_core::translation::TranslationSettings::default(),

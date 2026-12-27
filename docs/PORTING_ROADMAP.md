@@ -452,7 +452,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`components/features/Dataset/*`、`lib/dataset/*`、`useDatasetRun.ts`（339）。
 - **产出**：`xyz-app::screens::dataset` + `xyz-core::dataset`。
 - **验收**：页签 6 验收点全过；caption/manifest/同名 `.txt`。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::dataset`（476 词内置池 + 旧池迁移、`build_dataset_plan` 与 TS 12 条逐字段对拍、`build_dataset_signature` 对拍一致、caption/manifest/`> Save Text` 节点）+ `screens/dataset.rs`（角色与画风/角色锚点/模型与采样/落盘与 caption、变化轴编辑器、计划表、结果网格、顺序队列含超时/停止/补齐/caption 写盘）；见 PORT_DIFF P2-87–P2-92。
 
 ### S2.20 主题面板
 - **输入**：`components/theme/*`（ThemePanel/PaletteEditor/ThemeLibraryList/WallpaperEditor）、`lib/theme.ts`、`useThemeLibrary.ts`、`useWatermarkSettings.ts`。

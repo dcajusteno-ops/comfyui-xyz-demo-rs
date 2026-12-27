@@ -1140,13 +1140,12 @@ impl AppState {
                 self.persist_sheet_params();
             }
             "dataset" => {
-                self.push_toast(
-                    ToastKind::Info,
-                    "LoRA 未插入",
-                    "数据集工作台尚未迁移（S2.19）",
-                    now,
-                );
-                return;
+                if self.dataset_tab.params.mode == "anima" {
+                    merge_lora(&mut self.dataset_tab.params.anima.base.loras, selection);
+                } else {
+                    merge_lora(&mut self.dataset_tab.params.sdxl.base.loras, selection);
+                }
+                self.persist_dataset_params();
             }
             "wardrobe" => {
                 self.push_toast(
@@ -1195,10 +1194,17 @@ impl AppState {
                 );
             }
             "dataset" => {
+                let current = self.dataset_tab.params.trigger.trim().to_owned();
+                self.dataset_tab.params.trigger = if current.is_empty() {
+                    text
+                } else {
+                    format!("{current}, {text}")
+                };
+                self.persist_dataset_params();
                 self.push_toast(
-                    ToastKind::Info,
-                    "触发词未应用",
-                    "数据集工作台尚未迁移（S2.19）",
+                    ToastKind::Success,
+                    "触发词已应用",
+                    "已写入 数据集工作台 的触发词",
                     now,
                 );
             }

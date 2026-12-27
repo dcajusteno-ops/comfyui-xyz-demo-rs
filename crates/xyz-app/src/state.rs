@@ -24,6 +24,7 @@ use crate::screens::anima_library::{
     AnimaDataPayload, AnimaGachaOutcome, AnimaLibraryState, ANIMA_COMPOSER_KEY, ANIMA_DANBOORU_KEY,
     ANIMA_FAVORITES_KEY, ANIMA_GACHA_KEY, ANIMA_GALLERY_KEY, WORKBENCH_KEY,
 };
+use crate::screens::dataset::{DatasetTabState, DATASET_PARAMS_KEY, DATASET_RUN_KEY};
 use crate::screens::default::DefaultTabState;
 use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_PARAMS_KEY};
 use crate::screens::lora::{
@@ -280,6 +281,10 @@ pub enum AppEvent {
     AnimaGachaDone(Result<Box<AnimaGachaOutcome>, String>),
     AnimaDanbooruDone(Result<xyz_core::anima_library::DanbooruSnapshot, String>),
     AnimaDanbooruUploaded(Result<String, String>),
+    DatasetCaptionDone(Result<(), String>),
+    DatasetRecovered(Vec<(String, Vec<xyz_core::dataset::DatasetFile>)>),
+    DatasetImageService(Result<String, String>),
+    DatasetReferenceUploaded(Result<String, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -337,6 +342,7 @@ pub struct AppState {
     pub workbench: xyz_core::anima_library::AnimaComposerState,
     pub workbench_confirm: Option<WorkbenchConfirm>,
     pub wardrobe_state: Option<Value>,
+    pub dataset_tab: DatasetTabState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -400,6 +406,7 @@ impl AppState {
             workbench: xyz_core::anima_library::AnimaComposerState::default(),
             workbench_confirm: None,
             wardrobe_state: None,
+            dataset_tab: DatasetTabState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -574,6 +581,20 @@ impl AppState {
             }
             if let Some(value) = data.get(WARDROBE_STATE_KEY) {
                 self.wardrobe_state = Some(value.clone());
+            }
+            let dataset_defaults = xyz_core::dataset::default_dataset_params(
+                &self.anima_tab.params,
+                &self.default_tab.params,
+                &self.highres_tab.params,
+            );
+            self.dataset_tab.params = match data.get(DATASET_PARAMS_KEY) {
+                Some(value) => {
+                    xyz_core::dataset::normalize_dataset_params(value, &dataset_defaults)
+                }
+                None => dataset_defaults,
+            };
+            if let Some(value) = data.get(DATASET_RUN_KEY) {
+                self.dataset_tab.run = xyz_core::dataset::normalize_dataset_run(value);
             }
         }
         self.ui_state_loaded = true;
@@ -2242,6 +2263,10 @@ impl AppState {
     }
 
     fn handle_gen_event(&mut self, ctx: &Context, event: GenEvent, now: f64) {
+        if self.dataset_tab.queue.active {
+            self.handle_dataset_gen_event(ctx, event, now);
+            return;
+        }
         match event {
             GenEvent::Submitted { prompt_id } => {
                 self.progress.prompt_id = Some(prompt_id);
@@ -2923,6 +2948,14 @@ impl AppState {
             | AppEvent::AnimaDanbooruDone(_)
             | AppEvent::AnimaDanbooruUploaded(_)) => {
                 self.handle_anima_library_event(ctx, event, now)
+            }
+            AppEvent::DatasetCaptionDone(result) => {
+                self.handle_dataset_caption_done(ctx, result, now)
+            }
+            AppEvent::DatasetRecovered(recovered) => self.handle_dataset_recovered(recovered, now),
+            AppEvent::DatasetImageService(result) => self.handle_dataset_image_service(result, now),
+            AppEvent::DatasetReferenceUploaded(result) => {
+                self.handle_dataset_reference_uploaded(result)
             }
             AppEvent::Wildcards(map) => self.wildcards = map,
             AppEvent::NotesLoaded(result) => self.handle_notes_loaded(result, now),
@@ -3987,10 +4020,16 @@ mod xyz_tests {
         assert_eq!(state.sheet_tab.params.sdxl.base.loras.len(), 1);
 
         state.lora_insert(&ctx, &item, "dataset", 1.0);
+        assert_eq!(state.dataset_tab.params.anima.base.loras.len(), 1);
+        assert!(state.dataset_tab.params.sdxl.base.loras.is_empty());
+        assert!(state.pending_writes.contains_key("comfyui_dataset_params"));
         assert_eq!(
-            state.notification_log.first().map(|r| r.title.as_str()),
-            Some("LoRA 未插入")
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("My LoRA -> 数据集工作台")
         );
+        state.dataset_tab.params.mode = "sdxl".to_owned();
+        state.lora_insert(&ctx, &item, "dataset", 1.0);
+        assert_eq!(state.dataset_tab.params.sdxl.base.loras.len(), 1);
         state.lora_insert(&ctx, &item, "wardrobe", 1.0);
         assert_eq!(
             state.notification_log.first().map(|r| r.message.as_str()),
@@ -4032,10 +4071,13 @@ mod xyz_tests {
         );
 
         state.lora_apply_trigger_words(&ctx, "dataset", &["h".to_owned()]);
+        assert_eq!(state.dataset_tab.params.trigger, "h");
         assert_eq!(
-            state.notification_log.first().map(|r| r.title.as_str()),
-            Some("触发词未应用")
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("已写入 数据集工作台 的触发词")
         );
+        state.lora_apply_trigger_words(&ctx, "dataset", &["i".to_owned()]);
+        assert_eq!(state.dataset_tab.params.trigger, "h, i");
     }
 
     #[test]

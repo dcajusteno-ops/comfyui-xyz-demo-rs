@@ -4,6 +4,7 @@
 
 pub mod anima;
 pub mod anima_library;
+pub mod dataset;
 pub mod exampleimages;
 pub mod gojson;
 pub mod gopath;
