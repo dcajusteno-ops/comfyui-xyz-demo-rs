@@ -1,0 +1,47 @@
+# Release Notes — v1.0.0-rs（Rust 原生重构版）
+
+- 发布日期：2026-12-28
+- 基线：`comfyui-xyz-demo` v0.9.1（commit `e12d358`）
+- 产物：`ComfyUI-XYZ-Web.exe`（单文件，约 104 MB，GUI 子系统无控制台黑窗）
+
+## 这次发布是什么
+
+把 Go + WebView2 + React 19 的桌面应用按 B 方案重写为**纯 Rust 原生桌面应用**：
+
+- **UI**：egui + glow/OpenGL 原生渲染（关闭系统字体回退、字体 mmap、图标图集、纹理 LRU），**不再启动 WebView2 进程**。
+- **后端**：Rust（axum + tokio）重写全部本地路由、反代、NoobAI 服务、手机联动、图片管理器；端口与 HTTP 契约不变。
+- **数据**：`data/` 全部文件格式与 Go 版一致（`ui-state.json`、`prompts_state.json`、`notes.json`、`launcher-tools.json`、`wildcards/`、`theme/`、`window-state.json`、`noobai-*.json` 等），未知字段保留，可交替读写。
+- **功能**：16 个页签 + 主题面板 + 提示词编辑器/侧栏/翻译 + 通配符助手 + 启动器/通知/欢迎/错误边界；外置图片管理页（9124–9133）与手机页（`#/mobile-tag`）保留为服务端网页。
+
+## 如何运行
+
+```powershell
+# 1) 构建（需要 Rust 工具链；assets\dist 已随仓库提供）
+powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
+
+# 2) 启动（双击 run-exe.bat 或直接运行 exe）
+.\ComfyUI-XYZ-Web.exe
+# 浏览器模式（React 前端，由 Rust 服务端提供）
+.\ComfyUI-XYZ-Web.exe --web
+```
+
+桌面模式固定使用 9123 端口（被占则 9124…+20 顺延）；`--web` 默认 9999（`PORT` 可改）。
+
+## 验收摘要
+
+- `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿。
+- 造型台同 seed 201/201 对拍全等；NoobAI 177/177、路由/媒体/手机/静态/数据集等对拍全过；Go 测试 125 条逐条映射。
+- 16 页签截图对照基线（`docs/baseline/`），差异记录在 `docs/PORT_DIFF_AND_TODO.md`。
+- 内存（release exe 实测）：空载 20.7 MB WS / 70.6 MB Private；造型台 29.1 / 160.5 MB；Anima 词库 28.8 / 154.5 MB；LoRA 管理 22.8 / 233.6 MB。
+
+## 回滚
+
+Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
+
+1. 关闭 Rust 版（`ComfyUI-XYZ-Web.exe`）；
+2. 运行 `F:\demo\comfyui-xyz-demo\ComfyUI-XYZ-Web.exe`（或把 `run-exe.bat` 指回它）；
+3. `data/` 无需迁移——两版字段兼容。
+
+## 已知差异
+
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-110）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。

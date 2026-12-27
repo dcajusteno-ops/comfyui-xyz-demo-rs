@@ -1,7 +1,7 @@
 //! 字体：用 `memmap2` 映射系统字体（微软雅黑 Regular/Bold、Segoe UI、Consolas），
 //! 不复制到堆、不枚举系统字体（eframe `system_font_fallback: false`）。
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use egui::{Context, FontData, FontDefinitions, FontFamily, FontId};
 use memmap2::Mmap;
@@ -15,6 +15,13 @@ const SYSTEM_FONTS: &[(&str, &str, u32)] = &[
     ("xyz-segoe", r"C:\Windows\Fonts\segoeui.ttf", 0),
     ("xyz-consola", r"C:\Windows\Fonts\consola.ttf", 0),
 ];
+
+static LOADED_FONTS: OnceLock<Vec<String>> = OnceLock::new();
+
+/// 已成功加载的字体数（侧栏内存指示用）。
+pub fn loaded_count() -> usize {
+    LOADED_FONTS.get().map(Vec::len).unwrap_or(0)
+}
 
 pub fn regular(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
@@ -73,6 +80,7 @@ pub fn install(ctx: &Context) -> Vec<String> {
         family
     };
 
+    let _ = LOADED_FONTS.set(loaded.clone());
     let proportional = build_family(&["xyz-yahei", "xyz-segoe"], &proportional_defaults);
     let monospace = build_family(&["xyz-consola", "xyz-yahei"], &monospace_defaults);
     let bold_family = build_family(

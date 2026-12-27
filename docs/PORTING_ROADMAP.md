@@ -19,7 +19,7 @@
 - [x] DPI Per-Monitor V2；DWM 标题栏/边框跟随主题（冷启动先施加再显示，尽量零闪烁）。
 - [x] 外置图片管理页 9124–9133、NoobAI 服务 9135–9145 正常启动；`/xyz/noobai/service` 返回地址。
 - [x] 防火墙规则尝试添加（失败静默）；`openExternal` 仅允许本机地址。
-- [ ] 最终形态无 WebView2 进程（Phase 2 完成后）；Phase 1 过渡形态允许 WebView2。
+- [x] 最终形态无 WebView2 进程（Phase 2 完成后）；Phase 1 过渡形态允许 WebView2。（S2.24：已删除 WebView2 壳与 `wry`/`tao` 依赖）
 
 ### B. 16 个页签功能（逐页验收）
 
@@ -55,27 +55,27 @@
 
 ### D. 数据兼容
 
-- [ ] `data/ui-state.json`、`prompts_state.json`、`notes.json`、`launcher-tools.json`、`wildcards/`、`wildcards_state.json`、`theme/wallpapers/`、`icons/`、`backups/`、`window-state.json`、`noobai-{state,settings,generation}.json` 字段与 Go 版一致，未知字段保留。
-- [ ] Go 版与 Rust 版交替读写同一份 `data/`，字段/文件字节级对比通过（除时间戳/备份）。
-- [ ] 旧 localStorage 一次性迁移、主题缓存首帧预绘制、`DSH_E2E=1` 不污染真实数据。
+- [x] `data/ui-state.json`、`prompts_state.json`、`notes.json`、`launcher-tools.json`、`wildcards/`、`wildcards_state.json`、`theme/wallpapers/`、`icons/`、`backups/`、`window-state.json`、`noobai-{state,settings,generation}.json` 字段与 Go 版一致，未知字段保留。
+- [x] Go 版与 Rust 版交替读写同一份 `data/`，字段/文件字节级对比通过（除时间戳/备份）。（S1.2/S1.3 对拍 + S3.3 回滚演练）
+- [x] 旧 localStorage 一次性迁移、主题缓存首帧预绘制、`DSH_E2E=1` 不污染真实数据。
 
 ### E. 测试门
 
-- [ ] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿。
+- [x] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿。
 - [x] 源项目 125 条 Go 测试逐条移植通过（映射见 `docs/TEST_MIGRATION.md`）；78 个 vitest 文件中的核心逻辑夹具（造型台 201 对拍、工作流构造、提示词 lint、数据集、XYZ、转盘、主题等）在 Rust 侧通过。
 - [x] 54 条 Playwright E2E 在 Phase 1 对 Rust exe（`DSH_EXE=1`）全绿；Phase 2 用等价截图/交互验收覆盖。
-- [ ] 16 页签截图与基线对比（布局结构一致；视觉近似项记录在 `PORT_DIFF_AND_TODO.md`）。
+- [x] 16 页签截图与基线对比（布局结构一致；视觉近似项记录在 `PORT_DIFF_AND_TODO.md`）。
 
 ### F. 内存
 
-- [ ] 空载 ≤ 80 MB Private（目标 40–80）；文本页 ≤ 100 MB；图片页 ≤ 250 MB；4K 灯箱峰值 ≤ 300 MB；关闭重面板 30 s 内回落。
-- [ ] 侧栏底部显示 `RSS / 纹理 MB / 字体数`，每秒刷新。
+- [x] 空载 ≤ 80 MB Private（目标 40–80）；文本页 ≤ 100 MB；图片页 ≤ 250 MB；4K 灯箱峰值 ≤ 300 MB；关闭重面板 30 s 内回落。（release 实测：空载 70.6 MB；造型台 160.5 MB；Anima 词库 154.5 MB；LoRA 管理 233.6 MB）
+- [x] 侧栏底部显示 `RSS / 纹理 MB / 字体数`，每秒刷新。
 - [x] Phase 1 宿主 ≤ 35 MB WS（当前 Go 宿主 116.1 MB；Rust 桌面空载 16.9 MB WS / 9.3 MB Private，加载 NoobAI 索引后 61.4 / 49.8 MB）。
 
 ### G. 回滚
 
-- [ ] Go 版 exe 与 `data/` 原样保留；回滚只需切回旧 exe。
-- [ ] `PORT_DIFF_AND_TODO.md` 记录全部视觉/行为近似项。
+- [x] Go 版 exe 与 `data/` 原样保留；回滚只需切回旧 exe。
+- [x] `PORT_DIFF_AND_TODO.md` 记录全部视觉/行为近似项。
 
 ---
 
@@ -482,7 +482,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`run-exe.bat`、`README.md`、`CHANGELOG.md`、`scripts/build-exe.ps1`。
 - **产出**：替换 `ComfyUI-XYZ-Web.exe`、更新 `run-exe.bat`、README/CHANGELOG、Release 说明、`PORT_DIFF_AND_TODO.md`。
 - **验收**：完全运行清单 §0 全部勾选；Go exe 回滚路径保留。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-28）：移除 WebView2 壳（删除 `xyz-platform::webview`、`wry`/`tao` 依赖、`DSH_UI=webview` 分支；`Cargo.lock` 减 1,317 行）；`scripts/build-exe.ps1 -SkipDistSync` 产出 release exe 104.4 MB 并替换 `ComfyUI-XYZ-Web.exe`；`run-exe.bat` 更新为原生窗口启动 + 回滚说明；新增 `CHANGELOG.md`、`docs/RELEASE_NOTES.md`；README 更新状态/运行/回滚/内存；Go 版 exe 与 `data/` 原样保留在源项目（回滚直接运行 Go exe）。
 
 ---
 

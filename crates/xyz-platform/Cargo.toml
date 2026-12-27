@@ -7,8 +7,6 @@ license.workspace = true
 
 [dependencies]
 xyz-core = { path = "../xyz-core" }
-wry.workspace = true
-tao.workspace = true
 windows.workspace = true
 anyhow.workspace = true
 serde.workspace = true

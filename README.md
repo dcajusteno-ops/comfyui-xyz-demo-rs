@@ -22,7 +22,7 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
 
 - **Phase 0（基线/夹具/令牌/视觉 Gate）**：✅ 完成。
 - **Phase 1（Rust 后端 + WebView2 壳，S1.0–S1.12）**：✅ 完成。Go 后端全部路由/反代/NoobAI 服务/手机联动/图片管理器已用 Rust 重写并对拍（NoobAI 177/177、路由/媒体/手机等对拍全过）；Go 测试 125 条映射；54 条 Playwright E2E 全绿；release exe 约 98 MB；桌面空载宿主 16.9 MB WS / 9.3 MB Private。
-- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.23**（剩 S2.24 切换发布）：
+- **Phase 2（egui 原生 UI，S2.1–S2.24）**：✅ 完成（S2.1–S2.24）：
   - S2.1 设计系统（`xyz-ui::{theme,glass,widgets}` + `xyz-media` 纹理 LRU/解码）；
   - S2.2 外壳（侧栏三组/折叠/数字键、顶栏、进度条、工作区 + 输出面板、连接遮罩、主题面板、toast、ui-state、壁纸与 DWM 跟随）；
   - S2.3 生成核心（`xyz-core::workflow` + `xyz-app::generation`：提交/WS 进度/预览/history 解析）；
@@ -46,9 +46,10 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
   - S2.18 NoobAI 抽取页签（服务状态卡、系统浏览器打开带主题参数、复制地址、重新检测）。
   - S2.16 Anima 造型台页签（`xyz-core::wardrobe` 全量引擎 + 201/201 对拍；参数树 15 段 57 字段选项抽屉、角色库 2,432、服装库 167、场景库 782 五子页签与画幅三态/勾选池、命名预设、结果区与干爽过滤 19 条、一键生图/连抽、LoRA 管理与简易选择器、生图设置、服装预设弹窗；缩略图 32 MB LRU + 可视懒加载）。
   - S2.23 外置图片管理页（9124）与手机页（`#/mobile-tag`）验证通过（Rust 服务端继续发这两套网页）。
-  - 桌面模式默认走 egui 原生界面（`DSH_UI=webview` 可回退 Phase 1 WebView2 壳）；`--web` 模式保留 React 前端。
-  - 原生 UI 空载 **15.9 MB WS / 70.8 MB Private**（≤ 80 MB 目标）。
-- **Phase 3（全量回归/发布/回滚）**：⏳ 待开始。
+  - S2.24 切换与发布（移除 WebView2 壳与 `wry`/`tao` 依赖；release exe 替换 `ComfyUI-XYZ-Web.exe`；`run-exe.bat`/README/CHANGELOG/`docs/RELEASE_NOTES.md`；Go 版回滚路径保留）。
+  - 桌面模式只走 egui 原生界面（无 WebView2）；`--web` 模式保留 React 前端（Rust 服务端提供）。
+  - release exe 实测内存：空载 **20.7 MB WS / 70.6 MB Private**（≤ 80 MB 目标）；造型台 29.1 / 160.5 MB；Anima 词库 28.8 / 154.5 MB；LoRA 管理 22.8 / 233.6 MB。
+- **Phase 3（全量回归/发布/回滚）**：进行中（S3.1 全量回归 → S3.2 文档与发布 → S3.3 回滚演练与收尾）。
 - 详细进度见 [docs/RUST_REWRITE_CONTEXT.md](docs/RUST_REWRITE_CONTEXT.md) §6 与 [docs/PORTING_ROADMAP.md](docs/PORTING_ROADMAP.md)。
 
 ## 目录
@@ -60,7 +61,7 @@ comfyui-xyz-demo-rs/
 │  ├─ xyz-core/               领域逻辑（工作流/提示词/造型台/Anima/数据集/NoobAI/转盘/主题模型）
 │  ├─ xyz-comfy/              ComfyUI REST + WebSocket 客户端与反代
 │  ├─ xyz-media/              解码/缩略图/纹理 LRU/壁纸模糊/图标
-│  ├─ xyz-platform/           Windows：WebView2 壳（Phase 1）、DWM、单实例、DPI、回收站、ShellExecute
+│  ├─ xyz-platform/           Windows：DWM、单实例、DPI、回收站、ShellExecute、防火墙
 │  ├─ xyz-server/             axum HTTP 服务：静态内嵌 + 全部本地路由 + 反代 + 独立服务
 │  ├─ xyz-ui/                 egui 设计系统：令牌/字体/图标/控件/毛玻璃
 │  └─ xyz-app/                eframe 入口 + 16 页签 + 状态/命令/事件/worker
@@ -68,6 +69,20 @@ comfyui-xyz-demo-rs/
 ├─ docs/                      方案 + 切片路线图 + 交接记录
 └─ .scratch/                  临时目录（gitignore）
 ```
+
+## 运行与回滚
+
+```powershell
+# 构建 release exe（产出仓库根 ComfyUI-XYZ-Web.exe）
+powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
+# 桌面原生窗口（固定 9123 端口，+20 顺延）
+.\ComfyUI-XYZ-Web.exe
+# 浏览器模式（React 前端，由 Rust 服务端提供；PORT 默认 9999）
+.\ComfyUI-XYZ-Web.exe --web
+```
+
+- 回滚：源项目 `F:\demo\comfyui-xyz-demo\ComfyUI-XYZ-Web.exe`（Go 版）与 `data/` 原样保留，直接运行即可切回；两版 `data/` 字段兼容、可交替读写。
+- 发布说明：[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) · 变更日志：[CHANGELOG.md](CHANGELOG.md)。
 
 ## 常用命令（在项目根执行）
 

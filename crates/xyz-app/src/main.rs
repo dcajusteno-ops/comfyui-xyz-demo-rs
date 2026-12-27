@@ -1,8 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 //! xyz-app — 应用入口：
-//! - 桌面模式（默认）：DPI 感知 → 单实例 → 固定端口 9123（+20 顺延）→ 本地服务 + egui 原生界面（S2.2 起）；
-//!   `DSH_UI=webview` 可回退到 Phase 1 的 WebView2 壳（过渡期保留，S2.24 移除）；
+//! - 桌面模式（默认）：DPI 感知 → 单实例 → 固定端口 9123（+20 顺延）→ 本地服务 + egui 原生界面（glow/OpenGL，无 WebView2）；
 //! - 浏览器模式（`--web` / `DSH_WEB=1` / `DSH_E2E=1`）：本地服务 + 系统浏览器（`PORT` 默认 9999）。
 
 mod api;
@@ -19,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use xyz_platform::{dpi, dwm, firewall, shell, single_instance, webview, window};
+use xyz_platform::{dpi, dwm, firewall, shell, single_instance, window};
 use xyz_server::{build_router, serve, AppConfig};
 
 use crate::api::LocalApi;
@@ -155,64 +154,7 @@ fn run_desktop_mode(root: PathBuf, comfy_url: String, in_memory: bool) {
     firewall::try_add_rule(actual_port);
 
     let base_url = format!("http://127.0.0.1:{actual_port}");
-    if env_or("DSH_UI", "") == "webview" {
-        run_webview_shell(root, base_url, width, height, appearance, runtime, applier);
-    } else {
-        run_native_ui(root, base_url, width, height, appearance, runtime, applier);
-    }
-}
-
-/// Phase 1 过渡期的 WebView2 壳（`DSH_UI=webview` 回退路径）。
-fn run_webview_shell(
-    root: PathBuf,
-    base_url: String,
-    width: i32,
-    height: i32,
-    appearance: dwm::Appearance,
-    runtime: tokio::runtime::Runtime,
-    applier: Arc<dwm::Applier>,
-) {
-    let data_dir = root.join("data");
-    let background = if appearance.dark {
-        [28, 25, 23, 255]
-    } else {
-        [250, 250, 249, 255]
-    };
-    let config = webview::WindowConfig {
-        title: APP_TITLE.to_owned(),
-        url: base_url,
-        width,
-        height,
-        min_width: window::MIN_WIDTH,
-        min_height: window::MIN_HEIGHT,
-        data_dir: root.join(".webview2"),
-        background,
-        on_open_external: Some(Arc::new(|target: &str| {
-            if let Err(err) = shell::open_external_local(target) {
-                eprintln!("[openExternal] {err}");
-            }
-        })),
-    };
-    let state_file = data_dir.join("window-state.json");
-    std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(4));
-        window::trim_working_set();
-    });
-    let result = webview::run(config, move |hwnd| {
-        applier.attach(hwnd);
-        applier.apply(&appearance);
-        window::watch_window_size(hwnd, state_file, (width, height));
-    });
-    runtime.shutdown_timeout(Duration::from_secs(2));
-    if let Err(err) = result {
-        eprintln!("WebView2 窗口创建失败（降级为浏览器模式）: {err}");
-        run_web_mode(
-            root,
-            env_or("COMFYUI_URL", "http://127.0.0.1:8188"),
-            false,
-            false,
-        );
-    }
+    run_native_ui(root, base_url, width, height, appearance, runtime, applier);
 }
 
 /// Phase 2 原生界面（egui + glow）。

@@ -1,4 +1,4 @@
-//! Shell 能力：`--web` 模式打开系统浏览器；WebView2 的 `openExternal` 仅允许本机地址。
+//! Shell 能力：`--web` 模式打开系统浏览器；`openExternal` 仅允许本机地址。
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;

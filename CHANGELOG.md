@@ -1,0 +1,39 @@
+# Changelog
+
+本文件记录 `comfyui-xyz-demo-rs`（Rust 原生重构版）的变更。功能基线对齐源项目 `comfyui-xyz-demo` v0.9.1（commit `e12d358`）。
+
+## [v1.0.0-rs] - 2026-12-28
+
+Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL）+ Rust 后端，去掉 WebView2 / Go / React 运行时；UI 布局、功能、`data/` 数据格式、端口与 HTTP 契约与 Go 版一致。
+
+### 切换与发布（S2.24）
+
+- **移除 WebView2 壳**：删除 `xyz-platform::webview`（`wry` + `tao` 依赖），桌面模式只走 egui 原生界面；`--web` / `DSH_WEB=1` / `DSH_E2E=1` 仍走浏览器模式（React 前端由 Rust 服务端提供）。
+- **替换 `ComfyUI-XYZ-Web.exe`**：`scripts/build-exe.ps1` 产出单文件 release exe（约 104 MB，内嵌 `assets/dist` + NoobAI 资源 + 图标，GUI 子系统无控制台黑窗）。
+- **`run-exe.bat`**：更新为原生桌面窗口启动说明，并注明 Go 版回滚路径。
+- **回滚路径**：源项目 `F:\demo\comfyui-xyz-demo\ComfyUI-XYZ-Web.exe`（Go 版）与 `data/` 原样保留，直接运行即可切回；两版 `data/` 字段兼容、可交替读写。
+- **文档**：`README.md`、`docs/RELEASE_NOTES.md`、`docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-110 视觉/行为近似项）。
+
+### 功能面（Phase 1 + Phase 2 全量）
+
+- **后端（Phase 1，S1.0–S1.12）**：axum 本地服务（固定端口 9123，+20 顺延）、全部本地数据路由、图片管理器与外置图片管理页（9124–9133）、示例图/媒体/SSRF、`/comfy/*` 与 `/proxy/aliyun/*` 反代、手机联动、NoobAI 服务（9135–9145）、静态资源缓存与 ETag、原子写 + 备份 + 写队列、单实例/DPI/DWM/防火墙/回收站。
+- **原生 UI（Phase 2，S2.1–S2.23）**：设计系统（令牌/字体 mmap/图标图集/控件/毛玻璃）、外壳（侧栏/顶栏/进度/工作区/输出面板/连接遮罩/主题面板/toast/ui-state/壁纸与 DWM 跟随）、生成核心（工作流构造 + 提交/WS 进度/预览/history 解析）、16 个页签：
+  - 默认生图、多人工作流、高清修复、Anima 生图、三视图、数据集工作台、Anima 词库、Anima 造型台、Anima 工作台、NoobAI 抽取、WD1.4 图片识别、文字特效、XYZ 控制器、幸运大转盘、LoRA 管理、记事本；
+  - 主题面板、提示词编辑器 + 提示词侧栏 + 翻译工具、通配符助手、启动器 / 通知设置 / 欢迎弹窗 / 错误边界；
+  - 外置图片管理页与手机页保留为 Rust 服务端提供的网页。
+- **造型台（S2.16）**：`xyz-core::wardrobe` 全量引擎（draw/sanitize/posePack/outfitStyle/collect/duo/near/repair/skinMoisture/sceneClothing/outfitLibrary/text），同 seed 201/201 对拍全等；参数树 15 段 57 字段 1,139 选项、五级档位、三层权重、2,432 角色、782 场景、167 服装库、2,800 角色服装预设、预览图、干爽过滤 19 条、勾选池随机、特写搭配、画幅三态、一键生图/连抽、结果区、图片管理；缩略图独立 32 MB LRU + 仅可视卡片懒加载。
+
+### 内存（release exe，本机实测）
+
+| 页签 | WS | Private |
+|---|---|---|
+| 空载（默认生图） | 20.7 MB | 70.6 MB |
+| Anima 造型台 | 29.1 MB | 160.5 MB |
+| Anima 词库 | 28.8 MB | 154.5 MB |
+| LoRA 管理 | 22.8 MB | 233.6 MB |
+
+（Go + WebView2 基线：宿主 116.1 MB WS，进程树合计约 400–600 MB。）
+
+### 已知近似项
+
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-110）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

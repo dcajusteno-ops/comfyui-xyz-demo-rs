@@ -65,6 +65,27 @@ pub fn trim_working_set() {
     }
 }
 
+/// 当前进程 Working Set（RSS，MB），侧栏内存指示用。
+pub fn process_rss_mb() -> f32 {
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    let ok = unsafe {
+        GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut counters,
+            std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        )
+    };
+    if ok.is_ok() {
+        counters.WorkingSetSize as f32 / (1024.0 * 1024.0)
+    } else {
+        0.0
+    }
+}
+
 /// 周期采样窗口矩形，变化即原子写 `window-state.json`（最小化时坐标为 -32000，跳过）。
 pub fn watch_window_size(hwnd: isize, state_file: PathBuf, initial: (i32, i32)) {
     thread::spawn(move || {

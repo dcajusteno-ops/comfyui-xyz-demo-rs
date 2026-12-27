@@ -69,6 +69,16 @@ pub struct XyzApp {
     pub capture_rx: Option<Receiver<Arc<egui::ColorImage>>>,
     pub frames: u64,
     pub last_error: Option<String>,
+    pub mem: MemStats,
+}
+
+/// 侧栏内存指示（RSS / 纹理 MB / 字体数），每秒刷新。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MemStats {
+    pub rss_mb: f32,
+    pub tex_mb: f32,
+    pub fonts: usize,
+    pub at: f64,
 }
 
 impl XyzApp {
@@ -111,6 +121,10 @@ impl XyzApp {
             capture_rx: Some(rx),
             frames: 0,
             last_error: None,
+            mem: MemStats {
+                at: -1.0,
+                ..Default::default()
+            },
         }
     }
 
@@ -419,8 +433,8 @@ impl XyzApp {
                     self.set_tab(&ctx, tab);
                 }
 
-                // 底部：主题 / 收起
-                let footer_top = rect.bottom() - 104.0;
+                // 底部：主题 / 收起 / 内存指示
+                let footer_top = rect.bottom() - 126.0;
                 painter.line_segment(
                     [
                         egui::pos2(rect.left(), footer_top),
@@ -500,6 +514,19 @@ impl XyzApp {
                     self.state.persist(
                         KEY_SIDEBAR_COLLAPSED,
                         serde_json::Value::Bool(self.state.sidebar_collapsed),
+                    );
+                }
+                if !self.state.sidebar_collapsed {
+                    let mem = self.mem;
+                    footer.painter().text(
+                        egui::pos2(rect.left() + 22.0, rect.bottom() - 18.0),
+                        Align2::LEFT_CENTER,
+                        format!(
+                            "RSS {:.1} MB · 纹理 {:.1} MB · 字体 {}",
+                            mem.rss_mb, mem.tex_mb, mem.fonts
+                        ),
+                        fonts::regular(10.5),
+                        theme.muted(),
                     );
                 }
             });
@@ -1522,6 +1549,15 @@ impl XyzApp {
             self.on_start(&ctx, now);
         }
         self.frames += 1;
+        if now - self.mem.at >= 1.0 {
+            let tex_bytes = self.state.textures.bytes() + self.state.wardrobe.thumbs.bytes();
+            self.mem = MemStats {
+                rss_mb: xyz_platform::window::process_rss_mb(),
+                tex_mb: tex_bytes as f32 / (1024.0 * 1024.0),
+                fonts: fonts::loaded_count(),
+                at: now,
+            };
+        }
         self.pump_events(&ctx, now);
         self.state.tick_notes(&ctx, now);
         self.state.tick_wheel(&ctx, now);
