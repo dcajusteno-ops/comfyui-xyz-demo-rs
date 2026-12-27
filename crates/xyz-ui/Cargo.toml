@@ -1,0 +1,13 @@
+[package]
+name = "xyz-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+egui.workspace = true
+memmap2.workspace = true
+resvg.workspace = true
+serde.workspace = true
+serde_json.workspace = true

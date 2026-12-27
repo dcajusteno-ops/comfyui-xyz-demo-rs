@@ -1,0 +1,145 @@
+//! 输入控件：单行 / 多行 / 数字 / 搜索（对齐 `FormFields.tsx` / `TextField` / `NumberField` / `TextAreaField`）。
+
+use egui::{CornerRadius, Frame, Margin, Response, Stroke, TextEdit, Ui};
+
+use crate::fonts;
+use crate::tokens::Theme;
+
+fn input_frame(theme: &Theme) -> Frame {
+    Frame::new()
+        .fill(theme.input_bg())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 8))
+}
+
+pub fn text_input(
+    ui: &mut Ui,
+    theme: &Theme,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+) -> Response {
+    ui.add(
+        TextEdit::singleline(value)
+            .hint_text(egui::RichText::new(hint).color(theme.muted()))
+            .desired_width(width)
+            .font(fonts::regular(13.0))
+            .text_color(theme.text())
+            .frame(input_frame(theme)),
+    )
+}
+
+pub fn text_area(
+    ui: &mut Ui,
+    theme: &Theme,
+    value: &mut String,
+    hint: &str,
+    rows: usize,
+    width: f32,
+) -> Response {
+    ui.add(
+        TextEdit::multiline(value)
+            .hint_text(egui::RichText::new(hint).color(theme.muted()))
+            .desired_width(width)
+            .desired_rows(rows)
+            .font(fonts::regular(13.0))
+            .text_color(theme.text())
+            .frame(input_frame(theme)),
+    )
+}
+
+/// 数字输入（可拖拽也可点击输入）。
+pub fn number_input(
+    ui: &mut Ui,
+    theme: &Theme,
+    value: &mut i64,
+    range: std::ops::RangeInclusive<i64>,
+    width: f32,
+) -> Response {
+    let _ = theme;
+    ui.add_sized(
+        [width, 34.0],
+        egui::DragValue::new(value)
+            .range(range)
+            .speed(1.0)
+            .update_while_editing(false),
+    )
+    .on_hover_text("可拖拽调整，或点击直接输入")
+}
+
+/// 浮点滑块（0–2 权重、0–1 强度等）：自绘轨道 + 强调色填充 + 圆形滑块 + 数值框。
+pub fn slider_f32(
+    ui: &mut Ui,
+    theme: &Theme,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    label: &str,
+    width: f32,
+) -> Response {
+    let height = 24.0;
+    let value_w = 46.0;
+    let track_w = (width - value_w - 10.0).max(40.0);
+    let (rect, mut response) =
+        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
+    let min = *range.start();
+    let max = *range.end();
+    let span = (max - min).max(f32::EPSILON);
+    if (response.dragged() || response.clicked()) && response.interact_pointer_pos().is_some() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            let t = ((pos.x - rect.left()) / track_w).clamp(0.0, 1.0);
+            *value = min + t * span;
+            response.mark_changed();
+        }
+    }
+    let painter = ui.painter().clone();
+    let track = egui::Rect::from_min_size(
+        egui::pos2(rect.left(), rect.center().y - 2.0),
+        egui::vec2(track_w, 4.0),
+    );
+    crate::widgets::rounded_rect(&painter, track, 2, theme.surface_hover(), None);
+    let t = ((*value - min) / span).clamp(0.0, 1.0);
+    let fill = egui::Rect::from_min_size(track.min, egui::vec2((track_w * t).max(4.0), 4.0));
+    crate::widgets::rounded_rect(&painter, fill, 2, theme.accent(), None);
+    let knob = egui::pos2(rect.left() + track_w * t, rect.center().y);
+    painter.circle_filled(knob, 7.0, theme.white());
+    painter.circle_stroke(knob, 7.0, Stroke::new(2.0, theme.accent()));
+    let box_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - value_w, rect.center().y - 12.0),
+        egui::vec2(value_w, 24.0),
+    );
+    crate::widgets::rounded_rect(
+        &painter,
+        box_rect,
+        6,
+        theme.input_bg(),
+        Some(Stroke::new(1.0, theme.border())),
+    );
+    let decimals = if span <= 2.0 { 2 } else { 1 };
+    painter.text(
+        box_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        format!("{value:.decimals$}"),
+        fonts::regular(12.0),
+        theme.text(),
+    );
+    if label.is_empty() {
+        response
+    } else {
+        response.on_hover_text(label)
+    }
+}
+
+/// 带标签的表单字段：标签在上、控件在下（对齐 `.field`）。
+pub fn field<R>(ui: &mut Ui, theme: &Theme, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.vertical(|ui| {
+        ui.label(
+            egui::RichText::new(label)
+                .font(fonts::regular(12.0))
+                .color(theme.muted()),
+        );
+        ui.add_space(2.0);
+        add(ui)
+    })
+    .inner
+}

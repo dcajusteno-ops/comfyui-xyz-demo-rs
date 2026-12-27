@@ -1,0 +1,385 @@
+{
+  "generated_by": "scripts/extract-contracts.mjs",
+  "source": "desktop-source/main.go + internal/api/imagemgr_service.go + internal/noobai/server.go",
+  "main": [
+    {
+      "path": "\"/api/mobile/gen\"",
+      "handler": "http.HandlerFunc(genMgr.Handle)",
+      "line": 345
+    },
+    {
+      "path": "\"/api/mobile/gen/\"",
+      "handler": "http.HandlerFunc(genMgr.Handle)",
+      "line": 346
+    },
+    {
+      "path": "\"/api/mobile\"",
+      "handler": "http.HandlerFunc(syncMgr.Handle)",
+      "line": 347
+    },
+    {
+      "path": "\"/api/mobile/\"",
+      "handler": "http.HandlerFunc(syncMgr.Handle)",
+      "line": 348
+    },
+    {
+      "path": "\"/api/notes\"",
+      "handler": "stores.HandleNotes",
+      "line": 349
+    },
+    {
+      "path": "\"/api/notes/\"",
+      "handler": "stores.HandleNotes",
+      "line": 350
+    },
+    {
+      "path": "\"/api/prompts\"",
+      "handler": "stores.HandlePrompts",
+      "line": 351
+    },
+    {
+      "path": "\"/api/prompts/\"",
+      "handler": "stores.HandlePrompts",
+      "line": 352
+    },
+    {
+      "path": "\"/xyz/wildcards\"",
+      "handler": "stores.HandleWildcards",
+      "line": 353
+    },
+    {
+      "path": "\"/xyz/wildcards/\"",
+      "handler": "stores.HandleWildcards",
+      "line": 354
+    },
+    {
+      "path": "\"/xyz/fs/folders\"",
+      "handler": "stores.HandleFsBrowse",
+      "line": 355
+    },
+    {
+      "path": "\"/xyz/fs/folders/\"",
+      "handler": "stores.HandleFsBrowse",
+      "line": 356
+    },
+    {
+      "path": "\"/api/ui-state\"",
+      "handler": "uiStateStore.Handle",
+      "line": 361
+    },
+    {
+      "path": "\"/api/ui-state/\"",
+      "handler": "uiStateStore.Handle",
+      "line": 362
+    },
+    {
+      "path": "\"/xyz/images\" + \"/config\"",
+      "handler": "imageHandler.HandleConfig",
+      "line": 366
+    },
+    {
+      "path": "\"/xyz/images\" + \"/config/\"",
+      "handler": "imageHandler.HandleConfig",
+      "line": 367
+    },
+    {
+      "path": "\"/xyz/images\" + \"/browse\"",
+      "handler": "imageHandler.HandleBrowse",
+      "line": 368
+    },
+    {
+      "path": "\"/xyz/images\" + \"/browse/\"",
+      "handler": "imageHandler.HandleBrowse",
+      "line": 369
+    },
+    {
+      "path": "\"/xyz/images\" + \"/file\"",
+      "handler": "imageHandler.HandleFile",
+      "line": 370
+    },
+    {
+      "path": "\"/xyz/images\" + \"/file/\"",
+      "handler": "imageHandler.HandleFile",
+      "line": 371
+    },
+    {
+      "path": "\"/xyz/images\" + \"/delete\"",
+      "handler": "imageHandler.HandleDelete",
+      "line": 372
+    },
+    {
+      "path": "\"/xyz/images\" + \"/delete/\"",
+      "handler": "imageHandler.HandleDelete",
+      "line": 373
+    },
+    {
+      "path": "\"/xyz/images\" + \"/service\"",
+      "handler": "imageHandler.HandleService",
+      "line": 374
+    },
+    {
+      "path": "\"/xyz/noobai/service\"",
+      "handler": "func(w http.ResponseWriter, r *http.Request)",
+      "line": 382
+    },
+    {
+      "path": "\"/xyz/anima/image\"",
+      "handler": "stores.HandleAnimaImage",
+      "line": 392
+    },
+    {
+      "path": "\"/xyz/anima/image\" + \"/\"",
+      "handler": "stores.HandleAnimaImage",
+      "line": 393
+    },
+    {
+      "path": "\"/xyz/launcher\"",
+      "handler": "launcherStore.Handle",
+      "line": 396
+    },
+    {
+      "path": "\"/xyz/launcher/\"",
+      "handler": "launcherStore.Handle",
+      "line": 397
+    },
+    {
+      "path": "\"/xyz/window/appearance\"",
+      "handler": "windowHandler.Handle",
+      "line": 405
+    },
+    {
+      "path": "\"/xyz/theme/wallpaper\"",
+      "handler": "themeStore.Handle",
+      "line": 408
+    },
+    {
+      "path": "\"/xyz/theme/wallpaper\" + \"/\"",
+      "handler": "themeStore.Handle",
+      "line": 409
+    },
+    {
+      "path": "\"/xyz/lora/extract-metadata\"",
+      "handler": "mediaMgr.HandleLoraExtractMetadata",
+      "line": 412
+    },
+    {
+      "path": "\"/xyz/example\"",
+      "handler": "mediaMgr.Handle",
+      "line": 413
+    },
+    {
+      "path": "\"/xyz/example/\"",
+      "handler": "mediaMgr.Handle",
+      "line": 414
+    },
+    {
+      "path": "\"/xyz/example-images\"",
+      "handler": "mediaMgr.Handle",
+      "line": 415
+    },
+    {
+      "path": "\"/xyz/example-images/\"",
+      "handler": "mediaMgr.Handle",
+      "line": 416
+    },
+    {
+      "path": "\"/xyz/example-image-files\"",
+      "handler": "mediaMgr.Handle",
+      "line": 417
+    },
+    {
+      "path": "\"/comfy/\"",
+      "handler": "proxy.NewComfy(comfyTarget)",
+      "line": 418
+    },
+    {
+      "path": "\"/proxy/aliyun/\"",
+      "handler": "proxy.NewAliyun(aliyunTarget)",
+      "line": 419
+    },
+    {
+      "path": "\"/wildcards/\"",
+      "handler": "func(w http.ResponseWriter, r *http.Request)",
+      "line": 422
+    },
+    {
+      "path": "\"/\"",
+      "handler": "api.NewStaticHandler(dist)",
+      "line": 426
+    }
+  ],
+  "image_service": [
+    {
+      "path": "ImageRoutePrefix+\"/config\"",
+      "handler": "s.handler.HandleConfig",
+      "line": 84
+    },
+    {
+      "path": "ImageRoutePrefix+\"/browse\"",
+      "handler": "s.handler.HandleBrowse",
+      "line": 85
+    },
+    {
+      "path": "ImageRoutePrefix+\"/file\"",
+      "handler": "s.handler.HandleFile",
+      "line": 86
+    },
+    {
+      "path": "ImageRoutePrefix+\"/delete\"",
+      "handler": "s.handler.HandleDelete",
+      "line": 87
+    },
+    {
+      "path": "\"/api/ui-state\"",
+      "handler": "s.uiState.Handle",
+      "line": 89
+    },
+    {
+      "path": "\"/api/ui-state/\"",
+      "handler": "s.uiState.Handle",
+      "line": 90
+    },
+    {
+      "path": "\"/\"",
+      "handler": "s.serveApp",
+      "line": 92
+    }
+  ],
+  "noobai": [
+    {
+      "path": "\"/api/health\"",
+      "handler": "s.handleHealth",
+      "line": 105
+    },
+    {
+      "path": "\"/api/pools\"",
+      "handler": "s.handlePools",
+      "line": 106
+    },
+    {
+      "path": "\"/api/characters\"",
+      "handler": "s.handleCharacters",
+      "line": 107
+    },
+    {
+      "path": "\"/api/character_search\"",
+      "handler": "s.handleCharacterSearch",
+      "line": 108
+    },
+    {
+      "path": "\"/api/artists\"",
+      "handler": "s.handleArtists",
+      "line": 109
+    },
+    {
+      "path": "\"/api/artist_search\"",
+      "handler": "s.handleArtistSearch",
+      "line": 110
+    },
+    {
+      "path": "\"/api/artist_random\"",
+      "handler": "s.handleArtistRandom",
+      "line": 111
+    },
+    {
+      "path": "\"/api/artist_thumb\"",
+      "handler": "s.handleArtistThumb",
+      "line": 112
+    },
+    {
+      "path": "\"/api/outfits\"",
+      "handler": "s.handleOutfits",
+      "line": 113
+    },
+    {
+      "path": "\"/api/scenes\"",
+      "handler": "s.handleScenes",
+      "line": 114
+    },
+    {
+      "path": "\"/api/state\"",
+      "handler": "s.handleState",
+      "line": 115
+    },
+    {
+      "path": "\"/api/settings\"",
+      "handler": "s.handleSettings",
+      "line": 116
+    },
+    {
+      "path": "\"/api/roll\"",
+      "handler": "s.handleRoll",
+      "line": 117
+    },
+    {
+      "path": "\"/api/assemble\"",
+      "handler": "s.handleAssemble",
+      "line": 118
+    },
+    {
+      "path": "\"/api/gen/options\"",
+      "handler": "s.handleGenOptions",
+      "line": 119
+    },
+    {
+      "path": "\"/api/gen/loras\"",
+      "handler": "s.handleGenLoras",
+      "line": 120
+    },
+    {
+      "path": "\"/api/gen/lora-preview\"",
+      "handler": "s.handleGenLoraPreview",
+      "line": 121
+    },
+    {
+      "path": "\"/api/gen/lora-words\"",
+      "handler": "s.handleGenLoraWords",
+      "line": 122
+    },
+    {
+      "path": "\"/api/gen/settings\"",
+      "handler": "s.handleGenSettings",
+      "line": 123
+    },
+    {
+      "path": "\"/api/gen/start\"",
+      "handler": "s.handleGenStart",
+      "line": 124
+    },
+    {
+      "path": "\"/api/gen/job\"",
+      "handler": "s.handleGenJob",
+      "line": 125
+    },
+    {
+      "path": "\"/api/gen/interrupt\"",
+      "handler": "s.handleGenInterrupt",
+      "line": 126
+    },
+    {
+      "path": "\"/api/gen/image\"",
+      "handler": "s.handleGenImage",
+      "line": 127
+    },
+    {
+      "path": "\"/api/gen/open-images\"",
+      "handler": "s.handleGenOpenImages",
+      "line": 128
+    },
+    {
+      "path": "\"/theme.js\"",
+      "handler": "func(w http.ResponseWriter, r *http.Request)",
+      "line": 129
+    },
+    {
+      "path": "\"/__comfy/wallpaper\"",
+      "handler": "func(w http.ResponseWriter, r *http.Request)",
+      "line": 134
+    },
+    {
+      "path": "\"/\"",
+      "handler": "s.handleStatic",
+      "line": 137
+    }
+  ]
+}

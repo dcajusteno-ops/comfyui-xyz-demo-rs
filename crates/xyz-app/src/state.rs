@@ -1,0 +1,836 @@
+//! 应用状态：主题库、页签、侧栏、toast、连接、ui-state 持久化、壁纸加载、窗口外观。
+
+use std::collections::{BTreeMap, HashSet};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+
+use egui::{ColorImage, Context};
+use serde_json::{json, Map, Value};
+use xyz_media::decode_image;
+use xyz_media::TextureCache;
+use xyz_platform::dwm::{self, Appearance};
+use xyz_ui::glass::WallpaperTexture;
+use xyz_ui::theme::{self, CaptionMode, Rgba, ThemeDefinition, ThemeLibraryState};
+use xyz_ui::tokens::Theme;
+use xyz_ui::widgets::{ToastKind, ToastStack};
+
+use crate::api::{spawn_task, LocalApi};
+use crate::generation::{self, GenEvent, JobResult, Options};
+use crate::screens::default::DefaultTabState;
+use crate::tabs::TabId;
+
+pub const KEY_ACTIVE_TAB: &str = "comfyui_active_tab";
+pub const KEY_SIDEBAR_COLLAPSED: &str = "comfyui_xyz_sidebar_collapsed";
+pub const KEY_SIDEBAR_GROUPS: &str = "comfyui_sidebar_groups";
+pub const KEY_WATERMARK_AUTO: &str = "comfyui_xyz_watermark_auto";
+pub const KEY_WELCOME_SEEN: &str = "comfyui_xyz_welcome_seen";
+pub const KEY_WINDOW_APPEARANCE: &str = "comfyui_xyz_window_appearance";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionStatus {
+    Checking,
+    Online,
+    Offline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionInfo {
+    pub status: ConnectionStatus,
+    pub version: Option<String>,
+    pub message: Option<String>,
+}
+
+impl Default for ConnectionInfo {
+    fn default() -> Self {
+        Self {
+            status: ConnectionStatus::Checking,
+            version: None,
+            message: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VramInfo {
+    pub name: String,
+    pub total: u64,
+    pub free: u64,
+}
+
+impl VramInfo {
+    pub fn tight(&self) -> bool {
+        self.total > 0 && (self.free as f64 / self.total as f64) < 0.15
+    }
+
+    pub fn free_gb(&self) -> f64 {
+        self.free as f64 / 1024.0 / 1024.0 / 1024.0
+    }
+
+    pub fn total_gb(&self) -> f64 {
+        self.total as f64 / 1024.0 / 1024.0 / 1024.0
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BatchProgress {
+    pub label: String,
+    pub current: usize,
+    pub total: usize,
+    pub item_label: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProgressState {
+    pub running: bool,
+    pub value: f64,
+    pub max: f64,
+    pub node: Option<String>,
+    pub label: String,
+    pub prompt_id: Option<String>,
+    pub batch: Option<BatchProgress>,
+}
+
+impl Default for ProgressState {
+    fn default() -> Self {
+        Self {
+            running: false,
+            value: 0.0,
+            max: 0.0,
+            node: None,
+            label: String::new(),
+            prompt_id: None,
+            batch: None,
+        }
+    }
+}
+
+impl ProgressState {
+    pub fn percent(&self) -> f64 {
+        if self.max > 0.0 {
+            (self.value / self.max * 100.0).clamp(0.0, 100.0)
+        } else {
+            0.0
+        }
+    }
+
+    pub fn visible(&self) -> bool {
+        self.running || self.label == "完成" || self.batch.is_some()
+    }
+}
+
+pub enum AppEvent {
+    UiState(Result<Value, String>),
+    UiStateSaved(Result<Value, String>),
+    Connection(ConnectionInfo),
+    Vram(Option<VramInfo>),
+    Wallpaper {
+        url: String,
+        result: Result<ColorImage, String>,
+    },
+    Toast(ToastKind, String, String),
+    Gen(GenEvent),
+    Options(Options),
+    Image {
+        key: String,
+        result: Result<ColorImage, String>,
+    },
+    ReferenceUploaded(Result<String, String>),
+    Wildcards(BTreeMap<String, Vec<String>>),
+}
+
+pub struct AppState {
+    pub api: LocalApi,
+    pub runtime: tokio::runtime::Handle,
+    pub tx: Sender<AppEvent>,
+    pub rx: Receiver<AppEvent>,
+    pub theme_library: ThemeLibraryState,
+    pub theme: Arc<Theme>,
+    pub wallpaper: Option<WallpaperTexture>,
+    pub wallpaper_url: String,
+    pub wallpaper_loading: bool,
+    pub wallpaper_tint: Option<Rgba>,
+    pub active_tab: TabId,
+    pub sidebar_collapsed: bool,
+    pub folded_groups: Vec<String>,
+    pub toasts: ToastStack,
+    pub connection: ConnectionInfo,
+    pub vram: Option<VramInfo>,
+    pub progress: ProgressState,
+    pub ui_state_loaded: bool,
+    pub pending_writes: Map<String, Value>,
+    pub last_write_flush: f64,
+    pub welcome_seen: bool,
+    pub watermark_auto: bool,
+    pub hwnd: isize,
+    pub last_appearance: Option<Appearance>,
+    pub default_tab: DefaultTabState,
+    pub results: Vec<JobResult>,
+    pub preview: Option<egui::TextureHandle>,
+    pub textures: TextureCache,
+    pub pending_images: HashSet<String>,
+    pub lightbox: Option<String>,
+    pub wildcards: BTreeMap<String, Vec<String>>,
+}
+
+impl AppState {
+    pub fn new(api: LocalApi, runtime: tokio::runtime::Handle, initial_dark: bool) -> Self {
+        let (tx, rx) = channel();
+        let mut library = theme::create_default_library();
+        if initial_dark {
+            library.active_theme_id = theme::BUILTIN_DARK_ID.to_owned();
+        }
+        let theme = Arc::new(Theme::from_definition(theme::get_active_theme(&library)));
+        Self {
+            api,
+            runtime,
+            tx,
+            rx,
+            theme_library: library,
+            theme,
+            wallpaper: None,
+            wallpaper_url: String::new(),
+            wallpaper_loading: false,
+            wallpaper_tint: None,
+            active_tab: TabId::Default,
+            sidebar_collapsed: false,
+            folded_groups: Vec::new(),
+            toasts: ToastStack::new(),
+            connection: ConnectionInfo::default(),
+            vram: None,
+            progress: ProgressState::default(),
+            ui_state_loaded: false,
+            pending_writes: Map::new(),
+            last_write_flush: 0.0,
+            welcome_seen: true,
+            watermark_auto: false,
+            hwnd: 0,
+            last_appearance: None,
+            default_tab: DefaultTabState::default(),
+            results: Vec::new(),
+            preview: None,
+            textures: TextureCache::default(),
+            pending_images: HashSet::new(),
+            lightbox: None,
+            wildcards: BTreeMap::new(),
+        }
+    }
+
+    pub fn request_ui_state(&self, ctx: &Context) {
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            AppEvent::UiState(api.get_json("/api/ui-state"))
+        });
+    }
+
+    pub fn apply_ui_state(&mut self, ctx: &Context, value: &Value) {
+        let data = value.get("data").and_then(Value::as_object);
+        if let Some(data) = data {
+            if let Some(tab) = data.get(KEY_ACTIVE_TAB).and_then(Value::as_str) {
+                if let Some(tab) = TabId::from_id(tab) {
+                    self.active_tab = tab;
+                }
+            }
+            if let Some(collapsed) = data.get(KEY_SIDEBAR_COLLAPSED).and_then(Value::as_bool) {
+                self.sidebar_collapsed = collapsed;
+            }
+            if let Some(groups) = data.get(KEY_SIDEBAR_GROUPS).and_then(Value::as_array) {
+                let known: Vec<&str> = crate::tabs::NAV_GROUPS.iter().map(|g| g.id).collect();
+                self.folded_groups = groups
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|id| known.contains(id))
+                    .map(str::to_owned)
+                    .collect();
+            }
+            if let Some(auto) = data.get(KEY_WATERMARK_AUTO).and_then(Value::as_bool) {
+                self.watermark_auto = auto;
+            }
+            if let Some(seen) = data.get(KEY_WELCOME_SEEN).and_then(Value::as_bool) {
+                self.welcome_seen = seen;
+            }
+            let legacy_base = data.get("comfyui_xyz_theme");
+            let raw_library = data.get(theme::THEME_LIBRARY_KEY);
+            let allow_legacy = raw_library.is_none_or(Value::is_null);
+            let library = theme::normalize_theme_library(raw_library, legacy_base, allow_legacy);
+            self.set_theme_library(ctx, library, false);
+            if let Some(params) = data.get("comfyui_default_params") {
+                if let Ok(parsed) = serde_json::from_value::<xyz_core::workflow::BaseGenerationParams>(
+                    params.clone(),
+                ) {
+                    self.default_tab.params = parsed;
+                }
+            }
+            if let Some(presets) = data.get("comfyui_presets") {
+                self.default_tab.load_presets(presets);
+            }
+        }
+        self.ui_state_loaded = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        spawn_task(ctx, &tx, move || {
+            AppEvent::Options(generation::fetch_options_blocking(api.base()))
+        });
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        spawn_task(ctx, &tx, move || {
+            let map = api
+                .get_json("/xyz/wildcards")
+                .map(|value| parse_wildcards(&value))
+                .unwrap_or_default();
+            AppEvent::Wildcards(map)
+        });
+    }
+
+    pub fn persist_default_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.default_tab.params) {
+            self.persist("comfyui_default_params", value);
+        }
+    }
+
+    pub fn persist_presets(&mut self) {
+        self.persist(
+            crate::screens::default::PRESETS_KEY,
+            self.default_tab.presets_json(),
+        );
+    }
+
+    pub fn start_default_generation(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let params = self.default_tab.params.clone();
+        let prompt = xyz_core::workflow::build_default_prompt(&params, &self.wildcards);
+        let meta = crate::screens::default::default_job_meta(&params);
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "已进入队列".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    pub fn upload_reference_image(&mut self, ctx: &Context, path: std::path::PathBuf) {
+        crate::screens::default::spawn_upload_reference(ctx, self, path);
+    }
+
+    pub fn ensure_image(&mut self, ctx: &Context, path: &str) {
+        if self.textures.contains(path) || self.pending_images.contains(path) {
+            return;
+        }
+        self.pending_images.insert(path.to_owned());
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let key = path.to_owned();
+        std::thread::spawn(move || {
+            let result = api
+                .get_bytes(&key)
+                .and_then(|bytes| xyz_media::decode_image(&bytes));
+            let _ = tx.send(AppEvent::Image { key, result });
+            ctx.request_repaint();
+        });
+    }
+
+    fn handle_gen_event(&mut self, ctx: &Context, event: GenEvent, now: f64) {
+        match event {
+            GenEvent::Submitted { prompt_id } => {
+                self.progress.prompt_id = Some(prompt_id);
+                self.progress.running = true;
+                self.progress.label = "已进入队列".to_owned();
+            }
+            GenEvent::Progress {
+                prompt_id,
+                node,
+                value,
+                max,
+                label,
+            } => {
+                self.progress.prompt_id = Some(prompt_id);
+                self.progress.node = node;
+                self.progress.value = value;
+                self.progress.max = max;
+                self.progress.label = label;
+                self.progress.running = true;
+            }
+            GenEvent::Preview { image, .. } => {
+                self.preview =
+                    Some(ctx.load_texture("gen-preview", image, egui::TextureOptions::LINEAR));
+            }
+            GenEvent::Completed { result } => {
+                self.results.insert(0, result);
+                self.progress.running = false;
+                self.progress.value = 1.0;
+                self.progress.max = 1.0;
+                self.progress.label = "完成".to_owned();
+                self.progress.node = None;
+                self.preview = None;
+                self.push_toast(ToastKind::Success, "生成完成", "", now);
+            }
+            GenEvent::Interrupted => {
+                self.progress.running = false;
+                self.progress.label = "已中断".to_owned();
+                self.progress.value = 0.0;
+                self.preview = None;
+            }
+            GenEvent::Failed(err) => {
+                self.progress.running = false;
+                self.progress.label = "失败".to_owned();
+                self.preview = None;
+                self.push_toast(ToastKind::Error, "生成失败", err, now);
+            }
+        }
+    }
+
+    pub fn persist(&mut self, key: &str, value: Value) {
+        self.pending_writes.insert(key.to_owned(), value);
+    }
+
+    pub fn flush_writes(&mut self, ctx: &Context, now: f64) {
+        if self.pending_writes.is_empty() || now - self.last_write_flush < 0.8 {
+            return;
+        }
+        self.last_write_flush = now;
+        let entries = std::mem::take(&mut self.pending_writes);
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            let body = json!({ "entries": Value::Object(entries) });
+            AppEvent::UiStateSaved(api.put_json("/api/ui-state", &body))
+        });
+    }
+
+    pub fn set_theme_library(&mut self, ctx: &Context, library: ThemeLibraryState, persist: bool) {
+        let library = theme::normalize_theme_library(
+            Some(&serde_json::to_value(&library).unwrap_or(Value::Null)),
+            None,
+            false,
+        );
+        self.theme_library = library;
+        let active = theme::get_active_theme(&self.theme_library).clone();
+        self.theme = Arc::new(Theme::from_definition(&active));
+        self.theme.apply(ctx);
+        if persist {
+            self.persist(
+                theme::THEME_LIBRARY_KEY,
+                serde_json::to_value(&self.theme_library).unwrap_or(Value::Null),
+            );
+        }
+        self.load_wallpaper(ctx);
+        self.sync_window_appearance();
+    }
+
+    pub fn toggle_theme(&mut self, ctx: &Context) {
+        let mut library = self.theme_library.clone();
+        let active = theme::get_active_theme(&library).clone();
+        let next_dark = !self.theme.is_dark();
+        if active.builtin {
+            library.active_theme_id = if next_dark {
+                theme::BUILTIN_DARK_ID.to_owned()
+            } else {
+                theme::BUILTIN_LIGHT_ID.to_owned()
+            };
+        } else {
+            let base = if next_dark {
+                xyz_ui::tokens::ThemeBase::Dark
+            } else {
+                xyz_ui::tokens::ThemeBase::Light
+            };
+            for item in &mut library.themes {
+                if item.id == active.id {
+                    item.base = base;
+                }
+            }
+        }
+        self.set_theme_library(ctx, library, true);
+    }
+
+    pub fn set_active_theme(&mut self, ctx: &Context, id: &str) {
+        let mut library = self.theme_library.clone();
+        if library.themes.iter().any(|t| t.id == id) {
+            library.active_theme_id = id.to_owned();
+            self.set_theme_library(ctx, library, true);
+        }
+    }
+
+    pub fn load_wallpaper(&mut self, ctx: &Context) {
+        let active = theme::get_active_theme(&self.theme_library).clone();
+        let url = theme::wallpaper_url(&active.wallpaper);
+        if url == self.wallpaper_url && (self.wallpaper.is_some() || self.wallpaper_loading) {
+            return;
+        }
+        self.wallpaper_url = url.clone();
+        self.wallpaper = None;
+        self.wallpaper_tint = None;
+        if url.is_empty() {
+            self.wallpaper_loading = false;
+            return;
+        }
+        self.wallpaper_loading = true;
+        let api = self.api.clone();
+        let blur = active.wallpaper.blur;
+        spawn_task(ctx, &self.tx, move || {
+            let bytes = if url.starts_with("http://") || url.starts_with("https://") {
+                api.get_external_bytes(&url)
+            } else {
+                api.get_bytes(&url)
+            };
+            let result = bytes.and_then(|bytes| decode_image(&bytes));
+            AppEvent::Wallpaper { url, result }
+        });
+        let _ = blur;
+    }
+
+    pub fn sync_window_appearance(&mut self) {
+        if self.hwnd == 0 {
+            return;
+        }
+        let active = theme::get_active_theme(&self.theme_library).clone();
+        let appearance = derive_appearance(
+            &self.theme,
+            &self.theme_library,
+            &active,
+            self.wallpaper_tint,
+        );
+        if self.last_appearance.as_ref() == Some(&appearance) {
+            return;
+        }
+        dwm::apply(self.hwnd, &appearance);
+        self.last_appearance = Some(appearance.clone());
+        self.persist(
+            KEY_WINDOW_APPEARANCE,
+            json!({
+                "dark": appearance.dark,
+                "captionColor": appearance.caption_color,
+                "textColor": appearance.text_color,
+                "borderColor": appearance.border_color,
+            }),
+        );
+    }
+
+    pub fn push_toast(
+        &mut self,
+        kind: ToastKind,
+        title: impl Into<String>,
+        message: impl Into<String>,
+        now: f64,
+    ) {
+        self.toasts.push(kind, title, message, now);
+    }
+
+    pub fn handle_event(&mut self, ctx: &Context, event: AppEvent, now: f64) {
+        match event {
+            AppEvent::UiState(Ok(value)) => self.apply_ui_state(ctx, &value),
+            AppEvent::UiState(Err(err)) => {
+                self.ui_state_loaded = true;
+                self.push_toast(ToastKind::Error, "读取界面状态失败", err, now);
+            }
+            AppEvent::UiStateSaved(Err(err)) => {
+                eprintln!("[ui-state] 保存失败: {err}");
+            }
+            AppEvent::UiStateSaved(Ok(_)) => {}
+            AppEvent::Connection(info) => self.connection = info,
+            AppEvent::Vram(info) => self.vram = info,
+            AppEvent::Wallpaper { url, result } => {
+                if url != self.wallpaper_url {
+                    return;
+                }
+                self.wallpaper_loading = false;
+                match result {
+                    Ok(image) => {
+                        self.wallpaper_tint = Some(top_band_tint(&image));
+                        let blur = theme::get_active_theme(&self.theme_library).wallpaper.blur;
+                        let texture =
+                            WallpaperTexture::from_image(ctx, "xyz-wallpaper", image, blur);
+                        self.wallpaper = Some(texture);
+                        self.sync_window_appearance();
+                    }
+                    Err(err) => {
+                        self.push_toast(ToastKind::Error, "壁纸加载失败", err, now);
+                    }
+                }
+            }
+            AppEvent::Toast(kind, title, message) => self.push_toast(kind, title, message, now),
+            AppEvent::Gen(event) => self.handle_gen_event(ctx, event, now),
+            AppEvent::Options(options) => {
+                self.default_tab.options = options;
+                self.default_tab.options_loaded = true;
+                if !self
+                    .default_tab
+                    .options
+                    .checkpoints
+                    .contains(&self.default_tab.params.checkpoint)
+                {
+                    if let Some(first) = self.default_tab.options.checkpoints.first() {
+                        self.default_tab.params.checkpoint = first.clone();
+                    }
+                }
+            }
+            AppEvent::Image { key, result } => {
+                self.pending_images.remove(&key);
+                match result {
+                    Ok(image) => {
+                        self.textures.insert(ctx, &key, image);
+                    }
+                    Err(err) => self.push_toast(ToastKind::Error, "图片加载失败", err, now),
+                }
+            }
+            AppEvent::ReferenceUploaded(Ok(name)) => {
+                if let Some(img2img) = self.default_tab.params.img2img.as_mut() {
+                    img2img.image_name = name.clone();
+                }
+                self.persist_default_params();
+                self.push_toast(ToastKind::Success, "参考图已上传", name, now);
+            }
+            AppEvent::ReferenceUploaded(Err(err)) => {
+                self.push_toast(ToastKind::Error, "参考图上传失败", err, now)
+            }
+            AppEvent::Wildcards(map) => self.wildcards = map,
+        }
+    }
+}
+
+/// 解析 `/xyz/wildcards` 的 `files`（# 注释、空行忽略、逐行去重）。
+fn parse_wildcards(value: &Value) -> BTreeMap<String, Vec<String>> {
+    let mut map = BTreeMap::new();
+    let Some(files) = value.get("files").and_then(Value::as_array) else {
+        return map;
+    };
+    for file in files {
+        let name = file.get("name").and_then(Value::as_str).unwrap_or("");
+        let content = file.get("content").and_then(Value::as_str).unwrap_or("");
+        if name.is_empty() || content.is_empty() {
+            continue;
+        }
+        let mut seen: Vec<String> = Vec::new();
+        for line in content.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') || seen.iter().any(|s| s == line) {
+                continue;
+            }
+            seen.push(line.to_owned());
+        }
+        if !seen.is_empty() {
+            map.insert(name.to_owned(), seen);
+        }
+    }
+    map
+}
+
+/// 壁纸顶部条带平均色（标题栏取色近似；对齐 `resolveWallpaperTint` 的取样思路）。
+fn top_band_tint(image: &ColorImage) -> Rgba {
+    let [w, h] = image.resolution();
+    if w == 0 || h == 0 {
+        return Rgba {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0,
+        };
+    }
+    let band = (h / 20).max(1).min(h);
+    let x0 = w / 5;
+    let x1 = (w * 4 / 5).max(x0 + 1).min(w);
+    let mut acc = [0u64; 3];
+    let mut count = 0u64;
+    for y in 0..band {
+        for x in x0..x1 {
+            let p = image.pixels()[y * w + x];
+            acc[0] += p.r() as u64;
+            acc[1] += p.g() as u64;
+            acc[2] += p.b() as u64;
+            count += 1;
+        }
+    }
+    let n = count.max(1) as f32;
+    Rgba {
+        r: acc[0] as f32 / n,
+        g: acc[1] as f32 / n,
+        b: acc[2] as f32 / n,
+        a: 1.0,
+    }
+}
+
+/// 由主题库推导 DWM 窗口外观（对齐 `deriveWindowAppearance` 的简化版）。
+pub fn derive_appearance(
+    theme: &Theme,
+    library: &ThemeLibraryState,
+    def: &ThemeDefinition,
+    wallpaper_tint: Option<Rgba>,
+) -> Appearance {
+    if !library.window_chrome {
+        return Appearance::default();
+    }
+    let wallpaper_on = theme::is_wallpaper_active(&def.wallpaper);
+    let alpha = theme::clamp01(def.wallpaper.surface_alpha);
+    let caption_source = theme::effective_token(def, "topbar-bg").unwrap_or_else(|| {
+        theme::base_fallback(def.base, "topbar-bg")
+            .unwrap_or("#ffffff")
+            .to_owned()
+    });
+    let caption = match library.caption_mode {
+        CaptionMode::Custom => library.caption_color.clone().unwrap_or_default(),
+        mode => {
+            let topbar = theme::parse_rgba(&caption_source);
+            let under = if mode == CaptionMode::Wallpaper && wallpaper_on {
+                wallpaper_tint
+                    .map(|tint| {
+                        theme::composite_over(
+                            Rgba {
+                                r: 0.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: theme::clamp01(def.wallpaper.dim),
+                            },
+                            tint,
+                        )
+                    })
+                    .or_else(|| {
+                        theme::base_fallback(def.base, "surface-alt").and_then(theme::parse_rgba)
+                    })
+            } else if wallpaper_on {
+                theme::base_fallback(def.base, "surface-alt").and_then(theme::parse_rgba)
+            } else {
+                None
+            };
+            match (topbar, under) {
+                (Some(top), Some(under)) => theme::to_hex(theme::composite_over(
+                    Rgba {
+                        a: top.a * alpha,
+                        ..top
+                    },
+                    under,
+                )),
+                _ => theme::resolve_solid_color(
+                    &caption_source,
+                    theme::base_fallback(def.base, "surface-alt").unwrap_or("#ffffff"),
+                    def.base,
+                ),
+            }
+        }
+    };
+    let preferred_text = theme::resolve_solid_color(
+        &theme::effective_token(def, "text").unwrap_or_else(|| {
+            theme::base_fallback(def.base, "text")
+                .unwrap_or("#000000")
+                .to_owned()
+        }),
+        theme::base_fallback(def.base, "text").unwrap_or("#000000"),
+        def.base,
+    );
+    let dark = theme::parse_rgba(&caption)
+        .map(|c| theme::relative_luminance(c) < 0.45)
+        .unwrap_or(theme.is_dark());
+    let text_color = pick_readable_text(&caption, &preferred_text);
+    let border_color = theme::resolve_solid_color(
+        &theme::effective_token(def, "border").unwrap_or_else(|| {
+            theme::base_fallback(def.base, "border")
+                .unwrap_or("#e7e5e4")
+                .to_owned()
+        }),
+        theme::base_fallback(def.base, "border").unwrap_or("#e7e5e4"),
+        def.base,
+    );
+    Appearance {
+        dark,
+        caption_color: caption,
+        text_color,
+        border_color,
+    }
+}
+
+fn pick_readable_text(bg_hex: &str, preferred: &str) -> String {
+    let Some(bg) = theme::parse_rgba(bg_hex) else {
+        return preferred.to_owned();
+    };
+    if let Some(prefer) = theme::parse_rgba(preferred) {
+        if theme::contrast_ratio(bg, prefer) >= 4.5 {
+            return preferred.to_owned();
+        }
+    }
+    let white = Rgba {
+        r: 255.0,
+        g: 255.0,
+        b: 255.0,
+        a: 1.0,
+    };
+    let black = Rgba {
+        r: 17.0,
+        g: 17.0,
+        b: 17.0,
+        a: 1.0,
+    };
+    if theme::contrast_ratio(bg, white) >= theme::contrast_ratio(bg, black) {
+        "#ffffff".to_owned()
+    } else {
+        "#111111".to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appearance_follows_theme_and_wallpaper() {
+        let library = theme::create_default_library();
+        let light = theme::builtin_light();
+        let theme = Theme::from_definition(&light);
+        let app = derive_appearance(&theme, &library, &light, None);
+        assert!(!app.dark);
+        assert_eq!(app.caption_color, "#fffffe");
+        assert_eq!(app.border_color, "#e7e5e4");
+
+        let dark = theme::builtin_dark();
+        let theme = Theme::from_definition(&dark);
+        let app = derive_appearance(&theme, &library, &dark, None);
+        assert!(app.dark);
+        assert_eq!(app.caption_color, "#1c1917");
+
+        let mut custom = theme::builtin_dark();
+        custom.wallpaper = theme::WallpaperConfig {
+            kind: theme::WallpaperKind::File,
+            reference: Some(format!("{}.png", "e".repeat(64))),
+            ..theme::WallpaperConfig::default()
+        };
+        let theme = Theme::from_definition(&custom);
+        let tint = Rgba {
+            r: 240.0,
+            g: 240.0,
+            b: 240.0,
+            a: 1.0,
+        };
+        let app = derive_appearance(&theme, &library, &custom, Some(tint));
+        // 亮壁纸 + 压暗 0.35 → 中灰；深色顶栏半透明合成后仍偏暗
+        assert!(app.caption_color.starts_with('#'));
+    }
+
+    #[test]
+    fn window_chrome_off_resets() {
+        let mut library = theme::create_default_library();
+        library.window_chrome = false;
+        let light = theme::builtin_light();
+        let theme = Theme::from_definition(&light);
+        let app = derive_appearance(&theme, &library, &light, None);
+        assert_eq!(app, Appearance::default());
+    }
+
+    #[test]
+    fn top_band_tint_averages_pixels() {
+        let image = ColorImage::new([10, 10], vec![egui::Color32::from_rgb(100, 150, 200); 100]);
+        let tint = top_band_tint(&image);
+        assert_eq!(tint.r, 100.0);
+        assert_eq!(tint.g, 150.0);
+        assert_eq!(tint.b, 200.0);
+    }
+}

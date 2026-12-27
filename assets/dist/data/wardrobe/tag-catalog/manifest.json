@@ -1,0 +1,130 @@
+{
+  "schema": "xyz-tag-catalog/1",
+  "source": {
+    "project": "NovelAI-Prompt-Studio",
+    "repo": "https://github.com/HanaUMI-Haruka/NovelAI-Prompt-Studio",
+    "site": "https://hanaumi-haruka.github.io/NovelAI-Prompt-Studio/",
+    "file": "public/catalog/danbooru-tags.json",
+    "dataCommit": "8fb4eb79225828bd7d401a5c0a2ad03d79c8a4e1",
+    "license": "MIT",
+    "upstream": "Danbooru 中英标签表（ffdkj），机翻 + 社区修订",
+    "sourceSha256": "4da8a5ec20ee2191349d7b393557564c889d293aa88012fce351184c8414003c"
+  },
+  "generatedAt": "2026-11-14T12:34:32.662Z",
+  "minPostCount": 0,
+  "total": 334496,
+  "categories": [
+    {
+      "id": "general",
+      "zh": "通用",
+      "count": 41575,
+      "file": "general.json",
+      "sha256": "d1d36a944fca2091931f4f29880d6716da7e2bd370419ecd7d663da1cecafc10"
+    },
+    {
+      "id": "clothing",
+      "zh": "服装",
+      "count": 6290,
+      "file": "clothing.json",
+      "sha256": "b1329e412d099550bb292cb63c4cc7cc0cfdf5e577699267964da9a6b06bfbd1"
+    },
+    {
+      "id": "pose",
+      "zh": "姿势",
+      "count": 1357,
+      "file": "pose.json",
+      "sha256": "f45ca39be2ccb5923ee07636b265064ebeb5173fd0587939ee9678e555eb6bae"
+    },
+    {
+      "id": "expression",
+      "zh": "表情",
+      "count": 189,
+      "file": "expression.json",
+      "sha256": "71024b413a7c940956b0764d92234ab2a46cecb2494f0167244137847a066454"
+    },
+    {
+      "id": "hair",
+      "zh": "发型",
+      "count": 1028,
+      "file": "hair.json",
+      "sha256": "b159b7b61f5b31bf14e2dce3547677b5841220ce238b4d2adb788732f184a94c"
+    },
+    {
+      "id": "eyes",
+      "zh": "眼睛",
+      "count": 453,
+      "file": "eyes.json",
+      "sha256": "478fc0afe9afa7b84d57690421d910f1e5ba6a495e1a74e26695297a352f8236"
+    },
+    {
+      "id": "scene",
+      "zh": "场景",
+      "count": 845,
+      "file": "scene.json",
+      "sha256": "44384509c79bafd938572669ff955ec064f8acef9b4781bedb3e87c66194989a"
+    },
+    {
+      "id": "style",
+      "zh": "风格",
+      "count": 104,
+      "file": "style.json",
+      "sha256": "b943685b9cc3aebce1cd53b9e03ded7852f8893e5a2539c3f4dcc875dc60905e"
+    },
+    {
+      "id": "lighting",
+      "zh": "光影",
+      "count": 267,
+      "file": "lighting.json",
+      "sha256": "6040f39b9c984418548c97b69bf9aa2ef782df9bf0a347624a23561f02a18147"
+    },
+    {
+      "id": "meta",
+      "zh": "元信息",
+      "count": 748,
+      "file": "meta.json",
+      "sha256": "c3a00ac0b70113d5a89a00acdeb6c3eb9a570502354dc6664735c5ce59621f3f"
+    },
+    {
+      "id": "character",
+      "zh": "角色构图",
+      "count": 22,
+      "file": "character.json",
+      "sha256": "6bbef4e0027b78070048f3c8ef8fba60e9ec5ccd15091c805f72650a091e1ec5"
+    },
+    {
+      "id": "named-character",
+      "zh": "角色名",
+      "count": 104904,
+      "file": "named-character.json",
+      "sha256": "05c825e943f970047c71be4857ef55b15b82554d9796868a6d0c0bc895213313"
+    },
+    {
+      "id": "copyright",
+      "zh": "作品",
+      "count": 20310,
+      "file": "copyright.json",
+      "sha256": "6ec93af52492f0ee10cd8e3a01cb8c6846c560ccd6c2552481a640e7227e1e03"
+    },
+    {
+      "id": "artist",
+      "zh": "画师",
+      "count": 154999,
+      "file": "artist.json",
+      "sha256": "a0f615a40099f07a0cc5b5c4531469ff74c4cbb3bca0125fddceeaff873d45a3"
+    },
+    {
+      "id": "nsfw",
+      "zh": "NSFW / 成人",
+      "count": 1383,
+      "file": "nsfw.json",
+      "sha256": "7b71e6c1e5a61f5f58674a0ec2de6b1ed7fe38641d28a5057d079f85d4a90e2f"
+    },
+    {
+      "id": "camera",
+      "zh": "镜头构图",
+      "count": 22,
+      "file": "camera.json",
+      "sha256": "266f4b02466638c45b92426f0699ee535d70e1da7cdb934fa245a3e4358d4a25"
+    }
+  ]
+}

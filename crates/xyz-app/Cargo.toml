@@ -1,0 +1,36 @@
+[package]
+name = "xyz-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "comfyui-xyz"
+path = "src/main.rs"
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+image.workspace = true
+anyhow.workspace = true
+xyz-ui = { path = "../xyz-ui" }
+xyz-media = { path = "../xyz-media" }
+xyz-core = { path = "../xyz-core" }
+xyz-server = { path = "../xyz-server" }
+xyz-platform = { path = "../xyz-platform" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+uuid.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+rfd.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tower.workspace = true
+
+[build-dependencies]
+tauri-winres.workspace = true

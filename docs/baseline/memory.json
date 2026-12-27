@@ -1,0 +1,1033 @@
+{
+  "captured_at": "2026-12-26T15:23:52.054Z",
+  "viewport": {
+    "width": 1052,
+    "height": 630
+  },
+  "tabs": [
+    {
+      "id": "default",
+      "label": "默认生图",
+      "screenshot": "docs/baseline/default.png",
+      "total_ws_mb": 632.9,
+      "total_private_mb": 409.3,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 111.2,
+          "private_mb": 116.3
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 141.8,
+          "private_mb": 42.2
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 10.9,
+          "private_mb": 2.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 193.1,
+          "private_mb": 163.2
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 43.6,
+          "private_mb": 14.2
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 109.9,
+          "private_mb": 63.2
+        }
+      ]
+    },
+    {
+      "id": "multi",
+      "label": "多人工作流",
+      "screenshot": "docs/baseline/multi.png",
+      "total_ws_mb": 669.7,
+      "total_private_mb": 445.2,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 111.3,
+          "private_mb": 116.3
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 142,
+          "private_mb": 42.4
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 10.9,
+          "private_mb": 2.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 197.2,
+          "private_mb": 167.3
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 43.7,
+          "private_mb": 14.2
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 142.2,
+          "private_mb": 94.8
+        }
+      ]
+    },
+    {
+      "id": "highres",
+      "label": "高清修复",
+      "screenshot": "docs/baseline/highres.png",
+      "total_ws_mb": 694.5,
+      "total_private_mb": 470.5,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 111.3,
+          "private_mb": 116.2
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 142.8,
+          "private_mb": 43
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 10.9,
+          "private_mb": 2.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 197.6,
+          "private_mb": 167.7
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 43.8,
+          "private_mb": 14.2
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 165.7,
+          "private_mb": 119.2
+        }
+      ]
+    },
+    {
+      "id": "anima",
+      "label": "Anima 生图",
+      "screenshot": "docs/baseline/anima.png",
+      "total_ws_mb": 713.6,
+      "total_private_mb": 486,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 111.3,
+          "private_mb": 116.2
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 142.9,
+          "private_mb": 43
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 10.9,
+          "private_mb": 2.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 195.4,
+          "private_mb": 165.4
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 43.8,
+          "private_mb": 14.2
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 186.9,
+          "private_mb": 137
+        }
+      ]
+    },
+    {
+      "id": "sheet",
+      "label": "三视图",
+      "screenshot": "docs/baseline/sheet.png",
+      "total_ws_mb": 720.8,
+      "total_private_mb": 492.6,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 111.4,
+          "private_mb": 116.5
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 142.8,
+          "private_mb": 42.8
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 10.9,
+          "private_mb": 2.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 195.8,
+          "private_mb": 165.9
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 43.8,
+          "private_mb": 14.2
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 193.7,
+          "private_mb": 143
+        }
+      ]
+    },
+    {
+      "id": "dataset",
+      "label": "数据集工作台",
+      "screenshot": "docs/baseline/dataset.png",
+      "total_ws_mb": 727.2,
+      "total_private_mb": 497.1,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 111.4,
+          "private_mb": 116.5
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 142.7,
+          "private_mb": 42.2
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 10.9,
+          "private_mb": 2.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 206.1,
+          "private_mb": 176.2
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 43.8,
+          "private_mb": 14.2
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 189.9,
+          "private_mb": 137.8
+        }
+      ]
+    },
+    {
+      "id": "anima-library",
+      "label": "Anima 词库",
+      "screenshot": "docs/baseline/anima-library.png",
+      "total_ws_mb": 792.3,
+      "total_private_mb": 548.6,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 114.5,
+          "private_mb": 116.5
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 144.1,
+          "private_mb": 42.8
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 10.9,
+          "private_mb": 2.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 211.3,
+          "private_mb": 180.8
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 47.5,
+          "private_mb": 14.7
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 241.6,
+          "private_mb": 183.6
+        }
+      ]
+    },
+    {
+      "id": "wardrobe",
+      "label": "Anima 造型台",
+      "screenshot": "docs/baseline/wardrobe.png",
+      "total_ws_mb": 880.2,
+      "total_private_mb": 627.9,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 124.2,
+          "private_mb": 121.7
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 146.1,
+          "private_mb": 44.4
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 10.9,
+          "private_mb": 2.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 231.9,
+          "private_mb": 201.4
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 49.4,
+          "private_mb": 14.8
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 295.3,
+          "private_mb": 235.4
+        }
+      ]
+    },
+    {
+      "id": "workbench",
+      "label": "Anima 工作台",
+      "screenshot": "docs/baseline/workbench.png",
+      "total_ws_mb": 907.8,
+      "total_private_mb": 646.7,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 124.7,
+          "private_mb": 122.4
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 147.5,
+          "private_mb": 45
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 228.9,
+          "private_mb": 198.3
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 49.5,
+          "private_mb": 14.8
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 315,
+          "private_mb": 255
+        }
+      ]
+    },
+    {
+      "id": "noobai",
+      "label": "NoobAI 抽取",
+      "screenshot": "docs/baseline/noobai.png",
+      "total_ws_mb": 904,
+      "total_private_mb": 641.8,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 129.5,
+          "private_mb": 127.1
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 148.2,
+          "private_mb": 45.7
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 224.8,
+          "private_mb": 194.2
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 49.5,
+          "private_mb": 14.8
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 309.8,
+          "private_mb": 248.8
+        }
+      ]
+    },
+    {
+      "id": "wd14",
+      "label": "WD1.4",
+      "screenshot": "docs/baseline/wd14.png",
+      "total_ws_mb": 905.4,
+      "total_private_mb": 643,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 130.2,
+          "private_mb": 127.9
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 148.8,
+          "private_mb": 46.2
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 223.4,
+          "private_mb": 192.7
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 49.5,
+          "private_mb": 14.9
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 311.3,
+          "private_mb": 250.1
+        }
+      ]
+    },
+    {
+      "id": "text",
+      "label": "文字特效",
+      "screenshot": "docs/baseline/text.png",
+      "total_ws_mb": 793.4,
+      "total_private_mb": 528.9,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 130.7,
+          "private_mb": 128.3
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 149.2,
+          "private_mb": 46.6
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 221.6,
+          "private_mb": 191
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 49.6,
+          "private_mb": 14.9
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 200.1,
+          "private_mb": 136.9
+        }
+      ]
+    },
+    {
+      "id": "xyz",
+      "label": "XYZ 控制器",
+      "screenshot": "docs/baseline/xyz.png",
+      "total_ws_mb": 798,
+      "total_private_mb": 533,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 130.9,
+          "private_mb": 128.6
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 148.8,
+          "private_mb": 46.1
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 223.8,
+          "private_mb": 193.1
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 49.6,
+          "private_mb": 14.9
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 202.7,
+          "private_mb": 139.1
+        }
+      ]
+    },
+    {
+      "id": "slots",
+      "label": "幸运大转盘",
+      "screenshot": "docs/baseline/slots.png",
+      "total_ws_mb": 844.9,
+      "total_private_mb": 573.8,
+      "process_count": 7,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 142.2,
+          "private_mb": 135.2
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 148.1,
+          "private_mb": 45.3
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 232.5,
+          "private_mb": 201.7
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 49.7,
+          "private_mb": 15.1
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 230.2,
+          "private_mb": 165.3
+        }
+      ]
+    },
+    {
+      "id": "loras",
+      "label": "LoRA 管理",
+      "screenshot": "docs/baseline/loras.png",
+      "total_ws_mb": 1044.9,
+      "total_private_mb": 732,
+      "process_count": 8,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 146.5,
+          "private_mb": 138.5
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 149.4,
+          "private_mb": 46.2
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 326.5,
+          "private_mb": 272.9
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 49.9,
+          "private_mb": 15.1
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 305.5,
+          "private_mb": 240.2
+        },
+        {
+          "pid": 18244,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 24.9,
+          "private_mb": 7.9
+        }
+      ]
+    },
+    {
+      "id": "notes",
+      "label": "记事本",
+      "screenshot": "docs/baseline/notes.png",
+      "total_ws_mb": 1015,
+      "total_private_mb": 703.7,
+      "process_count": 8,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 146.5,
+          "private_mb": 138.5
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 149.6,
+          "private_mb": 46.3
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 310.5,
+          "private_mb": 258.6
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 50.1,
+          "private_mb": 15.1
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 291.2,
+          "private_mb": 226.1
+        },
+        {
+          "pid": 18244,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 24.9,
+          "private_mb": 7.9
+        }
+      ]
+    },
+    {
+      "id": "theme-panel",
+      "label": "主题面板（弹窗）",
+      "screenshot": "docs/baseline/theme-panel.png",
+      "total_ws_mb": 1021.4,
+      "total_private_mb": 709.9,
+      "process_count": 8,
+      "processes": [
+        {
+          "pid": 16692,
+          "name": "ComfyUI-XYZ-Web.exe",
+          "kind": "host",
+          "ws_mb": 146.6,
+          "private_mb": 138.5
+        },
+        {
+          "pid": 32480,
+          "name": "msedgewebview2.exe",
+          "kind": "webview-browser",
+          "ws_mb": 149.8,
+          "private_mb": 46.6
+        },
+        {
+          "pid": 4372,
+          "name": "msedgewebview2.exe",
+          "kind": "crashpad-handler",
+          "ws_mb": 19.8,
+          "private_mb": 3.7
+        },
+        {
+          "pid": 20872,
+          "name": "msedgewebview2.exe",
+          "kind": "gpu-process",
+          "ws_mb": 315.7,
+          "private_mb": 263.9
+        },
+        {
+          "pid": 9660,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 50.2,
+          "private_mb": 15.1
+        },
+        {
+          "pid": 32904,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 22.4,
+          "private_mb": 7.5
+        },
+        {
+          "pid": 608,
+          "name": "msedgewebview2.exe",
+          "kind": "renderer",
+          "ws_mb": 292,
+          "private_mb": 226.7
+        },
+        {
+          "pid": 18244,
+          "name": "msedgewebview2.exe",
+          "kind": "utility",
+          "ws_mb": 24.9,
+          "private_mb": 7.9
+        }
+      ]
+    }
+  ]
+}

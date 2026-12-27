@@ -1,0 +1,732 @@
+{
+  "76": {
+    "inputs": {
+      "value": 2.5
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "BBOX Crop Factor"
+    }
+  },
+  "79": {
+    "inputs": {
+      "value": 512
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "Guide Size"
+    }
+  },
+  "82": {
+    "inputs": {
+      "value": 1536
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "Max Size"
+    }
+  },
+  "87": {
+    "inputs": {
+      "strength": 1,
+      "model": [
+        "129",
+        0
+      ]
+    },
+    "class_type": "DifferentialDiffusion",
+    "_meta": {
+      "title": "差异扩散DifferentialDiffusion"
+    }
+  },
+  "89": {
+    "inputs": {
+      "combined": false,
+      "crop_factor": 1,
+      "bbox_fill": false,
+      "drop_size": 10,
+      "contour_fill": false,
+      "mask": [
+        "90",
+        0
+      ]
+    },
+    "class_type": "MaskToSEGS",
+    "_meta": {
+      "title": "MASK to SEGS"
+    }
+  },
+  "90": {
+    "inputs": {
+      "value": 1,
+      "width": 1024,
+      "height": 1024
+    },
+    "class_type": "SolidMask",
+    "_meta": {
+      "title": "纯块遮罩"
+    }
+  },
+  "91": {
+    "inputs": {
+      "wildcard": "[CONCAT] {eyes|eyes,detailed eyes}",
+      "Select to add LoRA": "Select the LoRA to add to the text",
+      "Select to add Wildcard": "Select the Wildcard to add to the text",
+      "detailer_pipe": [
+        "126",
+        0
+      ],
+      "bbox_detector": [
+        "93",
+        0
+      ]
+    },
+    "class_type": "EditDetailerPipe",
+    "_meta": {
+      "title": "Edit DetailerPipe"
+    }
+  },
+  "92": {
+    "inputs": {
+      "wildcard": "[LAB]\n[ALL] nsfw\n[NIPPLES] nsfw, nipples\n[PUSSY] nsfw, pussy\n[ANUS] nsfw, (anus)\n[PENIS] nsfw, penis\n[TESTICLES] nsfw, testicles",
+      "Select to add LoRA": "Select the LoRA to add to the text",
+      "Select to add Wildcard": "Select the Wildcard to add to the text",
+      "detailer_pipe": [
+        "126",
+        0
+      ],
+      "bbox_detector": [
+        "105",
+        0
+      ],
+      "segm_detector": [
+        "105",
+        1
+      ]
+    },
+    "class_type": "EditDetailerPipe",
+    "_meta": {
+      "title": "Edit DetailerPipe"
+    }
+  },
+  "93": {
+    "inputs": {
+      "model_name": "bbox/Eyeful_v2-Individual.pt"
+    },
+    "class_type": "UltralyticsDetectorProvider",
+    "_meta": {
+      "title": "UltralyticsDetectorProvider"
+    }
+  },
+  "94": {
+    "inputs": {
+      "model_name": "bbox/face_yolov8n.pt"
+    },
+    "class_type": "UltralyticsDetectorProvider",
+    "_meta": {
+      "title": "UltralyticsDetectorProvider"
+    }
+  },
+  "101": {
+    "inputs": {
+      "wildcard": "[CONCAT] {face|face,detailed face}",
+      "Select to add LoRA": "Select the LoRA to add to the text",
+      "Select to add Wildcard": "Select the Wildcard to add to the text",
+      "detailer_pipe": [
+        "126",
+        0
+      ],
+      "bbox_detector": [
+        "94",
+        0
+      ]
+    },
+    "class_type": "EditDetailerPipe",
+    "_meta": {
+      "title": "Edit DetailerPipe"
+    }
+  },
+  "105": {
+    "inputs": {
+      "model_name": "segm/ntd11_anime_nsfw_segm_v5-variant1.pt"
+    },
+    "class_type": "UltralyticsDetectorProvider",
+    "_meta": {
+      "title": "UltralyticsDetectorProvider"
+    }
+  },
+  "111": {
+    "inputs": {
+      "guide_size": 512,
+      "guide_size_for": true,
+      "max_size": 1024,
+      "seed": [
+        "136",
+        0
+      ],
+      "steps": 18,
+      "cfg": 6,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "simple",
+      "denoise": 0.24,
+      "feather": 5,
+      "noise_mask": true,
+      "force_inpaint": true,
+      "wildcard": "",
+      "cycle": 1,
+      "inpaint_model": false,
+      "noise_mask_feather": 32,
+      "tiled_encode": false,
+      "tiled_decode": false,
+      "image": [
+        "152",
+        0
+      ],
+      "segs": [
+        "89",
+        0
+      ],
+      "model": [
+        "87",
+        0
+      ],
+      "clip": [
+        "129",
+        1
+      ],
+      "vae": [
+        "128",
+        2
+      ],
+      "positive": [
+        "134",
+        0
+      ],
+      "negative": [
+        "135",
+        0
+      ]
+    },
+    "class_type": "DetailerForEach",
+    "_meta": {
+      "title": "Detailer (SEGS)"
+    }
+  },
+  "112": {
+    "inputs": {
+      "guide_size": [
+        "79",
+        0
+      ],
+      "guide_size_for": true,
+      "max_size": [
+        "82",
+        0
+      ],
+      "seed": [
+        "136",
+        0
+      ],
+      "steps": 16,
+      "cfg": 7,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "simple",
+      "denoise": 0.4,
+      "feather": 16,
+      "noise_mask": true,
+      "force_inpaint": true,
+      "bbox_threshold": 0.5,
+      "bbox_dilation": 8,
+      "bbox_crop_factor": [
+        "76",
+        0
+      ],
+      "sam_detection_hint": "none",
+      "sam_dilation": 4,
+      "sam_threshold": 0.9000000000000001,
+      "sam_bbox_expansion": 0,
+      "sam_mask_hint_threshold": 0.7,
+      "sam_mask_hint_use_negative": "False",
+      "drop_size": 16,
+      "refiner_ratio": 0.2,
+      "cycle": 1,
+      "inpaint_model": false,
+      "noise_mask_feather": 64,
+      "tiled_encode": [
+        "117",
+        0
+      ],
+      "tiled_decode": [
+        "117",
+        0
+      ],
+      "image": [
+        "111",
+        0
+      ],
+      "detailer_pipe": [
+        "124",
+        0
+      ]
+    },
+    "class_type": "FaceDetailerPipe",
+    "_meta": {
+      "title": "HandDetailer (pipe)"
+    }
+  },
+  "113": {
+    "inputs": {
+      "guide_size": [
+        "79",
+        0
+      ],
+      "guide_size_for": true,
+      "max_size": [
+        "82",
+        0
+      ],
+      "seed": [
+        "136",
+        0
+      ],
+      "steps": 16,
+      "cfg": 6,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "simple",
+      "denoise": 0.3,
+      "feather": 16,
+      "noise_mask": true,
+      "force_inpaint": true,
+      "bbox_threshold": 0.44,
+      "bbox_dilation": 8,
+      "bbox_crop_factor": [
+        "76",
+        0
+      ],
+      "sam_detection_hint": "none",
+      "sam_dilation": 4,
+      "sam_threshold": 0.9000000000000001,
+      "sam_bbox_expansion": 0,
+      "sam_mask_hint_threshold": 0.7,
+      "sam_mask_hint_use_negative": "False",
+      "drop_size": 16,
+      "refiner_ratio": 0.2,
+      "cycle": 1,
+      "inpaint_model": false,
+      "noise_mask_feather": 64,
+      "tiled_encode": [
+        "117",
+        0
+      ],
+      "tiled_decode": [
+        "117",
+        0
+      ],
+      "image": [
+        "112",
+        0
+      ],
+      "detailer_pipe": [
+        "92",
+        0
+      ]
+    },
+    "class_type": "FaceDetailerPipe",
+    "_meta": {
+      "title": "NSFWDetailer (pipe)"
+    }
+  },
+  "114": {
+    "inputs": {
+      "guide_size": [
+        "79",
+        0
+      ],
+      "guide_size_for": true,
+      "max_size": [
+        "82",
+        0
+      ],
+      "seed": [
+        "136",
+        0
+      ],
+      "steps": 16,
+      "cfg": 6,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "simple",
+      "denoise": 0.26,
+      "feather": 16,
+      "noise_mask": true,
+      "force_inpaint": true,
+      "bbox_threshold": 0.4,
+      "bbox_dilation": 8,
+      "bbox_crop_factor": [
+        "76",
+        0
+      ],
+      "sam_detection_hint": "none",
+      "sam_dilation": 4,
+      "sam_threshold": 0.9000000000000001,
+      "sam_bbox_expansion": 0,
+      "sam_mask_hint_threshold": 0.7,
+      "sam_mask_hint_use_negative": "False",
+      "drop_size": 16,
+      "refiner_ratio": 0.2,
+      "cycle": 1,
+      "inpaint_model": false,
+      "noise_mask_feather": 64,
+      "tiled_encode": [
+        "117",
+        0
+      ],
+      "tiled_decode": [
+        "117",
+        0
+      ],
+      "image": [
+        "113",
+        0
+      ],
+      "detailer_pipe": [
+        "101",
+        0
+      ]
+    },
+    "class_type": "FaceDetailerPipe",
+    "_meta": {
+      "title": "FaceDetailer (pipe)"
+    }
+  },
+  "115": {
+    "inputs": {
+      "guide_size": [
+        "79",
+        0
+      ],
+      "guide_size_for": true,
+      "max_size": [
+        "82",
+        0
+      ],
+      "seed": [
+        "136",
+        0
+      ],
+      "steps": 16,
+      "cfg": 6,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "simple",
+      "denoise": 0.24,
+      "feather": 16,
+      "noise_mask": true,
+      "force_inpaint": true,
+      "bbox_threshold": 0.38,
+      "bbox_dilation": 8,
+      "bbox_crop_factor": [
+        "76",
+        0
+      ],
+      "sam_detection_hint": "none",
+      "sam_dilation": 4,
+      "sam_threshold": 0.9000000000000001,
+      "sam_bbox_expansion": 0,
+      "sam_mask_hint_threshold": 0.7,
+      "sam_mask_hint_use_negative": "False",
+      "drop_size": 16,
+      "refiner_ratio": 0.2,
+      "cycle": 1,
+      "inpaint_model": false,
+      "noise_mask_feather": 64,
+      "tiled_encode": [
+        "117",
+        0
+      ],
+      "tiled_decode": [
+        "117",
+        0
+      ],
+      "image": [
+        "114",
+        0
+      ],
+      "detailer_pipe": [
+        "91",
+        0
+      ]
+    },
+    "class_type": "FaceDetailerPipe",
+    "_meta": {
+      "title": "EyesDetailer (pipe)"
+    }
+  },
+  "116": {
+    "inputs": {
+      "model_name": "bbox/hand_yolov8n.pt"
+    },
+    "class_type": "UltralyticsDetectorProvider",
+    "_meta": {
+      "title": "UltralyticsDetectorProvider"
+    }
+  },
+  "117": {
+    "inputs": {
+      "value": true
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "Tiled Detailer"
+    }
+  },
+  "124": {
+    "inputs": {
+      "wildcard": "[CONCAT] hand, perfect hands<lora:SDXL\\手部\\E4BA8CE6ACA1E58583E4BABAE789A9E6898BE983A8E6A8A1.t8x5>",
+      "Select to add LoRA": "Select the LoRA to add to the text",
+      "Select to add Wildcard": "Select the Wildcard to add to the text",
+      "detailer_pipe": [
+        "126",
+        0
+      ],
+      "bbox_detector": [
+        "116",
+        0
+      ]
+    },
+    "class_type": "EditDetailerPipe",
+    "_meta": {
+      "title": "Edit DetailerPipe"
+    }
+  },
+  "125": {
+    "inputs": {
+      "model_name": "sam_vit_b_01ec64.pth",
+      "device_mode": "AUTO"
+    },
+    "class_type": "SAMLoader",
+    "_meta": {
+      "title": "SAMLoader (Impact)"
+    }
+  },
+  "126": {
+    "inputs": {
+      "wildcard": "",
+      "Select to add LoRA": "Select the LoRA to add to the text",
+      "Select to add Wildcard": "Select the Wildcard to add to the text",
+      "model": [
+        "87",
+        0
+      ],
+      "clip": [
+        "129",
+        1
+      ],
+      "vae": [
+        "128",
+        2
+      ],
+      "positive": [
+        "134",
+        0
+      ],
+      "negative": [
+        "135",
+        0
+      ],
+      "bbox_detector": [
+        "127",
+        0
+      ],
+      "sam_model_opt": [
+        "125",
+        0
+      ]
+    },
+    "class_type": "ToDetailerPipe",
+    "_meta": {
+      "title": "ToDetailerPipe"
+    }
+  },
+  "127": {
+    "inputs": {
+      "model_name": "bbox/face_yolov9c.pt"
+    },
+    "class_type": "UltralyticsDetectorProvider",
+    "_meta": {
+      "title": "Default DetectorProvider"
+    }
+  },
+  "128": {
+    "inputs": {
+      "ckpt_name": "catTowerNoobaiXL_chenkinnoobV12.safetensors"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": {
+      "title": "Checkpoint加载器（简易）"
+    }
+  },
+  "129": {
+    "inputs": {
+      "__lm_autocomplete_meta_text": {
+        "version": 1,
+        "textWidgetName": "text"
+      },
+      "text": "<lora:liqingran_v0.2:0.60> <lora:E4BA8CE6ACA1E58583E4BABAE789A9E6898BE983A8E6A8A1.t8x5:1>",
+      "loras": {
+        "__value__": [
+          {
+            "name": "liqingran_v0.2",
+            "strength": "0.60",
+            "active": true,
+            "expanded": false,
+            "clipStrength": "0.60",
+            "locked": false
+          },
+          {
+            "name": "E4BA8CE6ACA1E58583E4BABAE789A9E6898BE983A8E6A8A1.t8x5",
+            "strength": 1,
+            "active": true,
+            "expanded": false,
+            "clipStrength": 1,
+            "locked": false
+          }
+        ]
+      },
+      "model": [
+        "128",
+        0
+      ],
+      "clip": [
+        "128",
+        1
+      ]
+    },
+    "class_type": "Lora Loader (LoraManager)",
+    "_meta": {
+      "title": "Lora Loader (LoraManager)"
+    }
+  },
+  "134": {
+    "inputs": {
+      "text": "lazypos,\n\nmasterpiece, best quality, amazing quality, high resolution, very aesthetic, absurdres, ultra-detailed, vibrant colors,\n\nliqingran, 1girl, solo, long_hair, breasts, looking_at_viewer, bangs, skirt, shirt, black_hair, long_sleeves,brown eyes,",
+      "clip": [
+        "129",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP文本编码"
+    }
+  },
+  "135": {
+    "inputs": {
+      "text": "Missing fingers, extra finger, lazyneg, lazyhand, lazynsfw, lazyreal, text,",
+      "clip": [
+        "129",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP文本编码"
+    }
+  },
+  "136": {
+    "inputs": {
+      "seed": -1
+    },
+    "class_type": "Seed (rgthree)",
+    "_meta": {
+      "title": "Seed (rgthree)"
+    }
+  },
+  "137": {
+    "inputs": {
+      "seed": [
+        "136",
+        0
+      ],
+      "steps": 25,
+      "cfg": 5,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "129",
+        0
+      ],
+      "positive": [
+        "134",
+        0
+      ],
+      "negative": [
+        "135",
+        0
+      ],
+      "latent_image": [
+        "147",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "K采样器"
+    }
+  },
+  "147": {
+    "inputs": {
+      "width": [
+        "148",
+        0
+      ],
+      "height": [
+        "148",
+        1
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptyLatentImage",
+    "_meta": {
+      "title": "空Latent图像"
+    }
+  },
+  "148": {
+    "inputs": {
+      "width": 1024,
+      "height": 1536
+    },
+    "class_type": "ResolutionMasterSimplify",
+    "_meta": {
+      "title": "分辨率大师简化版 (Resolution Master Simplify)"
+    }
+  },
+  "152": {
+    "inputs": {
+      "samples": [
+        "137",
+        0
+      ],
+      "vae": [
+        "128",
+        2
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码"
+    }
+  },
+  "173": {
+    "inputs": {
+      "filename_prefix": "2026-06-25/ComfyUI",
+      "images": [
+        "115",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "保存图像"
+    }
+  }
+}

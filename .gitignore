@@ -1,0 +1,9 @@
+/target/
+/.scratch/
+/data/
+/.webview2/
+*.log
+test-results/
+artifacts/
+backup_*/
+/ComfyUI-XYZ-Web.exe

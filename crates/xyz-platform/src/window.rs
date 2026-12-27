@@ -1,0 +1,144 @@
+//! 窗口尺寸记忆（对齐 `main.go` 的 `loadWindowSize` / `watchWindowSize` / `primaryScreenSize`）：
+//! 默认 1600×1000，读 `data/window-state.json`，按主屏 95% / 92% 钳制；每 2 秒采样窗口矩形变化落盘。
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, GetWindowRect, SM_CXSCREEN, SM_CYSCREEN,
+};
+
+pub const DEFAULT_WIDTH: i32 = 1600;
+pub const DEFAULT_HEIGHT: i32 = 1000;
+pub const MIN_WIDTH: i32 = 1100;
+pub const MIN_HEIGHT: i32 = 700;
+
+/// 按标题查找顶层窗口句柄（egui/eframe 窗口创建后取 HWND 用）。
+pub fn find_window_by_title(title: &str) -> Option<isize> {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    let wide = HSTRING::from(title);
+    let hwnd = unsafe { FindWindowW(None, &wide) }.ok()?;
+    if hwnd.0.is_null() {
+        None
+    } else {
+        Some(hwnd.0 as isize)
+    }
+}
+
+pub fn primary_screen_size() -> (i32, i32) {
+    unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
+}
+
+/// 读取上次窗口尺寸并钳制到主屏（95% 宽 / 92% 高）。
+pub fn load_window_size(state_file: &Path) -> (i32, i32) {
+    let (mut width, mut height) = (DEFAULT_WIDTH, DEFAULT_HEIGHT);
+    if let Ok(raw) = fs::read_to_string(state_file) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let w = value.get("width").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let h = value.get("height").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            if w >= 400 && h >= 300 {
+                width = w;
+                height = h;
+            }
+        }
+    }
+    let (sw, sh) = primary_screen_size();
+    let max_w = sw * 95 / 100;
+    let max_h = sh * 92 / 100;
+    if width > max_w || height > max_h {
+        width = width.min(max_w);
+        height = height.min(max_h);
+    }
+    (width, height)
+}
+
+/// 修剪进程工作集（启动完成后调用一次）：把已不再访问的文件映射页（exe 镜像 / DLL）
+/// 交还系统，降低空载 Working Set；私有内存不变，后续访问会按需缺页载入。
+pub fn trim_working_set() {
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+/// 周期采样窗口矩形，变化即原子写 `window-state.json`（最小化时坐标为 -32000，跳过）。
+pub fn watch_window_size(hwnd: isize, state_file: PathBuf, initial: (i32, i32)) {
+    thread::spawn(move || {
+        let mut last = initial;
+        loop {
+            thread::sleep(Duration::from_secs(2));
+            let mut rect = RECT::default();
+            if unsafe { GetWindowRect(HWND(hwnd as *mut _), &mut rect) }.is_err() {
+                continue;
+            }
+            if rect.left < -30000 || rect.top < -30000 {
+                continue;
+            }
+            let width = rect.right - rect.left;
+            let height = rect.bottom - rect.top;
+            if width < 200 || height < 200 || (width, height) == last {
+                continue;
+            }
+            last = (width, height);
+            if let Some(parent) = state_file.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let value = serde_json::json!({"width": width, "height": height});
+            let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+            let tmp = state_file.with_extension(format!("tmp{}", std::process::id()));
+            if fs::write(&tmp, text).is_ok() {
+                let _ = fs::rename(&tmp, &state_file);
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_state(name: &str) -> PathBuf {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join("test-tmp")
+            .join(format!("window-it-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create tmp dir");
+        dir.join("window-state.json")
+    }
+
+    /// 移植 Go `winstate_test.go` 的 `TestLoadWindowSize`：恢复 / 钳制 / 容错。
+    #[test]
+    fn load_window_size_restores_clamps_and_falls_back() {
+        let file = tmp_state("load");
+        let (sw, sh) = primary_screen_size();
+        let def_w = DEFAULT_WIDTH.min(sw * 95 / 100);
+        let def_h = DEFAULT_HEIGHT.min(sh * 92 / 100);
+
+        // 无文件 → 钳制后的默认尺寸
+        assert_eq!(load_window_size(&file), (def_w, def_h));
+
+        // 合法记忆 → 原样恢复
+        fs::write(&file, r#"{"width":1400,"height":900}"#).unwrap();
+        assert_eq!(load_window_size(&file), (1400, 900));
+
+        // 超大值 → 钳制到主屏 95% 宽 / 92% 高
+        fs::write(&file, r#"{"width":99999,"height":99999}"#).unwrap();
+        let (w, h) = load_window_size(&file);
+        assert!(w <= sw * 95 / 100 && h <= sh * 92 / 100, "{w}x{h}");
+
+        // 损坏文件 → 钳制后的默认尺寸
+        fs::write(&file, "not json").unwrap();
+        assert_eq!(load_window_size(&file), (def_w, def_h));
+
+        // 过小值 → 钳制后的默认尺寸
+        fs::write(&file, r#"{"width":10,"height":10}"#).unwrap();
+        assert_eq!(load_window_size(&file), (def_w, def_h));
+    }
+}

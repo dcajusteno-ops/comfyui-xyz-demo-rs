@@ -1,0 +1,63 @@
+# comfyui-xyz-demo-rs
+
+ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rust 后端，去掉 WebView2 / Go / React 运行时）。
+目标：**UI 布局不变、功能不变、数据格式不变**，把内存占用压到最低。
+
+- 源项目：`F:\demo\comfyui-xyz-demo`（基线 v0.9.1，commit `e12d358`）
+- 参考先例：`F:\demo\comfy-manager-rs`（同机已落地的 Rust egui 重构）
+
+## 文档
+
+- 完整评估与重构方案：[docs/RUST_REWRITE_PLAN.md](docs/RUST_REWRITE_PLAN.md)
+- **从零到完全运行的切片级执行手册**：[docs/PORTING_ROADMAP.md](docs/PORTING_ROADMAP.md)（完成定义 DoD、S0.1–S0.6 / S1.1–S1.12 / S2.1–S2.24 / S3.1–S3.3、夹具清单、新会话执行协议）
+- **UI 迁移方案（React/CSS → egui）**：[docs/UI_MIGRATION_PLAN.md](docs/UI_MIGRATION_PLAN.md)（布局骨架、设计令牌、组件映射、16 页签 UI 拆解、视觉近似项、UI 切片验收）
+- **架构决策记录（ADR）**：[docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)（15 条决策、依赖清单、线程/状态/事件、风险登记、未决问题）
+- **HTTP 路由契约**：[docs/ROUTE_CONTRACT.md](docs/ROUTE_CONTRACT.md)（主应用/外置图片服务/NoobAI 服务/代理/ComfyUI 客户端/静态缓存/端口）
+- **数据文件 schema**：[docs/DATA_SCHEMA.md](docs/DATA_SCHEMA.md)（ui-state 全部 key、prompts/notes/launcher/wildcards/wallpapers/window/noobai、兼容清单）
+- **源文件 → Rust 全量映射**：[docs/FILE_MAP.md](docs/FILE_MAP.md)（Go / TS 中间件 / lib / hooks / components / 测试夹具 / 内置数据）
+- **交接记录（新会话 / 其他 AI 先读）**：[docs/RUST_REWRITE_CONTEXT.md](docs/RUST_REWRITE_CONTEXT.md)
+- 硬约束：[AGENTS.md](AGENTS.md)
+
+## 当前状态（2026-12-27）
+
+- **Phase 0（基线/夹具/令牌/视觉 Gate）**：✅ 完成。
+- **Phase 1（Rust 后端 + WebView2 壳，S1.0–S1.12）**：✅ 完成。Go 后端全部路由/反代/NoobAI 服务/手机联动/图片管理器已用 Rust 重写并对拍（NoobAI 177/177、路由/媒体/手机等对拍全过）；Go 测试 125 条映射；54 条 Playwright E2E 全绿；release exe 约 98 MB；桌面空载宿主 16.9 MB WS / 9.3 MB Private。
+- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.4**：
+  - S2.1 设计系统（`xyz-ui::{theme,glass,widgets}` + `xyz-media` 纹理 LRU/解码）；
+  - S2.2 外壳（侧栏三组/折叠/数字键、顶栏、进度条、工作区 + 输出面板、连接遮罩、主题面板、toast、ui-state、壁纸与 DWM 跟随）；
+  - S2.3 生成核心（`xyz-core::workflow` + `xyz-app::generation`：提交/WS 进度/预览/history 解析）；
+  - S2.4 默认生图页签（预设条、图生图、表单、提示词、LoRA、开始生成/Ctrl+Enter、输出画廊/预览/灯箱）。
+  - 桌面模式默认走 egui 原生界面（`DSH_UI=webview` 可回退 Phase 1 WebView2 壳）；`--web` 模式保留 React 前端。
+  - 原生 UI 空载 **15.9 MB WS / 70.8 MB Private**（≤ 80 MB 目标）。
+- **Phase 3（全量回归/发布/回滚）**：⏳ 待开始。
+- 详细进度见 [docs/RUST_REWRITE_CONTEXT.md](docs/RUST_REWRITE_CONTEXT.md) §6 与 [docs/PORTING_ROADMAP.md](docs/PORTING_ROADMAP.md)。
+
+## 目录
+
+```text
+comfyui-xyz-demo-rs/
+├─ Cargo.toml                 workspace（7 个 crate）
+├─ crates/
+│  ├─ xyz-core/               领域逻辑（工作流/提示词/造型台/Anima/数据集/NoobAI/转盘/主题模型）
+│  ├─ xyz-comfy/              ComfyUI REST + WebSocket 客户端与反代
+│  ├─ xyz-media/              解码/缩略图/纹理 LRU/壁纸模糊/图标
+│  ├─ xyz-platform/           Windows：WebView2 壳（Phase 1）、DWM、单实例、DPI、回收站、ShellExecute
+│  ├─ xyz-server/             axum HTTP 服务：静态内嵌 + 全部本地路由 + 反代 + 独立服务
+│  ├─ xyz-ui/                 egui 设计系统：令牌/字体/图标/控件/毛玻璃
+│  └─ xyz-app/                eframe 入口 + 16 页签 + 状态/命令/事件/worker
+├─ scripts/                   内存基线测量脚本（项目内运行，不写 C 盘）
+├─ docs/                      方案 + 切片路线图 + 交接记录
+└─ .scratch/                  临时目录（gitignore）
+```
+
+## 常用命令（在项目根执行）
+
+```powershell
+cargo check --workspace
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+# 内存基线（源项目 Go exe，复制到项目内 .scratch 运行）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\measure-memory.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\measure-memory-web.ps1
+```

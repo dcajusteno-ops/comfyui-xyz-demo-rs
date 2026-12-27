@@ -1,0 +1,12 @@
+//! xyz-core — 领域逻辑层（纯逻辑，不依赖 UI / 网络 / 磁盘）。
+//!
+//! 模块划分见 `docs/RUST_REWRITE_PLAN.md` §5.1。
+
+pub mod exampleimages;
+pub mod gojson;
+pub mod gopath;
+pub mod lora;
+pub mod mobile;
+pub mod noobai;
+pub mod window_appearance;
+pub mod workflow;

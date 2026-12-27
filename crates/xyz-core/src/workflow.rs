@@ -1,0 +1,1350 @@
+//! 生成工作流构造（S2.3，对齐 `src/lib/workflowBuilders.ts` 的默认生图 + `dynamicPrompt.ts` + `seed.ts`）。
+//!
+//! 参数结构体与前端 `comfyui_default_params`（ui-state）JSON 完全一致（camelCase），可交替读写。
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+pub const MAX_SEED: f64 = 9007199254740991.0; // 2^53 - 1
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoraSelection {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub strength: f64,
+    #[serde(default)]
+    pub clip_strength: f64,
+    #[serde(default = "default_true")]
+    pub active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch_name: Option<String>,
+}
+
+impl LoraSelection {
+    pub fn new(name: impl Into<String>, strength: f64) -> Self {
+        Self {
+            name: name.into(),
+            display_name: None,
+            strength,
+            clip_strength: strength,
+            active: true,
+            file_path: None,
+            sha256: None,
+            preview_url: None,
+            patch_name: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Img2ImgParams {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub image_name: String,
+    #[serde(default = "default_fit")]
+    pub fit: String,
+    #[serde(default = "default_upscale_method")]
+    pub upscale_method: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_proportion: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_position: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_name: Option<String>,
+}
+
+fn default_fit() -> String {
+    "stretch".to_owned()
+}
+
+fn default_upscale_method() -> String {
+    "lanczos".to_owned()
+}
+
+impl Default for Img2ImgParams {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            image_name: String::new(),
+            fit: default_fit(),
+            upscale_method: default_upscale_method(),
+            keep_proportion: None,
+            crop_position: None,
+            mask_name: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandwritingParams {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub image_name: String,
+    #[serde(default)]
+    pub mask_name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatermarkBakeConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub image_name: String,
+    #[serde(default)]
+    pub mask_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrawTextParams {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub font: String,
+    #[serde(default = "default_text_size")]
+    pub size: f64,
+    #[serde(default = "default_white")]
+    pub color: String,
+    #[serde(default = "default_transparent")]
+    pub background_color: String,
+    #[serde(default)]
+    pub width: f64,
+    #[serde(default)]
+    pub height: f64,
+    #[serde(default)]
+    pub max_width: f64,
+    #[serde(default)]
+    pub line_spacing: f64,
+    #[serde(default)]
+    pub letter_spacing: f64,
+    #[serde(default)]
+    pub glow_blur: f64,
+    #[serde(default = "default_white")]
+    pub glow_color: String,
+    #[serde(default = "default_shadow_distance")]
+    pub shadow_distance: f64,
+    #[serde(default = "default_shadow_blur")]
+    pub shadow_blur: f64,
+    #[serde(default = "default_black")]
+    pub shadow_color: String,
+    #[serde(default = "default_left")]
+    pub horizontal_align: String,
+    #[serde(default = "default_top")]
+    pub vertical_align: String,
+    #[serde(default)]
+    pub offset_x: f64,
+    #[serde(default)]
+    pub offset_y: f64,
+    #[serde(default = "default_ltr")]
+    pub direction: String,
+    #[serde(default)]
+    pub rotation: f64,
+    #[serde(default)]
+    pub stroke_width: f64,
+    #[serde(default = "default_transparent")]
+    pub stroke_color: String,
+    #[serde(default = "default_white")]
+    pub color2: String,
+    #[serde(default = "default_gradient_colors")]
+    pub gradient_colors: Vec<String>,
+    #[serde(default = "default_none")]
+    pub gradient_direction: String,
+    #[serde(default)]
+    pub gradient_angle: f64,
+    #[serde(default = "default_horizontal")]
+    pub layout_direction: String,
+    #[serde(default = "default_none")]
+    pub decoration: String,
+    #[serde(default = "default_true")]
+    pub sync_with_image: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handwriting: Option<HandwritingParams>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark: Option<WatermarkBakeConfig>,
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_text_size() -> f64 {
+    56.0
+}
+fn default_white() -> String {
+    "#FFFFFF".to_owned()
+}
+fn default_black() -> String {
+    "#000000".to_owned()
+}
+fn default_transparent() -> String {
+    "#00000000".to_owned()
+}
+fn default_shadow_distance() -> f64 {
+    5.0
+}
+fn default_shadow_blur() -> f64 {
+    3.0
+}
+fn default_left() -> String {
+    "left".to_owned()
+}
+fn default_top() -> String {
+    "top".to_owned()
+}
+fn default_ltr() -> String {
+    "ltr".to_owned()
+}
+fn default_none() -> String {
+    "none".to_owned()
+}
+fn default_horizontal() -> String {
+    "horizontal".to_owned()
+}
+fn default_gradient_colors() -> Vec<String> {
+    vec!["#FFFFFF".to_owned(), "#000000".to_owned()]
+}
+
+impl Default for DrawTextParams {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            text: "测试文本".to_owned(),
+            font: String::new(),
+            size: default_text_size(),
+            color: default_white(),
+            background_color: default_transparent(),
+            width: 0.0,
+            height: 0.0,
+            max_width: 0.0,
+            line_spacing: 0.0,
+            letter_spacing: 0.0,
+            glow_blur: 0.0,
+            glow_color: default_white(),
+            shadow_distance: default_shadow_distance(),
+            shadow_blur: default_shadow_blur(),
+            shadow_color: default_black(),
+            horizontal_align: default_left(),
+            vertical_align: default_top(),
+            offset_x: 0.0,
+            offset_y: 0.0,
+            direction: default_ltr(),
+            rotation: 0.0,
+            stroke_width: 0.0,
+            stroke_color: default_transparent(),
+            color2: default_white(),
+            gradient_colors: default_gradient_colors(),
+            gradient_direction: default_none(),
+            gradient_angle: 0.0,
+            layout_direction: default_horizontal(),
+            decoration: default_none(),
+            sync_with_image: true,
+            sync_mode: None,
+            handwriting: None,
+            watermark: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseGenerationParams {
+    #[serde(default)]
+    pub checkpoint: String,
+    #[serde(default)]
+    pub positive_prompt: String,
+    #[serde(default)]
+    pub negative_prompt: String,
+    #[serde(default = "default_width")]
+    pub width: i64,
+    #[serde(default = "default_height")]
+    pub height: i64,
+    #[serde(default = "default_batch")]
+    pub batch_size: i64,
+    #[serde(default = "default_seed")]
+    pub seed: f64,
+    #[serde(default = "default_true")]
+    pub randomize_seed: bool,
+    #[serde(default = "default_steps")]
+    pub steps: i64,
+    #[serde(default = "default_cfg")]
+    pub cfg: f64,
+    #[serde(default = "default_sampler")]
+    pub sampler_name: String,
+    #[serde(default = "default_scheduler")]
+    pub scheduler: String,
+    #[serde(default = "default_denoise")]
+    pub denoise: f64,
+    #[serde(default = "default_prefix")]
+    pub filename_prefix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filename_suffix: Option<String>,
+    #[serde(default)]
+    pub loras: Vec<LoraSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw_text: Option<DrawTextParams>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub img2img: Option<Img2ImgParams>,
+}
+
+fn default_width() -> i64 {
+    832
+}
+fn default_height() -> i64 {
+    1216
+}
+fn default_batch() -> i64 {
+    1
+}
+fn default_seed() -> f64 {
+    42.0
+}
+fn default_steps() -> i64 {
+    20
+}
+fn default_cfg() -> f64 {
+    7.0
+}
+fn default_sampler() -> String {
+    "euler_ancestral".to_owned()
+}
+fn default_scheduler() -> String {
+    "simple".to_owned()
+}
+fn default_denoise() -> f64 {
+    1.0
+}
+fn default_prefix() -> String {
+    "默认生图/%date:yyyy-MM-dd%/ComfyUI".to_owned()
+}
+
+impl Default for BaseGenerationParams {
+    fn default() -> Self {
+        Self {
+            checkpoint: "anything-v5-PrtRE.safetensors".to_owned(),
+            positive_prompt: String::new(),
+            negative_prompt: String::new(),
+            width: default_width(),
+            height: default_height(),
+            batch_size: default_batch(),
+            seed: default_seed(),
+            randomize_seed: true,
+            steps: default_steps(),
+            cfg: default_cfg(),
+            sampler_name: default_sampler(),
+            scheduler: default_scheduler(),
+            denoise: default_denoise(),
+            filename_prefix: default_prefix(),
+            filename_suffix: None,
+            loras: Vec::new(),
+            draw_text: Some(DrawTextParams::default()),
+            img2img: Some(Img2ImgParams::default()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WfMeta {
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WfNode {
+    pub class_type: String,
+    pub inputs: Map<String, Value>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<WfMeta>,
+}
+
+pub type ComfyPrompt = BTreeMap<String, WfNode>;
+
+fn node(class_type: &str, title: &str, inputs: Value) -> WfNode {
+    WfNode {
+        class_type: class_type.to_owned(),
+        inputs: inputs.as_object().cloned().unwrap_or_default(),
+        meta: Some(WfMeta {
+            title: title.to_owned(),
+        }),
+    }
+}
+
+fn link(id: &str, slot: i64) -> Value {
+    json!([id, slot])
+}
+
+/* ------------------------------------------------------------------ *
+ * 种子与动态提示词（seed.ts / dynamicPrompt.ts）
+ * ------------------------------------------------------------------ */
+
+/// 把 UI 上的 seed 解析成实际下发的种子（`randomizeSeed` 或非有限数 → 随机）。
+pub fn resolve_seed(seed: f64, randomize_seed: bool) -> i64 {
+    if randomize_seed || !seed.is_finite() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let mixed = (nanos ^ (nanos >> 32) ^ (std::process::id() as u128) << 17) as u64;
+        return (mixed % (MAX_SEED as u64)) as i64;
+    }
+    seed.max(0.0).floor() as i64
+}
+
+/// mulberry32 确定性伪随机数生成器（与 `dynamicPrompt.ts` 一致）。
+pub struct Mulberry32 {
+    a: u32,
+}
+
+impl Mulberry32 {
+    pub fn new(seed: u32) -> Self {
+        Self { a: seed }
+    }
+
+    pub fn next_f64(&mut self) -> f64 {
+        self.a = self.a.wrapping_add(0x6d2b_79f5);
+        let mut t = self.a;
+        t = (t ^ (t >> 15)).wrapping_mul(1 | t);
+        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
+        ((t ^ (t >> 14)) as f64) / 4294967296.0
+    }
+}
+
+/// FNV-1a 风格字符串 → 32 位种子（按 UTF-16 码元，对齐 JS `charCodeAt`）。
+pub fn hash_seed(input: &str) -> u32 {
+    let mut h: u32 = 2166136261;
+    for unit in input.encode_utf16() {
+        h ^= unit as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    h
+}
+
+fn pick_one<'a>(options: &'a [String], rng: &mut Mulberry32) -> &'a str {
+    if options.is_empty() {
+        return "";
+    }
+    let idx = (rng.next_f64() * options.len() as f64).floor() as usize;
+    options[idx.min(options.len() - 1)].as_str()
+}
+
+/// 展开 `{a|b|c}` 随机多选（不支持嵌套；`\{` / `\}` 为字面量转义）。
+pub fn resolve_choices(text: &str, rng: &mut Mulberry32) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\\' && i + 1 < chars.len() {
+            out.push(chars[i + 1]);
+            i += 2;
+            continue;
+        }
+        if ch == '{' {
+            if let Some(rel) = chars[i + 1..].iter().position(|c| *c == '}') {
+                let close = i + 1 + rel;
+                let inner: String = chars[i + 1..close].iter().collect();
+                let parts: Vec<String> = inner.split('|').map(str::to_owned).collect();
+                if parts.len() >= 2 {
+                    out.push_str(pick_one(&parts, rng));
+                    i = close + 1;
+                    continue;
+                }
+                let literal: String = chars[i..=close].iter().collect();
+                out.push_str(&literal);
+                i = close + 1;
+                continue;
+            }
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
+fn is_wildcard_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-' || ('\u{4e00}'..='\u{9fa5}').contains(&c)
+}
+
+/// 展开 `__name__` 通配符引用；名字缺失时保留原文。
+pub fn resolve_wildcards(
+    text: &str,
+    rng: &mut Mulberry32,
+    registry: &BTreeMap<String, Vec<String>>,
+) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '_' && i + 1 < chars.len() && chars[i + 1] == '_' {
+            let mut j = i + 2;
+            while j < chars.len() && is_wildcard_char(chars[j]) {
+                if chars[j] == '_' && j + 1 < chars.len() && chars[j + 1] == '_' {
+                    break;
+                }
+                j += 1;
+            }
+            if j + 1 < chars.len() && chars[j] == '_' && chars[j + 1] == '_' && j > i + 2 {
+                let name: String = chars[i + 2..j].iter().collect();
+                match registry.get(&name) {
+                    Some(list) if !list.is_empty() => out.push_str(pick_one(list, rng)),
+                    _ => {
+                        let literal: String = chars[i..=j + 1].iter().collect();
+                        out.push_str(&literal);
+                    }
+                }
+                i = j + 2;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+/// 完整展开：先 `{...}` 多选，再 `__name__` 通配符；同 seed 同输入必得同结果。
+pub fn resolve_dynamic_prompt(
+    text: &str,
+    seed: i64,
+    registry: &BTreeMap<String, Vec<String>>,
+) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let mut rng = Mulberry32::new(hash_seed(&seed.to_string()));
+    let after_choices = resolve_choices(text, &mut rng);
+    resolve_wildcards(&after_choices, &mut rng, registry)
+}
+
+/* ------------------------------------------------------------------ *
+ * LoRA 语法与输出前缀
+ * ------------------------------------------------------------------ */
+
+pub fn format_lora_name(name: &str, with_extension: bool) -> String {
+    let trimmed = name.trim();
+    let mut final_name = trimmed.replace('/', "\\");
+    let lower = final_name.to_ascii_lowercase();
+    let has_ext = [".safetensors", ".pt", ".ckpt", ".bin"]
+        .iter()
+        .any(|ext| lower.ends_with(ext));
+    if with_extension {
+        if !has_ext {
+            final_name.push_str(".safetensors");
+        }
+    } else if has_ext {
+        for ext in [".safetensors", ".pt", ".ckpt", ".bin"] {
+            if lower.ends_with(ext) {
+                let cut = final_name.len() - ext.len();
+                final_name.truncate(cut);
+                break;
+            }
+        }
+    }
+    final_name
+}
+
+pub fn format_strength(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format!("{}", value as i64)
+    } else {
+        let text = format!("{value:.2}");
+        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
+        trimmed.to_owned()
+    }
+}
+
+pub fn build_lora_syntax(loras: &[LoraSelection], with_extension: bool) -> String {
+    loras
+        .iter()
+        .filter(|lora| lora.active && !lora.name.trim().is_empty())
+        .map(|lora| {
+            let final_name = format_lora_name(&lora.name, with_extension);
+            format!("<lora:{final_name}:{}>", format_strength(lora.strength))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn format_date(date: time::OffsetDateTime, format: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = format.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let rest: String = chars[i..].iter().collect();
+        if rest.starts_with("yyyy") {
+            out.push_str(&format!("{:04}", date.year()));
+            i += 4;
+        } else if rest.starts_with("MM") {
+            out.push_str(&format!("{:02}", u8::from(date.month())));
+            i += 2;
+        } else if rest.starts_with("dd") {
+            out.push_str(&format!("{:02}", date.day()));
+            i += 2;
+        } else if rest.starts_with("hh") {
+            out.push_str(&format!("{:02}", date.hour()));
+            i += 2;
+        } else if rest.starts_with("mm") {
+            out.push_str(&format!("{:02}", date.minute()));
+            i += 2;
+        } else if rest.starts_with("ss") {
+            out.push_str(&format!("{:02}", date.second()));
+            i += 2;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// 输出前缀：`%date:格式%` 展开 + 非法字符替换 + 可选后缀（对齐 `outputPrefix`）。
+pub fn output_prefix(prefix: &str, fallback: &str, suffix: Option<&str>) -> String {
+    let raw = if prefix.trim().is_empty() {
+        fallback
+    } else {
+        prefix.trim()
+    };
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let mut expanded = String::new();
+    let mut rest = raw;
+    while let Some(start) = rest.find("%date") {
+        expanded.push_str(&rest[..start]);
+        let after = &rest[start + 5..];
+        if let Some(after_colon) = after.strip_prefix(':') {
+            if let Some(end) = after_colon.find('%') {
+                let fmt = &after_colon[..end];
+                expanded.push_str(&format_date(now, fmt));
+                rest = &after_colon[end + 1..];
+                continue;
+            }
+        }
+        if let Some(after_pct) = after.strip_prefix('%') {
+            expanded.push_str(&format_date(now, "yyyyMMddhhmmss"));
+            rest = after_pct;
+            continue;
+        }
+        expanded.push_str("%date");
+        rest = after;
+    }
+    expanded.push_str(rest);
+    let mut base = expanded
+        .split(['\\', '/'])
+        .map(|segment| {
+            segment
+                .chars()
+                .map(|c| if "<>:\"|?*".contains(c) { '_' } else { c })
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("/");
+    if let Some(suffix) = suffix {
+        let safe: String = suffix
+            .chars()
+            .map(|c| {
+                if "<>:\"/\\|?*\n\r\t".contains(c) {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .take(50)
+            .collect();
+        let safe = safe.trim();
+        if !safe.is_empty() {
+            base = format!("{base}_{safe}");
+        }
+    }
+    base
+}
+
+/* ------------------------------------------------------------------ *
+ * 默认生图工作流
+ * ------------------------------------------------------------------ */
+
+fn sampler_inputs(
+    params: &BaseGenerationParams,
+    model: Value,
+    positive: Value,
+    negative: Value,
+    latent: Value,
+    seed: i64,
+) -> Value {
+    json!({
+        "seed": seed,
+        "steps": params.steps,
+        "cfg": params.cfg,
+        "sampler_name": params.sampler_name,
+        "scheduler": params.scheduler,
+        "denoise": params.denoise,
+        "model": model,
+        "positive": positive,
+        "negative": negative,
+        "latent_image": latent,
+    })
+}
+
+fn build_lora_list(loras: &[LoraSelection]) -> Value {
+    let list: Vec<Value> = loras
+        .iter()
+        .filter(|lora| lora.active && !lora.name.trim().is_empty())
+        .map(|lora| {
+            json!({
+                "name": format_lora_name(&lora.name, false),
+                "strength": lora.strength,
+                "clipStrength": lora.clip_strength,
+                "active": true,
+                "expanded": false,
+                "selected": false,
+                "locked": false,
+            })
+        })
+        .collect();
+    json!({ "__value__": list })
+}
+
+fn insert_draw_text_node(
+    prompt: &mut ComfyPrompt,
+    params: &BaseGenerationParams,
+    input_image: (String, i64),
+    next_id: i64,
+) -> (String, i64) {
+    let Some(draw) = params.draw_text.as_ref().filter(|d| d.enabled) else {
+        return input_image;
+    };
+    let text = draw.text.trim();
+    if text.is_empty() {
+        return input_image;
+    }
+    let id = next_id.to_string();
+    let width = if draw.sync_with_image {
+        json!(params.width)
+    } else {
+        json!(draw.width)
+    };
+    let height = if draw.sync_with_image {
+        json!(params.height)
+    } else {
+        json!(draw.height)
+    };
+    prompt.insert(
+        id.clone(),
+        node(
+            "DrawTextAdvanced",
+            "Draw Text",
+            json!({
+                "text": text,
+                "font": draw.font,
+                "size": draw.size,
+                "color": draw.color,
+                "background_color": draw.background_color,
+                "width": width,
+                "height": height,
+                "max_width": draw.max_width,
+                "line_spacing": draw.line_spacing,
+                "letter_spacing": draw.letter_spacing,
+                "glow_blur": draw.glow_blur,
+                "glow_color": draw.glow_color,
+                "shadow_distance": draw.shadow_distance,
+                "shadow_blur": draw.shadow_blur,
+                "shadow_color": draw.shadow_color,
+                "horizontal_align": draw.horizontal_align,
+                "vertical_align": draw.vertical_align,
+                "offset_x": draw.offset_x,
+                "offset_y": draw.offset_y,
+                "direction": draw.direction,
+                "rotation": draw.rotation,
+                "stroke_width": draw.stroke_width,
+                "stroke_color": draw.stroke_color,
+                "color_2": draw.color2,
+                "gradient_colors": draw.gradient_colors.join(","),
+                "gradient_direction": draw.gradient_direction,
+                "gradient_angle": draw.gradient_angle,
+                "layout_direction": draw.layout_direction,
+                "decoration": draw.decoration,
+                "img_composite": link(&input_image.0, input_image.1),
+            }),
+        ),
+    );
+    (id, 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn insert_layer_node(
+    prompt: &mut ComfyPrompt,
+    prefix: &str,
+    title: &str,
+    image_name: &str,
+    mask_name: &str,
+    input_image: (String, i64),
+    width: i64,
+    height: i64,
+) -> (String, i64) {
+    prompt.insert(
+        format!("{prefix}_load"),
+        node("LoadImage", title, json!({ "image": image_name })),
+    );
+    prompt.insert(
+        format!("{prefix}_scale"),
+        node(
+            "ImageScale",
+            &format!("{title}缩放"),
+            json!({
+                "image": link(&format!("{prefix}_load"), 0),
+                "upscale_method": "lanczos",
+                "width": width,
+                "height": height,
+                "crop": "disabled",
+            }),
+        ),
+    );
+    prompt.insert(
+        format!("{prefix}_maskload"),
+        node(
+            "LoadImage",
+            &format!("{title}遮罩"),
+            json!({ "image": mask_name }),
+        ),
+    );
+    prompt.insert(
+        format!("{prefix}_maskscale"),
+        node(
+            "ImageScale",
+            &format!("{title}遮罩缩放"),
+            json!({
+                "image": link(&format!("{prefix}_maskload"), 0),
+                "upscale_method": "lanczos",
+                "width": width,
+                "height": height,
+                "crop": "disabled",
+            }),
+        ),
+    );
+    prompt.insert(
+        format!("{prefix}_mask"),
+        node(
+            "ImageToMask",
+            &format!("{title}遮罩通道"),
+            json!({ "image": link(&format!("{prefix}_maskscale"), 0), "channel": "red" }),
+        ),
+    );
+    prompt.insert(
+        format!("{prefix}_mix"),
+        node(
+            "ImageCompositeMasked",
+            &format!("{title}叠加"),
+            json!({
+                "destination": link(&input_image.0, input_image.1),
+                "source": link(&format!("{prefix}_scale"), 0),
+                "x": 0,
+                "y": 0,
+                "resize_source": false,
+                "mask": link(&format!("{prefix}_mask"), 0),
+            }),
+        ),
+    );
+    (format!("{prefix}_mix"), 0)
+}
+
+fn insert_handwriting_node(
+    prompt: &mut ComfyPrompt,
+    params: &BaseGenerationParams,
+    input_image: (String, i64),
+) -> (String, i64) {
+    let Some(hw) = params
+        .draw_text
+        .as_ref()
+        .and_then(|d| d.handwriting.as_ref())
+        .filter(|hw| hw.enabled && !hw.image_name.is_empty() && !hw.mask_name.is_empty())
+    else {
+        return input_image;
+    };
+    insert_layer_node(
+        prompt,
+        "hw",
+        "手写层",
+        &hw.image_name,
+        &hw.mask_name,
+        input_image,
+        params.width,
+        params.height,
+    )
+}
+
+fn insert_watermark_node(
+    prompt: &mut ComfyPrompt,
+    params: &BaseGenerationParams,
+    input_image: (String, i64),
+) -> (String, i64) {
+    let Some(wm) = params
+        .draw_text
+        .as_ref()
+        .and_then(|d| d.watermark.as_ref())
+        .filter(|wm| {
+            wm.enabled
+                && !wm.image_name.is_empty()
+                && !wm.mask_name.is_empty()
+                && !wm.text.trim().is_empty()
+        })
+    else {
+        return input_image;
+    };
+    insert_layer_node(
+        prompt,
+        "wm",
+        "自动水印层",
+        &wm.image_name,
+        &wm.mask_name,
+        input_image,
+        params.width,
+        params.height,
+    )
+}
+
+fn img2img_latent(
+    prompt: &mut ComfyPrompt,
+    params: &BaseGenerationParams,
+    vae: Value,
+) -> Option<(String, i64)> {
+    let img2img = params
+        .img2img
+        .as_ref()
+        .filter(|i| i.enabled && !i.image_name.is_empty())?;
+    prompt.insert(
+        "i2i_load".to_owned(),
+        node(
+            "LoadImage",
+            "加载参考图",
+            json!({ "image": img2img.image_name }),
+        ),
+    );
+    prompt.insert(
+        "i2i_scale".to_owned(),
+        node(
+            "ImageScale",
+            "缩放参考图",
+            json!({
+                "image": link("i2i_load", 0),
+                "upscale_method": img2img.upscale_method,
+                "width": params.width,
+                "height": params.height,
+                "crop": if img2img.fit == "crop" { "center" } else { "disabled" },
+            }),
+        ),
+    );
+    if let Some(mask_name) = img2img.mask_name.as_deref().filter(|m| !m.is_empty()) {
+        prompt.insert(
+            "i2i_mask_load".to_owned(),
+            node(
+                "LoadImageMask",
+                "加载重绘遮罩",
+                json!({ "image": mask_name, "channel": "red" }),
+            ),
+        );
+        prompt.insert(
+            "i2i_encode".to_owned(),
+            node(
+                "VAEEncodeForInpaint",
+                "局部重绘 VAE 编码",
+                json!({
+                    "pixels": link("i2i_scale", 0),
+                    "mask": link("i2i_mask_load", 0),
+                    "vae": vae,
+                    "grow_mask_by": 6,
+                }),
+            ),
+        );
+    } else {
+        prompt.insert(
+            "i2i_encode".to_owned(),
+            node(
+                "VAEEncode",
+                "参考图 VAE 编码",
+                json!({ "pixels": link("i2i_scale", 0), "vae": vae }),
+            ),
+        );
+    }
+    let mut latent = ("i2i_encode".to_owned(), 0);
+    if params.batch_size > 1 {
+        prompt.insert(
+            "i2i_repeat".to_owned(),
+            node(
+                "RepeatLatentBatch",
+                "复制参考图 latent（批量）",
+                json!({ "samples": link(&latent.0, latent.1), "amount": params.batch_size.min(64) }),
+            ),
+        );
+        latent = ("i2i_repeat".to_owned(), 0);
+    }
+    Some(latent)
+}
+
+/// 默认生图工作流（对齐 `buildDefaultPrompt`）。
+pub fn build_default_prompt(
+    params: &BaseGenerationParams,
+    wildcards: &BTreeMap<String, Vec<String>>,
+) -> ComfyPrompt {
+    let resolved_seed = resolve_seed(params.seed, params.randomize_seed);
+    let positive_prompt = resolve_dynamic_prompt(&params.positive_prompt, resolved_seed, wildcards);
+    let negative_prompt = resolve_dynamic_prompt(&params.negative_prompt, resolved_seed, wildcards);
+    let lora_syntax = build_lora_syntax(&params.loras, true);
+    let full_positive = if lora_syntax.is_empty() {
+        positive_prompt
+    } else if positive_prompt.trim().is_empty() {
+        lora_syntax
+    } else {
+        format!("{lora_syntax}\n{positive_prompt}")
+    };
+
+    let mut prompt: ComfyPrompt = BTreeMap::new();
+    prompt.insert(
+        "1".to_owned(),
+        node(
+            "CheckpointLoaderSimple",
+            "Load Checkpoint",
+            json!({ "ckpt_name": params.checkpoint }),
+        ),
+    );
+    prompt.insert(
+        "2".to_owned(),
+        node(
+            "Lora Loader (LoraManager)",
+            "Lora Loader (LoraManager)",
+            json!({
+                "model": link("1", 0),
+                "clip": link("1", 1),
+                "text": build_lora_syntax(&params.loras, false),
+                "loras": build_lora_list(&params.loras),
+                "__lm_autocomplete_meta_text": { "version": 1, "textWidgetName": "text" },
+            }),
+        ),
+    );
+    prompt.insert(
+        "3".to_owned(),
+        node(
+            "CLIPTextEncode",
+            "正向提示词",
+            json!({ "clip": link("2", 1), "text": full_positive }),
+        ),
+    );
+    prompt.insert(
+        "4".to_owned(),
+        node(
+            "CLIPTextEncode",
+            "反向提示词",
+            json!({ "clip": link("2", 1), "text": negative_prompt }),
+        ),
+    );
+    prompt.insert(
+        "5".to_owned(),
+        node(
+            "EmptyLatentImage",
+            "空 Latent",
+            json!({
+                "width": params.width,
+                "height": params.height,
+                "batch_size": params.batch_size,
+            }),
+        ),
+    );
+    prompt.insert(
+        "6".to_owned(),
+        node(
+            "KSampler",
+            "KSampler",
+            sampler_inputs(
+                params,
+                link("2", 0),
+                link("3", 0),
+                link("4", 0),
+                link("5", 0),
+                resolved_seed,
+            ),
+        ),
+    );
+    prompt.insert(
+        "7".to_owned(),
+        node(
+            "VAEDecode",
+            "VAE Decode",
+            json!({ "samples": link("6", 0), "vae": link("1", 2) }),
+        ),
+    );
+
+    if let Some(latent) = img2img_latent(&mut prompt, params, link("1", 2)) {
+        prompt.remove("5");
+        if let Some(ksampler) = prompt.get_mut("6") {
+            ksampler
+                .inputs
+                .insert("latent_image".to_owned(), link(&latent.0, latent.1));
+        }
+    }
+
+    let mut final_image = insert_draw_text_node(&mut prompt, params, ("7".to_owned(), 0), 8);
+    final_image = insert_handwriting_node(&mut prompt, params, final_image);
+    final_image = insert_watermark_node(&mut prompt, params, final_image);
+
+    prompt.insert(
+        "999_save".to_owned(),
+        node(
+            "SaveImage",
+            "Save Image",
+            json!({
+                "images": link(&final_image.0, final_image.1),
+                "filename_prefix": output_prefix(
+                    &params.filename_prefix,
+                    "%date:yyyy-MM-dd%/ComfyUI",
+                    params.filename_suffix.as_deref(),
+                ),
+            }),
+        ),
+    );
+    prompt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lora_name_and_syntax() {
+        assert_eq!(format_lora_name("a/b", true), "a\\b.safetensors");
+        assert_eq!(
+            format_lora_name("a\\b.safetensors", true),
+            "a\\b.safetensors"
+        );
+        assert_eq!(format_lora_name("a/b.safetensors", false), "a\\b");
+        assert_eq!(format_strength(1.0), "1");
+        assert_eq!(format_strength(0.75), "0.75");
+        assert_eq!(format_strength(0.5), "0.5");
+        let loras = vec![
+            LoraSelection::new("style/a", 0.8),
+            LoraSelection {
+                active: false,
+                ..LoraSelection::new("off", 1.0)
+            },
+        ];
+        assert_eq!(
+            build_lora_syntax(&loras, true),
+            "<lora:style\\a.safetensors:0.8>"
+        );
+        assert_eq!(build_lora_syntax(&loras, false), "<lora:style\\a:0.8>");
+    }
+
+    #[test]
+    fn seed_resolution() {
+        assert_eq!(resolve_seed(42.9, false), 42);
+        assert_eq!(resolve_seed(-5.0, false), 0);
+        let random = resolve_seed(42.0, true);
+        assert!((0..=MAX_SEED as i64).contains(&random));
+    }
+
+    #[test]
+    fn dynamic_prompt_is_deterministic() {
+        let mut registry = BTreeMap::new();
+        registry.insert(
+            "color".to_owned(),
+            vec!["red".to_owned(), "blue".to_owned()],
+        );
+        let text = "{a|b|c} __color__ __missing__";
+        let first = resolve_dynamic_prompt(text, 42, &registry);
+        let second = resolve_dynamic_prompt(text, 42, &registry);
+        assert_eq!(first, second);
+        assert!(first.contains("__missing__"));
+        assert!(first.starts_with('a') || first.starts_with('b') || first.starts_with('c'));
+        assert!(
+            first.contains("red") || first.contains("blue"),
+            "first={first:?}"
+        );
+    }
+
+    #[test]
+    fn choices_handle_escapes_and_literals() {
+        let mut rng = Mulberry32::new(1);
+        let picked = resolve_choices("\\{x\\} {only} {a|b}", &mut rng);
+        assert!(
+            picked == "{x} {only} a" || picked == "{x} {only} b",
+            "picked={picked:?}"
+        );
+    }
+
+    #[test]
+    fn hash_seed_matches_js_utf16() {
+        // FNV-1a of "42": h=2166136261; h^=52; h*=16777619; h^=50; h*=16777619
+        let mut h: u32 = 2166136261;
+        for unit in "42".encode_utf16() {
+            h ^= unit as u32;
+            h = h.wrapping_mul(16777619);
+        }
+        assert_eq!(hash_seed("42"), h);
+    }
+
+    #[test]
+    fn default_prompt_structure() {
+        let params = BaseGenerationParams {
+            checkpoint: "model.safetensors".to_owned(),
+            positive_prompt: "1girl".to_owned(),
+            negative_prompt: "lowres".to_owned(),
+            seed: 123.0,
+            randomize_seed: false,
+            loras: vec![LoraSelection::new("style", 0.8)],
+            ..BaseGenerationParams::default()
+        };
+        let prompt = build_default_prompt(&params, &BTreeMap::new());
+        assert_eq!(prompt.len(), 8);
+        assert_eq!(prompt["1"].class_type, "CheckpointLoaderSimple");
+        assert_eq!(prompt["1"].inputs["ckpt_name"], "model.safetensors");
+        assert_eq!(prompt["2"].class_type, "Lora Loader (LoraManager)");
+        assert_eq!(prompt["2"].inputs["text"], "<lora:style:0.8>");
+        assert_eq!(
+            prompt["3"].inputs["text"],
+            "<lora:style.safetensors:0.8>\n1girl"
+        );
+        assert_eq!(prompt["4"].inputs["text"], "lowres");
+        assert_eq!(prompt["5"].inputs["width"], 832);
+        assert_eq!(prompt["6"].inputs["seed"], 123);
+        assert_eq!(prompt["6"].inputs["latent_image"], json!(["5", 0]));
+        assert_eq!(prompt["999_save"].class_type, "SaveImage");
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["7", 0]));
+        assert!(prompt["999_save"].inputs["filename_prefix"]
+            .as_str()
+            .unwrap()
+            .starts_with("默认生图/"));
+        assert_eq!(prompt["6"].meta.as_ref().unwrap().title, "KSampler");
+    }
+
+    #[test]
+    fn img2img_replaces_empty_latent() {
+        let params = BaseGenerationParams {
+            randomize_seed: false,
+            batch_size: 2,
+            img2img: Some(Img2ImgParams {
+                enabled: true,
+                image_name: "ref.png".to_owned(),
+                ..Img2ImgParams::default()
+            }),
+            ..BaseGenerationParams::default()
+        };
+        let prompt = build_default_prompt(&params, &BTreeMap::new());
+        assert!(!prompt.contains_key("5"));
+        assert_eq!(prompt["i2i_load"].class_type, "LoadImage");
+        assert_eq!(prompt["i2i_encode"].class_type, "VAEEncode");
+        assert_eq!(prompt["i2i_repeat"].inputs["amount"], 2);
+        assert_eq!(prompt["6"].inputs["latent_image"], json!(["i2i_repeat", 0]));
+    }
+
+    #[test]
+    fn inpaint_uses_mask_node() {
+        let params = BaseGenerationParams {
+            randomize_seed: false,
+            img2img: Some(Img2ImgParams {
+                enabled: true,
+                image_name: "ref.png".to_owned(),
+                mask_name: Some("mask.png".to_owned()),
+                fit: "crop".to_owned(),
+                ..Img2ImgParams::default()
+            }),
+            ..BaseGenerationParams::default()
+        };
+        let prompt = build_default_prompt(&params, &BTreeMap::new());
+        assert_eq!(prompt["i2i_scale"].inputs["crop"], "center");
+        assert_eq!(prompt["i2i_encode"].class_type, "VAEEncodeForInpaint");
+        assert_eq!(prompt["i2i_mask_load"].inputs["channel"], "red");
+    }
+
+    #[test]
+    fn draw_text_and_layers_chain() {
+        let draw = DrawTextParams {
+            enabled: true,
+            text: "Hello".to_owned(),
+            handwriting: Some(HandwritingParams {
+                enabled: true,
+                image_name: "hw.png".to_owned(),
+                mask_name: "hw_mask.png".to_owned(),
+            }),
+            watermark: Some(WatermarkBakeConfig {
+                enabled: true,
+                text: "wm".to_owned(),
+                image_name: "wm.png".to_owned(),
+                mask_name: "wm_mask.png".to_owned(),
+            }),
+            ..DrawTextParams::default()
+        };
+        let params = BaseGenerationParams {
+            randomize_seed: false,
+            draw_text: Some(draw),
+            ..BaseGenerationParams::default()
+        };
+        let prompt = build_default_prompt(&params, &BTreeMap::new());
+        assert_eq!(prompt["8"].class_type, "DrawTextAdvanced");
+        assert_eq!(prompt["8"].inputs["img_composite"], json!(["7", 0]));
+        assert_eq!(prompt["hw_mix"].inputs["destination"], json!(["8", 0]));
+        assert_eq!(prompt["wm_mix"].inputs["destination"], json!(["hw_mix", 0]));
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["wm_mix", 0]));
+    }
+
+    #[test]
+    fn empty_draw_text_is_skipped() {
+        let draw = DrawTextParams {
+            enabled: true,
+            text: "   ".to_owned(),
+            ..DrawTextParams::default()
+        };
+        let params = BaseGenerationParams {
+            randomize_seed: false,
+            draw_text: Some(draw),
+            ..BaseGenerationParams::default()
+        };
+        let prompt = build_default_prompt(&params, &BTreeMap::new());
+        assert!(!prompt.contains_key("8"));
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["7", 0]));
+    }
+
+    #[test]
+    fn output_prefix_expands_date_and_sanitizes() {
+        let out = output_prefix("a:b/%date:yyyy%/c", "fallback", Some("x/y"));
+        assert!(out.starts_with("a_b/20"), "{out}");
+        assert!(out.ends_with("/c_x_y"), "{out}");
+        assert_eq!(output_prefix("  ", "fallback", None), "fallback");
+    }
+
+    #[test]
+    fn params_roundtrip_json() {
+        let params = BaseGenerationParams::default();
+        let value = serde_json::to_value(&params).unwrap();
+        assert_eq!(value["width"], 832);
+        assert_eq!(value["randomizeSeed"], true);
+        assert_eq!(value["samplerName"], "euler_ancestral");
+        assert_eq!(value["img2img"]["fit"], "stretch");
+        assert_eq!(value["drawText"]["syncWithImage"], true);
+        let back: BaseGenerationParams = serde_json::from_value(value).unwrap();
+        assert_eq!(back, params);
+        // 旧数据缺字段时用默认值补齐
+        let partial: BaseGenerationParams =
+            serde_json::from_value(json!({"checkpoint": "x"})).unwrap();
+        assert_eq!(partial.width, 832);
+        assert_eq!(partial.steps, 20);
+    }
+}

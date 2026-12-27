@@ -1,0 +1,208 @@
+# 数据文件 Schema 与兼容契约
+
+> 2026-12-26 · 来源：`data/` 实际文件、`internal/api/*.go`、`internal/noobai/{state,generation}.go`、`src/lib/{uiStateStore,theme,wardrobe/persist}.ts`
+> 配套：[ROUTE_CONTRACT.md](./ROUTE_CONTRACT.md) · [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md)
+> 原则：**Rust 版直接复用 `data/` 下全部文件，字段名/类型/语义与 Go 版一致；未知字段原样保留；写盘用原子写 + 备份 + 写队列；Go 旧版与 Rust 新版可交替读写同一份数据。**
+
+---
+
+## 1. 目录总览
+
+```text
+data/
+├─ ui-state.json            前端持久化状态（服务端版 localStorage）
+├─ prompts_state.json       提示词编辑器状态（我的词条/收藏/最近/模板）
+├─ notes.json               记事本
+├─ launcher-tools.json      外部工具启动器清单（JSON 数组）
+├─ wildcards/               通配符词库（styles/lighting/camera/quality.txt）
+├─ wildcards_state.json     通配符词库 revision
+├─ theme/wallpapers/        壁纸（内容 SHA256 命名）
+├─ icons/                   启动器提取的图标缓存（<md5>.png）
+├─ backups/                 写前备份（同文件 5 分钟一次、保留 30 份）
+├─ window-state.json        窗口尺寸记忆
+├─ noobai-state.json        NoobAI 用户状态（按需生成）
+├─ noobai-settings.json     NoobAI 面板设置（按需生成）
+├─ noobai-generation.json   NoobAI 生图设置（按需生成）
+└─ .trash-images/           dev 图片管理器回收站（TS 版；Go 版走 Windows 回收站）
+```
+
+> 所有 JSON 写盘格式：两空格缩进、不转义 HTML、无尾随换行；写前备份到 `backups/`（同文件 5 分钟内只留一次、保留 30 份）；按文件串行写队列。
+
+---
+
+## 2. `data/ui-state.json`
+
+```json
+{
+  "revision": 123,
+  "data": {
+    "comfyui_active_tab": "default",
+    "comfyui_default_params": { "...": "..." },
+    "comfyui_xyz_theme_library": { "version": 2, "activeThemeId": "...", "themes": [], "captionMode": "wallpaper", "windowChrome": {} }
+  }
+}
+```
+
+- 顶层：`revision`（int，每次写 +1）、`data`（对象）。
+- `PUT /api/ui-state`：`{entries:{key: value | null}}`，`null` 删除该 key；key 非空且 ≤120 字符；逐 key 合并；2 MB 上限。
+- `DELETE /api/ui-state`：清空 `data`，revision +1。
+- 窗口外观（`POST /xyz/window/appearance`）也写这个文件的 `comfyui_xyz_window_appearance` 键，与 ui-state 共用同一写队列。
+- `DSH_E2E=1`：全内存态，不读写文件。
+
+### 2.1 已使用的 key（来自源码 grep + 实际数据）
+
+| key | 内容 | 写入方 |
+|---|---|---|
+| `comfyui_active_tab` | 当前页签 id | `AppContext.tsx` |
+| `comfyui_options` | `/object_info` 解析后的选项（checkpoints/samplers/…） | `useParams.ts` |
+| `comfyui_default_params` | 默认生图参数 | `useParams.ts` |
+| `comfyui_multi_params` | 多人工作流参数（含 characters/canvas） | `useParams.ts` |
+| `comfyui_highres_params` | 高清修复参数 | `useParams.ts` |
+| `comfyui_anima_params` | Anima 生图参数 | `useParams.ts` |
+| `comfyui_anima_composer` | Anima 词库拼接台状态 | `useAnimaComposer.ts` |
+| `comfyui_workbench` | Anima 工作台状态 | `useAnimaComposer.ts` |
+| `comfyui_wardrobe_state` | 造型台状态（appearanceFollow/applyMode/baseProb/breastSize/disabledSections/drySkin/duoRoleFill/extraBody…） | `lib/wardrobe/persist.ts` |
+| `comfyui_wardrobe_favorites` | 造型台收藏 | 同上 |
+| `comfyui_wardrobe_presets` | 造型台预设 | 同上 |
+| `comfyui_wardrobe_outfits` | 造型台服装 | 同上 |
+| `comfyui_wardrobe_generation` | 造型台生图设置 | `lib/wardrobe/generation.ts` |
+| `comfyui_wd14_params` | WD14 单图参数 | `useTagging.ts` |
+| `comfyui_wd14_tab` | WD14 子标签 | 同上 |
+| `comfyui_wd_tags` | WD 结果文本 | 同上 |
+| `comfyui_cl_single_params` | CL 单图参数 | 同上 |
+| `comfyui_cl_batch_params` | CL 批量参数 | 同上 |
+| `comfyui_wd_batch_params` | WD 批量参数 | 同上 |
+| `comfyui_xyz_target` | XYZ 目标模板 | `useXyz.ts` |
+| `comfyui_xyz_axes` | XYZ 轴配置 | 同上 |
+| `comfyui_xyz_wheel` | 幸运大转盘状态（扇区/结果/历史/锁定） | `LuckyWheelPanel.tsx` |
+| `comfyui_xyz_theme_library` | 主题库（version/activeThemeId/themes/captionMode/windowChrome） | `lib/theme.ts` |
+| `comfyui_xyz_window_appearance` | 窗口外观（dark/captionColor/textColor/borderColor） | `window.go` / 前端 |
+| `comfyui_xyz_welcome_seen` | 欢迎弹窗已读 | `WelcomeModal.tsx` |
+| `comfyui_sidebar_groups` | 侧栏折叠的组 id 列表 | `AppSidebar.tsx` |
+| `comfyui_lora_sidebar_collapsed` | LoRA 文件夹树折叠路径 | `FolderSidebar.tsx` |
+| `comfyui_presets` | 参数预设 `{presets:[...]}` | `usePresets.ts` |
+| `comfyui_dataset_run` | 数据集运行状态（断点/队列） | `useDatasetRun.ts` |
+| `comfyui_notifier` | 完成提醒设置 | `useNotifier.ts` |
+| `comfyui_translation_settings` | 翻译设置 | `PromptEditorDialog.tsx` 等 |
+| `comfyui_mobile_gen_params` | 手机生图表单 | `MobileGenPanel.tsx` |
+
+> 另有 `comfyui_xyz_theme_cache`（仅 localStorage，供 `index.html` 首帧预绘制，不写服务端）与旧键 `comfyui_xyz_theme`（一次性迁移到主题库）。Rust 版需保留同样的迁移/缓存语义。
+
+---
+
+## 3. `data/prompts_state.json`
+
+```json
+{
+  "revision": 12,
+  "favorites": ["custom-..."],
+  "recents": ["custom-..."],
+  "customEntries": [
+    { "id": "custom-...", "source": "我的词库", "category": "…", "subcategory": "", "scope": "default", "text_en": "…", "text_zh": "…" }
+  ],
+  "templates": []
+}
+```
+
+- `GET /api/prompts` 缺文件时返回 `{revision:0, favorites:[], recents:[], customEntries:[], templates:[]}`。
+- `POST /api/prompts`：`baseRevision` 可选；只接受 `favorites/recents/customEntries/templates` 四个数组字段（非数组忽略）；revision +1；冲突 409 `Prompts state was modified in another window` + `revision` + `data`。
+- 实际数据：`customEntries` 7,002 条、`favorites` 5、`recents` 78（2026-12-26 快照）。
+
+---
+
+## 4. `data/notes.json`
+
+```json
+{
+  "revision": 93,
+  "notes": [
+    { "id": "fbwvowu554t", "title": "…", "content": "…", "updatedAt": 1790316104294, "tags": ["…"], "images": ["data:image/jpeg;base64,…"] }
+  ]
+}
+```
+
+- `NoteItem`：`id`、`title`、`content`、`updatedAt`（ms）、可选 `tags?: string[]`、`images?: string[]`（压缩后的 data URL，最长边 400px JPEG，上限 6 张）。
+- `POST /api/notes`：`{notes:[...], baseRevision?}`；`notes` 非数组 → 400 `payload.notes must be an array`；冲突 409 `Notes were modified in another window` + `revision` + `data`；revision +1。
+
+---
+
+## 5. `data/launcher-tools.json`
+
+- **顶层是 JSON 数组**（不是对象）：
+```json
+[
+  { "id": "uuid", "name": "图片查看器", "path": "F:\\demo\\…\\desktop-app.exe", "icon": "data:image/png;base64,…", "args": "" }
+]
+```
+- 字段：`id`（uuid v4）、`name`、`path`（本地路径或 `http(s)://` 网址）、`icon`（data URL 或内置图标名）、`args`（空白切分）。
+- 启动：`.bat/.cmd/.html/.htm/.url` 走 `cmd.exe /c start "" target args...`；其余直接 `Command::new(target).args(args)`；工作目录为目标父目录；仅 spawn。
+- 图标提取：PowerShell `System.Drawing` 提取 `.exe` 关联图标到 `data/icons/<md5(path)>.png` 并返回 data URL。
+
+---
+
+## 6. `data/wildcards/` 与 `wildcards_state.json`
+
+- 词库文件：`styles.txt`、`lighting.txt`、`camera.txt`、`quality.txt`（顺序固定）。
+- `wildcards_state.json`：`{ "revision": 2, "files": { "styles": 2 } }`（每个词库独立 revision）。
+- exe 布局首次运行：若 `public/wildcards` 不存在，把内嵌 `wildcards/*.txt` 播种到 `data/wildcards/`（已存在不覆盖）。
+- `POST /xyz/wildcards`：`{name, content, baseRevision?}`；未知词库 400 `未知词库「name」`；缺 content 400 `缺少 content 字段`；冲突 409 `词库已在其它窗口被修改，请刷新后重试` + `revision`。
+- `/wildcards/<name>.txt`：优先 `data/wildcards`（dev 为 `public/wildcards`），缺失回退内嵌。
+
+---
+
+## 7. `data/theme/wallpapers/`
+
+- 文件名：`<sha256>.<ext>`（ext ∈ png/jpg/jpeg/webp/gif/avif，由 MIME 白名单推导，不信任客户端文件名）。
+- 上传：multipart，字段 `image` 或首个 `image/*` 段；1 B–20 MB；重复内容同 ref 幂等。
+- 服务：`GET/HEAD` 支持 Range；`Cache-Control: private, max-age=31536000, immutable`；`DELETE` 删除。
+- ui-state 只存引用（`wallpaper.url` 等），不塞 base64。
+
+---
+
+## 8. `data/window-state.json`
+
+```json
+{ "width": 2582, "height": 1550 }
+```
+
+- 每 2 秒采样窗口矩形，变化即原子写；最小化（坐标 -32000）跳过；加载时按主屏 95%/92% 钳制，最小 1100×700。
+
+---
+
+## 9. NoobAI 持久化（`data/noobai-*.json`）
+
+### 9.1 `noobai-state.json`（`internal/noobai/state.go`）
+
+```json
+{
+  "active_outfit": "",
+  "overrides": { "top": "", "bottom": "" },
+  "char_favorites": [], "artist_favorites": [], "outfit_favorites": [], "scene_favorites": [],
+  "recent_chars": [], "recent_artists": [], "recent_outfits": [], "recent_scenes": [],
+  "ui": {}
+}
+```
+
+### 9.2 `noobai-settings.json`
+
+字段（snake_case）：`nsfw_level`、`seed`、`tag_cap`、`base_prob`、`quality_profile`、`extra_body`、`outfit_style`、`appearance_follow`、`role_pick`、`scene_pick`、`pick_pool_mode`、`pick_pool_ids`、`appearance_mode`、`negative_profile`、`negative_extra`、`rating_tag`、`outfit_prob`、`avoid_repeat`、`artist_pick`、`artist_style`、`selected_artists`、`force_artist`、`artist_scope`、`selected_roles`、`weights_json`、`lock_fields`、`disabled_sections`。
+
+### 9.3 `noobai-generation.json`
+
+字段：`checkpoint`、`width`、`height`、`steps`、`cfg`、`sampler`、`scheduler`、`seed`、`hires_enabled`、`hires_scale`、`hires_steps`、`hires_denoise`、`hires_sampler`、`negative_extra`、`repeat`、`loras: [{...}]`。
+
+> 生图任务 `genJob` 是内存态（`id/status/message/total/done/index/prompt/negative/seed/images/error/prompt_id/progress_*`），不落盘；输出目录 `output/NoobAI/<日期>`。
+
+---
+
+## 10. 兼容性检查清单（Rust 实现时逐条验证）
+
+- [ ] `ui-state.json`：GET/PUT/DELETE 语义、revision 递增、null 删除、key ≤120、2 MB 上限、备份 30/5min、`DSH_E2E=1` 内存态。
+- [ ] `prompts_state.json`：四数组字段、revision、409 冲突结构。
+- [ ] `notes.json`：`notes` 数组、`baseRevision`、409 冲突结构、`tags`/`images` 透传。
+- [ ] `launcher-tools.json`：顶层数组、uuid、图标 data URL、启动语义。
+- [ ] `wildcards`：播种、revision、409 文案、`/wildcards/<name>.txt` 优先级。
+- [ ] `theme/wallpapers`：SHA256 命名、MIME 白名单、Range、immutable。
+- [ ] `window-state.json`：尺寸记忆/钳制/最小化跳过。
+- [ ] `noobai-*.json`：字段名/默认值/未知字段保留。
+- [ ] Go 版与 Rust 版交替读写同一份 `data/`，字段/文件字节级对比通过（除时间戳/备份）。

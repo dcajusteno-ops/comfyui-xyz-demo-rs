@@ -1,0 +1,369 @@
+# Rust 重构交接记录（AI / 新会话快速恢复用）
+
+最后更新：`2026-12-27`（**Phase 0 + Phase 1（S1.0–S1.12）全部完成**：Rust exe 可开窗加载 React 前端、反代 ComfyUI（含 `/comfy/ws`）与 `/proxy/aliyun/*`、本地数据路由全部落地（notes/prompts/wildcards/fs/window/theme/anima_image/launcher，路由对拍 60/60 一致）、图片管理器 + 外置服务（9124–9133）与 Windows 回收站落地（对拍 47/47、`image-manager.spec.ts` 10/10）、示例图下载队列 + LoRA 元数据 + SSRF 落地（对拍 49/49、`reqwest` 启用 `native-tls` 修复 HTTPS）、反代迁入 `xyz-comfy` + `/proxy/aliyun/*`（对拍 17/17）、手机联动 `/api/mobile/*` + `/api/mobile/gen/*` 落地（对拍 31/31）、NoobAI 服务落地（`xyz-core::noobai` + `xyz-server::noobai` 9135–9145，对拍 177/177，懒加载索引后宿主 72.0 MB WS / 46.4 MB Private vs Go 87.7 / 111.9）、桌面壳完善（`--web` banner 打印 LAN 地址、WebView2 失败降级不自动开浏览器、`winchrome`/`winstate` 测试移植）、构建打包（`appicon.ico` 经 `tauri-winres` 嵌入 exe、`run-exe.bat`）、Go 测试移植（125 条逐条映射见 `docs/TEST_MIGRATION.md`）、E2E 对拍（54/54 全绿，`scripts/run-e2e-rust.ps1`）、Phase 1 内存验收（宿主空载 16.9 MB WS / 9.3 MB Private，进程树 599.9 / 338.4 MB vs Go 734.1 / 506.4）；Phase 1 可交付，下一步 Phase 2（S2.1））
+当前基线：源项目 `v0.9.1`（commit `e12d358`，工作区干净）
+项目位置：`F:\demo\comfyui-xyz-demo-rs`（源项目 `F:\demo\comfyui-xyz-demo` 同级）
+配套方案：[RUST_REWRITE_PLAN.md](./RUST_REWRITE_PLAN.md) · **切片级执行手册**：[PORTING_ROADMAP.md](./PORTING_ROADMAP.md) · **UI 迁移方案**：[UI_MIGRATION_PLAN.md](./UI_MIGRATION_PLAN.md) · 硬约束：[AGENTS.md](../AGENTS.md)
+
+> 这份文档是给后续会话 / 其他 AI 的「上下文快照」：读完本文件 §0 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个源项目。
+>
+> **硬规则：所有产物写在项目内（`F:\demo\comfyui-xyz-demo-rs`），禁止写 C 盘 / 用户目录（含 `~/.capy/work`、`%TEMP%`）；临时文件用项目内 `.scratch/` 或 `target/`。**
+
+---
+
+## 0. 最新交接总结（新会话先读这里）
+
+### 0.1 当前状态
+
+- 用户（Qijiu）要求：评估 `F:\demo\comfyui-xyz-demo` 用 Rust 重构的可能性（目标：内存消耗降到最低），给出 **UI 布局不变、功能不变** 的 Rust 重构方案，并加一份记录文档供换会话 / 换 AI 快速恢复。
+- 已完成：通读源项目（Go 后端、TS 中间件、React 前端、docs、测试、data/），实测内存基线，产出方案、**从零到完全运行的切片级路线图**（`docs/PORTING_ROADMAP.md`）、**UI 迁移方案**（`docs/UI_MIGRATION_PLAN.md`）、**架构决策记录**（`docs/ARCHITECTURE_DECISIONS.md`）、**路由契约**（`docs/ROUTE_CONTRACT.md`）、**数据 schema**（`docs/DATA_SCHEMA.md`）、**全量文件映射**（`docs/FILE_MAP.md`）与交接文档，建好 Cargo workspace 骨架。
+- **Phase 0 已完成（2026-12-27）**：
+  - S0.1：`.github/workflows/rust-ci.yml`、`rust-toolchain.toml`、`docs/DEPENDENCIES.md`；门禁全过。
+  - S0.2：`docs/BASELINE.md` + `docs/baseline/`（16 页签 + 主题面板截图、逐页内存 `memory.json`）；空载 734.1 MB WS / 506.4 MB Private，页签间 632.9–1044.9 MB WS。
+  - S0.3：`assets/{tokens,icons,routes}.json`（75 浅色 / 44 深色 CSS 变量、4 预置主题、125 Lucide 图标、41+7+27 路由）；`scripts/extract-contracts.mjs` + `verify-contracts.mjs` 全量校验 PASS；`docs/CONTRACT_EXTRACTION.md`。
+  - S0.4：`crates/xyz-core/tests/fixtures/`（11 个 JSON 夹具 2.1 MB，含造型台 201 对拍 = 121+80）；`fixtures_load.rs` 4 通过 + 1 ignored 占位；`docs/FIXTURE_INVENTORY.md`。
+  - S0.5：`xyz-ui`（tokens/fonts/icons/widgets）+ `xyz-app` 外壳原型（egui 0.38.1 + glow）；`docs/visual-gate/*.png`；与基线对比 mean 13.03 / 差异像素 8.5%（PASS）；空载 **125.0 MB WS / 69.7 MB Private**（≤ 80 目标）；`docs/VISUAL_GATE.md`、`docs/PORT_DIFF_AND_TODO.md`。
+  - S0.6：`scripts/compare-screenshots.py`、`scripts/measure-rust.ps1`、`scripts/parity.mjs`、`scripts/parity-selfcheck.ps1`（Go vs Go 17/17 通过）。
+- **S1.0 walking skeleton 已完成（2026-12-27）**：
+  - `xyz-server`：`storage`（原子写/备份 5min+30 份/写队列/2 MB 上限/JSON 两空格无尾换行）、`uistate`（GET/PUT/DELETE/405、key ≤120、null 删除、in-memory 模式）、`static_files`（`/assets/*` immutable、`/data/*` no-cache + SHA256 前 16 位 ETag/304、Range/HEAD/404）、`wildcards`（seed + 用户版优先 + 内嵌回退）、`proxy`（`/comfy/*` 去前缀/保留 Host/流式转发、`/api/interrupt` 先清队列再中断、`/api/queue` DELETE/POST 兼容、上游不可达 502、**`/comfy/ws` WebSocket 透传**）、`app`（`build_router`/`serve`）；`include_dir!` 内嵌 `assets/dist`（64 MB，3214 文件）。
+  - `xyz-platform`：`dpi`（Per-Monitor V2 → 降级 System）、`single_instance`（`Local\ComfyUI-XYZ-Web.SingleInstance` + MessageBoxW）、`window`（1600×1000 默认、主屏 95%/92% 钳制、2 s 采样 `GetWindowRect` 外框写 `window-state.json`、MIN 1100×700）、`dwm`（`load_persisted_appearance` + `DwmSetWindowAttribute` 20/19/34/35/36）、`firewall`（netsh 静默）、`shell`（`open_url` rundll32、`open_external_local` 仅 127.0.0.1/localhost）、`webview`（**`wry` 0.57 + `tao` 0.37**，`WebContext::new(Some(root/.webview2))`，注入 `window.openExternal` + IPC handler，`on_created(hwnd)` 回调，外框尺寸换算修复）。
+  - `xyz-app/src/main.rs`：`--web`/`DSH_WEB=1`/`DSH_E2E=1` → 浏览器模式（PORT 默认 9999、0.0.0.0、banner、非 E2E 打开浏览器）；桌面模式 → DPI → 单实例 → 窗口尺寸/外观 → 固定端口 9123 +20 顺延（0.0.0.0）→ axum → 防火墙 → WebView2 窗口 → DWM → 窗口尺寸采样；WebView2 失败降级浏览器模式。
+  - `scripts/build-exe.ps1`（cargo 版）：同步源项目 `dist` → `assets/dist`（robocopy /MIR）→ `cargo build --release -p xyz-app` → 复制为 `ComfyUI-XYZ-Web.exe`（58.2 MB）。
+  - 验证：`cargo fmt --all -- --check` / `cargo clippy --workspace --all-targets -- -D warnings` / `cargo test --workspace` 全绿（xyz-core 4+1 ignored、xyz-platform 2、xyz-server 3 单测 + 6 集成、xyz-ui 5）；`--web` 模式 GET `/` 200、ui-state GET/PUT、`/wildcards/styles.txt` 200、`/comfy/system_stats` 200（真实 ComfyUI 8188）；桌面模式（debug + release exe）窗口打开、标题 `ComfyUI XYZ Web`、页面 `ComfyUI XYZ 控制台`、16 个 `.nav-item`、WS 已连接（无断连遮罩，显示真实显存 6.9/7.9 GB 与模型列表）、`data/{ui-state.json,wildcards/,backups/}` 正常写入、外框 1600×1000（客户区 1052×630 CSS @dpr 1.5）且 resize→`window-state.json` 1800×1200 后重启恢复；`e2e/smoke.spec.ts` 对 release `ComfyUI-XYZ-Web.exe`（`DSH_E2E=1 PORT=5199`）10/10 通过；release 桌面空载（ComfyUI 已连接，10 s）宿主 **38.2 MB WS / 5.2 MB Private**，7 进程合计 **567.9 MB WS / 311.9 MB Private**（Go 基线 734.1 / 506.4）。
+- **S1.1 `xyz-server` 基础已完成（2026-12-27）**：
+  - `storage.rs`：`parse_json_object`（空/`null` → 空对象、非对象返回 Go 风格错误、大整数保真）、`read_json_file` 返回 `Option<Map>`、`read_json_body` 流式化（最多缓存 `limit+1` 字节，超限只计数排干，排干达 32 倍上限才 `close: true`）、`StatusError` + `send_error_for`（尊重 `BodyError` 413 / `StatusError`，`close` 时附 `Connection: close`）、备份防抖对未来 mtime 按 Go `time.Since` 语义跳过。
+  - `static_files.rs`：对齐 Go `http.FileServerFS` + `staticHandler`：`/index.html` → 301 `./`、目录无斜杠 → 301 `<base>/`、目录无 `index.html` → Go 风格目录列表、未知尾斜杠路径 → 404（S1.4 对拍修正，原误实现为 301 `../<base>`）、`..` 折叠、`If-None-Match` 弱比较/逗号列表/`*`、HEAD 带 `Content-Length`、单段 206 / 多段 206 `multipart/byteranges` / 越界 416、错误响应按 Go `serveError` 去掉 `Cache-Control`/`ETag`、`.js` 内容类型对齐 Go 在本机的 `application/javascript`。
+  - 测试：`xyz-server` 单测 9 条（storage 7 + static 2）+ 集成 6 条；`cargo fmt/clippy/test` 全绿。
+  - 对拍：Go vs Rust 静态 22/22 一致（状态码/关键头/body）；`/api/ui-state` 13/13 一致（含 413 超限、非对象、非法 key、405）；Rust 写出的 `ui-state.json` 与 Go 版格式一致（无尾换行、两空格、键排序）；smoke E2E 10/10 对 release exe 通过。
+- **S1.2 本地数据路由已完成（2026-12-27）**：
+  - 新增 `xyz-server` 模块：`notes`（`/api/notes` GET/POST/404，baseRevision 乐观并发 + 409 附最新 data + 备份）、`prompts`（`/api/prompts` 四字段合并 + 409）、`wildcards::handle_api`（`/xyz/wildcards` GET/POST + 409）、`fs_browse`（`/xyz/fs/folders` 子目录列表 + 错误 200 + Go 英文 errno 文案）、`theme`（`/xyz/theme/wallpaper` 列表/multipart 上传/按 ref 服务/删除，sha256 命名、MIME 白名单、20 MB 上限、内存态）、`window`（`/xyz/window/appearance` GET/POST/405，`WindowChrome` trait + 落盘 ui-state）、`anima_image`（`/xyz/anima/image` donmai.us 白名单 + 20 s 超时 + 20 MB 上限 + 重定向终址校验）、`launcher`（`/xyz/launcher` CRUD + `/run` 启动 + `/icon` PowerShell 提取 + md5 缓存）、`query`（查询串解析）。
+  - 共享类型：`xyz-core::window_appearance`（`Appearance`/`Caps`/`load_persisted_appearance`）；`xyz-platform::dwm::Applier`（对齐 `winchrome.Applier`：attach/desktop/caps/last_applied/apply 幂等 + 能力位累计；`parse_hex` 支持 `#rgb`/`#rrggbb`/无 `#` 6 位，非法值回退 `COLOR_DEFAULT`）；`xyz-app` 用 `ChromeAdapter` 适配 `xyz-server::WindowChrome`。
+  - 对齐细节：结构体字段顺序（`Appearance`/`Caps`/`Tool` 直接序列化，不经过排序的 `Value`）、`launcher-tools.json` 用结构体序列化（`args`/`icon` 空省略）、`fsBrowse` 错误文案按 Go `zerrors_windows.go` 映射（2/3/5/267）、`/wildcards/<name>.txt` 白名单外 404 不带 `Cache-Control`（白名单内缺失保留）。
+  - 测试：`xyz-server` 单测 15（storage 7 + static 2 + query 1 + launcher 4 + anima 1）+ 集成 14（`tests/routes.rs`）+ skeleton 6；`xyz-core` 2 + 4 + 1 ignored；`xyz-platform` 2；`xyz-ui` 5；`cargo fmt/clippy/test` 全绿。
+  - 对拍：Go vs Rust 路由 60/60 一致（notes/prompts/wildcards/fs/window/theme/anima/launcher/静态词库，含 409/400/404/405/413/415、multipart、Range/HEAD、UUID 归一化）；桌面模式实机验证 `/xyz/window/appearance` 返回 `desktop:true`、caps 全 true（Win11），POST 后落盘 `ui-state.json` 且 GET 返回最近施加外观；release exe smoke E2E 10/10。
+- **S1.3 图片管理器 + 外置服务已完成（2026-12-27）**：
+  - `xyz-server::imagemgr`：`/xyz/images/{config,browse,file,delete,service}`（配置读写 + 盘符列表、ComfyUI `/api/system_stats` argv 探测输出目录（60 s 缓存 / 3 s 超时 / 1 MiB 上限）、目录浏览（5000 扫描 / 2000 返回、`nearest` 最近存在祖先）、`ServeContent` 子集（ETag/Last-Modified/If-None-Match/If-Modified-Since/If-Range/If-Match/单段与多段 Range/416/HEAD，流式读盘）、删除计划（绝对路径/根内/扩展名/常规文件/去重/500 上限）+ 回收站或永久删除、回环 + 同源 + JSON 校验）；`ImageService` 独立服务 127.0.0.1:9124–9133（`/`、`/standalone`、`/standalone.html` 发内嵌 `standalone.html`，挂同一套 `/xyz/images/*` + `/api/ui-state` + 内嵌静态兜底）。
+  - `xyz-server::gopath`：Go Windows `Clean`/`Abs`/`Dir`/`Base`/`Join`/`VolumeName`/`IsAbs` + 英文 errno 文案（2/3/5/32/33/80/112/123/145/183/206/267）；`fs_browse` 复用同一套错误文案。
+  - `xyz-platform::recycle`：`SHFileOperationW` 回收站（`SHFILEOPSTRUCTW` 56 字节布局断言、双 NUL 列表、30 KB 分块、`untrashableReason`、STA 线程 + `CoInitializeEx`/`CoUninitialize`、逐条复验）；`windows` 新增 `Win32_Storage_FileSystem`、`Win32_System_Com` 特性。
+  - 接入：`AppConfig` 新增 `recycle_bin: Option<Arc<dyn RecycleBin>>` 与 `image_service: bool`；`AppState` 新增 `image`/`image_service`；`serve()` 改用 `into_make_service_with_connect_info::<SocketAddr>()` 供回环校验；`xyz-app` 用 `PlatformRecycle` 注入 `xyz-platform::recycle`；`send_error_for` 改为对齐 Go `SendError`（仅 413/StatusError 覆盖，其余用 fallback）。
+  - 对齐细节：`ImageEntry`（name/size/mtime）与 `FailedFile`（path/error）保留结构体字段顺序（手拼外层排序 JSON）；416 清掉 Cache-Control/ETag/Last-Modified（Go 1.26 `serveError`）；`image-settings.json` 两空格/键排序/无尾换行；`/api/ui-state/{*rest}` 与 `/xyz/images/*/{*rest}` 子树匹配。
+  - 测试：`xyz-server` 单测 20（storage 7 + static 2 + query 1 + launcher 4 + anima 1 + imagemgr 3 + gopath 2）+ 集成 16（`tests/imagemgr.rs`）+ 14 路由 + 6 skeleton；`xyz-platform` 7（dwm 2 + recycle 5）；`cargo fmt/clippy/test` 全绿。
+  - 对拍：Go vs Rust 图片管理器 47/47 一致（config/browse/file/delete/service + 独立服务 `standalone.html`/静态资源/`/api/ui-state`/404 + 永久删除与真实回收站删除 + Range/304/416/多段 Range）；`image-settings.json` 字节级一致（除路径）；`e2e/image-manager.spec.ts` 对 release exe 10/10、`smoke.spec.ts` 10/10；桌面实机：`/xyz/images/service` → `http://127.0.0.1:9124/`，外置页渲染真实 ComfyUI 输出目录（自动探测、61 子目录、子目录 48 缩略图加载成功、`/api/ui-state` 与主应用共用）。
+- **S1.4 媒体：示例图 + LoRA 元数据 + SSRF 已完成（2026-12-27）**：
+  - `xyz-core::exampleimages`：SSRF `is_private_ip`/`is_allowed_media_url`/`parse_http_url`/`percent_decode_path`/`path_escape`/`query_escape`；`ExampleProgress`/`LocalExampleFile`/`DownloadMedia`/`DownloadResult`/`LoraItem` 结构体（字段顺序对齐 Go）；`make_progress`、模型类型/哈希归一化、`normalize_download_item`/`dedupe_download_items`/`parse_remote_media`/`media_from_source`/`extract_remote_media`/`dedupe_remote_media`、`media_stem_candidates`/`safe_name_part`/`media_sort_value`/`safe_resolve`。
+  - `xyz-core::lora`：`is_allowed_safetensors_path`（`XYZ_LORA_ALLOWED_ROOTS` 可选白名单）、`allowed_roots`、`extract_safetensors_metadata`（8 字节小端 header 长度 >100MB 拒绝、`__metadata__` 解析、`io.ReadFull` 的 `EOF`/`unexpected EOF` 语义）。
+  - `xyz-core::gopath`：从 `xyz-server` 迁入供 core/server 共用，新增 `ext`/`is_inside`/`system_time_millis`。
+  - `xyz-server::file_serve`：从 `imagemgr` 抽出的通用 `serve_content`（`/xyz/images/file` 与 `/xyz/example-images/file/*` 共用，Go `http.ServeContent` 子集）。
+  - `xyz-server::media`：`MediaManager`（120 s ComfyUI client + 60 s 媒体 client、`Mutex<ManagerState{active,last_prog,last_results,cached_root}>`、`JobState`）；`/xyz/example*` 全部端点（status/check/download/force-download/pause/resume/stop/open-folder/example-image-files/file）+ `POST /xyz/lora/extract-metadata`；`example_images_root` 缓存、`comfy_get_json`、`list_all_models` 分页、`resolve_download_items`、`check_example_images_needed`、`get_model_metadata`、`download_examples_for_item`、`download_media_file`（`assert_public_media_host` DNS 复查 + 临时文件 + rename 重试）、`list_local_example_files`（目录不存在 → `[]`，存在但空 → `null` 对齐 Go nil 切片）、`serve_example_file`、`open_folder`。
+  - 接入：`AppState.media: Arc<MediaManager>`；路由 `/xyz/lora/extract-metadata`（精确）、`/xyz/example`、`/xyz/example/` + `{*rest}`、`/xyz/example-images`、`/xyz/example-images/` + `{*rest}`、`/xyz/example-image-files`（精确，与 Go 注册一致）。
+  - 依赖：根 `Cargo.toml` 的 `reqwest` 启用 `native-tls`（Windows 走 `schannel`），修复 HTTPS（`/xyz/anima/image` 的 donmai.us 与示例图 civitai 下载）；未引入 `regex`（手写 hash/排序解析）。
+  - 对齐细节：含 Go 结构体的响应手拼外层排序 JSON、结构体字段保持 Go 声明顺序；`DownloadResult.files`/`errors` 用 `Option` 匹配 Go nil → `null`；`os.Stat` 错误 op 对齐 Go Windows 的 `GetFileAttributesEx`；`force-download` 保留 `last_results` 确定性返回每个模型结果（Go `waitActive` 竞态见 PORT_DIFF P1-28）；顺带修正 S1.1 静态兜底：未知尾斜杠路径返回 404（原误实现为 301 `../<base>`）。
+  - 测试：`xyz-core` 9 单测（exampleimages 3 + lora 2 + gopath 4）；`xyz-server` 25 单测（含 media 6 + file_serve 1）+ 集成 6（`tests/media.rs`，mock ComfyUI LoRA Manager 上游）+ 16 imagemgr + 14 路由 + 6 skeleton；`cargo fmt/clippy/test` 全绿。
+  - 对拍：Go vs Rust 媒体 49/49 一致（status/check/files/file 200/206/304/416/多段 Range/HEAD/415/400/404/500、force-download 无媒体/skip/model_hashes、pause/resume/stop、异步 download 轮询、非法 JSON/413、lora 提取 400/403/200/500/EOF/unexpected EOF、尾斜杠路由；`force-download.result` 归一化，见 P1-28）；release exe 重建（59 MB）后 `smoke.spec.ts` 10/10 + `image-manager.spec.ts` 10/10；HTTPS 实测 `/xyz/anima/image?url=https://cdn.donmai.us/` 返回上游 403（TLS 握手成功）。
+- **S1.5 代理已完成（2026-12-27）**：
+  - 迁移：`xyz-server::proxy` 整体迁入 `xyz-comfy::proxy`（`xyz-server` 以 `pub use xyz_comfy::proxy` 兼容旧路径；`xyz-comfy` 新增 axum/tokio/reqwest/tokio-tungstenite/futures-util/serde_json 依赖，`xyz-server` 新增 `xyz-comfy` 路径依赖）。
+  - 新增：`AliyunProxy`（`ALIYUN_TARGET = https://mt.cn-hangzhou.aliyuncs.com`，去 `/proxy/aliyun` 前缀、改写 Host（changeOrigin=true）、流式转发、不跟随上游 3xx、上游不可达 502）；`ComfyProxy::call` 改用 8 s 超时 client（对齐 Go `http.Client{Timeout: 8s}`）；`delete_queue` 对齐 Go：非对象 JSON → 400 `队列请求不是合法 JSON`，对象重新序列化（键排序），`null` 转发 `null`；`post_queue` 非法 JSON 原样转发。
+  - 接入：`AppConfig` 新增 `aliyun_url: String`（默认 `ALIYUN_TARGET`，测试可指向 mock）；`AppState.aliyun: Arc<AliyunProxy>`；路由 `/proxy/aliyun`（307 尾斜杠重定向）、`/proxy/aliyun/` + `{*rest}`；`/comfy` 补 307 尾斜杠重定向（对齐 Go `ServeMux` + `http.Redirect`：GET/HEAD 带 `text/html; charset=utf-8`，GET 带 `<a href="...">Temporary Redirect</a>.\n\n`）。
+  - 测试：`xyz-comfy` 集成 11（`tests/proxy.rs`：移植 Go `proxy_test.go` 三条 + 非法 JSON + Host 保留/改写 + 不跟随 3xx + 502 + 默认目标）；`xyz-server` 新增 `tests/proxy_routes.rs`（307 重定向 GET/HEAD/POST + `/proxy/aliyun/*` 与 `/comfy/*` 转发到 mock）；`cargo fmt/clippy/test` 全绿。
+  - 对拍：Go vs Rust 反代 17/17 一致（`/comfy`、`/proxy/aliyun` 307 重定向含查询串、`/comfy/` 与 `/comfy/*` 转发、queue 旧清空写法/clear/delete（含空格 JSON、null、数组）/非法 JSON、interrupt、`/comfyfoo` 与 `/proxy/aliyunfoo` 静态 404）；`/proxy/aliyun/*` 真实目标（HTTPS）由 Rust 侧 mock 单测 + release exe 实测覆盖（Go 目标硬编码无法指向 mock）。
+- **S1.6 手机联动已完成（2026-12-27）**：
+  - 新增模块：`xyz-core::mobile`（常量、`pick_lan_ip`、`parse_multipart`、`extract_texts_from_history`、`build_wd14_workflow`、`wd14_defaults`、`GenParams`/`GenImage`/`GenTask`、`clamp_dim`、`sanitize_gen_params`、`build_text2img_workflow`、`format_iso_utc`/`now_iso`）；`xyz-platform::net::lan_ip`（`GetAdaptersAddresses` 枚举已启用非回环网卡 IPv4 → `pick_lan_ip`）；`xyz-server::mobile`（`SyncManager`：SSE 事件流 + 20 s 心跳线程、`/api/mobile/info`、tasks CRUD、multipart 上传（20 MB + 64 KB 上限）、WD14 工作流执行（system_stats 5 s → 上传 60 s → prompt 15 s → history 轮询 180 s）、图片字节；`GenManager`：`/api/mobile/gen` 提交/列表/详情/删除/成图代理（`/api/view` 60 s）、checkpoint 解析（`/api/object_info/CheckpointLoaderSimple` 精确/模糊/首项）、文生图工作流执行与 300 s 轮询）。
+  - 接入：`AppConfig` 新增 `lan_ip: Option<Arc<dyn Fn() -> String + Send + Sync>>`（`xyz-app` 注入 `xyz-platform::net::lan_ip`，测试/未注入用 UDP 兜底）；`AppState` 新增 `mobile_sync`/`mobile_gen`；路由 `/api/mobile/gen`、`/api/mobile/gen/`、`/api/mobile/gen/{*rest}`（先于 `/api/mobile`）与 `/api/mobile`、`/api/mobile/`、`/api/mobile/{*rest}`。
+  - 对齐细节：`MobileTask`/`GenTask`/`GenParams`/`GenImage` 结构体字段顺序与 `omitempty` 对齐 Go；`tasks`/`task` 响应手拼外层排序 JSON；`params` 用 `serde_json::Deserializer` 只读首个 JSON 值（对齐 Go `json.Decoder`）；`DELETE /api/mobile/tasks` 清空队列/任务/顺序；`/api/mobile/gen/tasks/<id>` 按 Go 语义（`segments[3]` 为 id）返回 404 `任务不存在`（见 PORT_DIFF P1-38）。
+  - 测试：`xyz-core` 15 单测（新增 mobile 6）；`xyz-server` 27 单测（新增 mobile 2）+ 集成 6（`tests/mobile.rs`，mock ComfyUI 上游）+ 16 imagemgr + 6 media + 1 proxy_routes + 14 路由 + 6 skeleton；`xyz-platform` 8（新增 net 1）；`cargo fmt/clippy/test` 全绿。
+  - 对拍：Go vs Rust 手机联动 31/31 一致（info、tasks 空/非法 body、gen 空列表/未知方法/空提示词/非法 JSON/413、sync 创建→轮询→图片→列表→删除→404、gen 创建→轮询→成图 0/缺省 index/越界/`tasks` 别名 404/列表/删除、seed 取模与负数、SSE 首帧）；release exe 重建后 `smoke.spec.ts` 10/10。
+- **S1.7 NoobAI 服务已完成（2026-12-27）**：
+  - 资源：`assets/noobai/`（31 MB，1161 文件，来自源项目 `internal/noobai/assets`）；`crates/xyz-core/build.rs` 打包为 `OUT_DIR/noobai_assets.bin` + `OUT_DIR/noobai_assets.rs`（`FILES: &[(&str,u32,u32)]` 按名排序）。
+  - `xyz-core::noobai`：`assets`（内嵌切片）、`rng`（完整复刻 Go `math/rand` rngSource + `rng_cooked.rs` 607 项表）、`pinyin`（`encoding_rs::GBK` + 61 项 pinyinExtra + 96 项别名表，全量 0..0x10000 与 Go 0 差异）、`dataset`（类型/加载/懒加载 `character_index`/`artist_index`/搜索/响应结构体）、`state`（State/Settings/GenerationSettings/LoraRef/GenImage/GenJob/load/save/coerce/normalize/patch 解析）、`engine`（Roll/Assemble/UpdateState/apply_core/apply_mutex/apply_cap/trim_core_to_cap/summary）、`regexes`（`regex` crate + `(?-u:\b)` 对齐 Go ASCII 词边界）、`util`、`lora`、`lora_words`、`progress`、`workflow`（build_noobai_workflow/apply_lora_triggers/extract_enum/ComfyHistoryEntry/extract_gen_images/gen_image_url/pick_negative/now_rfc3339/gen_filename_prefix，`time` crate `local-offset`+`formatting`）；`gojson`（`go_float` 整数不带 `.0`、`go_number_value`、`escape_html_json` 对齐 Go `json.Encoder` 的 `<>&` 转义）。
+  - `xyz-comfy::client`：`ComfyClient`（get/get_json/post_json/object_info/queue_prompt/history/interrupt/view_image/lora_list_page/status_text）；`xyz-comfy` 新增 `xyz-core` 路径依赖。
+  - `xyz-server::noobai`：`NoobaiServer`（全部 `/api/*` 处理器、静态资源、artist_thumb 三级回退、gen job 运行/轮询/中断、进度 ws watcher、`clean_path_middleware` 307 对齐 ServeMux 路径清理）+ `NoobaiService`（9135–9145 独立线程 + current_thread runtime）+ `service_payload`；`noobai_theme.js`；`AppConfig` 新增 `noobai_service: bool`、`open_url: Option<OpenUrl>`；`AppState.noobai`；路由 `/xyz/noobai/service`。
+  - 对齐细节：响应结构体（`HealthResponse`/`PoolsResponse`/`CharactersResponse`/`ArtistsResponse`/`OutfitsResponse`/`ScenesResponse`/`CharacterSearchResponse`/`ArtistSearchResponse`/`GenJobPayload` 等）直接 `Serialize` 保留 Go 结构体字段顺序（`json!` 会把结构体转成排序 `Value`）；`artist_search` 无命中时 `artists: null` 对齐 Go nil 切片；`settings`/`gen settings` POST `null` 按 Go 零值 normalize；`LoraRef` 全字段 `#[serde(default)]`；`/api//health` 等路径清理重定向 307 + `Temporary Redirect`（Go 1.26 exe 实测）。
+  - 测试：`xyz-core` 新增 `tests/noobai_dataset.rs` 9 条 + `tests/noobai_engine.rs` 29 条（移植 engine_test/generation_test/lora_test）；`xyz-server` 新增 `tests/noobai.rs` 4 条（mock ComfyUI：health/pools/search/state/settings/roll/assemble/gen 全流程/慢生成与中断/open-images 注入/静态资源/artist_thumb/路径清理 307）；`cargo fmt/clippy/test` 全绿。
+  - 对拍：Go vs Rust NoobAI 177/177 一致（health/pools/characters/artists/outfits/scenes/搜索/random/thumb/state/settings/roll 70+ 用例/assemble/gen options/loras/lora-preview/lora-words/gen settings/gen start-job-image/open-images 错误路径/theme/static/路径清理；`roll artist pick all` 因 Go `ArtistIndexRows` 同 post_count 排序不确定只比结构，见 PORT_DIFF P1-44）。
+  - 内存：release exe（89.5 MB，内嵌 31 MB NoobAI 资源）`--web` 模式宿主：启动后（未触发索引）**29.5 MB WS / 5.9 MB Private**；`/api/health` 触发懒加载索引后 **72.0 MB WS / 46.4 MB Private**；同机 Go exe 宿主 **87.7 MB WS / 111.9 MB Private**（启动即加载全量索引）。
+  - release exe 重建（89.5 MB）后 `smoke.spec.ts` 10/10；无残留进程。
+- **S1.8 桌面壳（WebView2）已完成（2026-12-27）**：
+  - `xyz-platform::net::lan_addresses(port)`：枚举全部非回环、非链路本地 IPv4（`GetAdaptersAddresses`），`--web` banner 逐条打印 `局域网访问: http://<ip>:<port>/#/mobile-tag （手机同 Wi-Fi 可用）`（与 Go `lanAddresses` 同机实测 4 条一致）。
+  - `xyz-app`：`run_web_mode(..., open_browser)`；桌面模式 WebView2 创建失败降级浏览器模式时 `open_browser=false`（对齐 Go `runWebMode(..., false)`，不自动开浏览器）；`openExternal` 注入保持（图片服务始终启动，P1-3 已复核）。
+  - 测试移植：`xyz-platform::window::load_window_size`（移植 Go `winstate_test.go`：默认钳制/合法恢复/超大钳制/损坏回落/过小回落）、`dwm::attach_and_detach_detection`（移植 Go `TestAttachAndDetachDetection`）、`net::lan_addresses_are_local_ipv4_urls`；`xyz-platform` 11 单测全过。
+  - 实机：release exe 桌面模式窗口标题 `ComfyUI XYZ Web`，宿主 45.6 MB WS / 9.2 MB Private（未加载 NoobAI 索引）；`/xyz/noobai/service` 与 `/api/mobile/info` 正常。
+- **S1.9 构建与打包已完成（2026-12-27）**：
+  - `crates/xyz-app/appicon.ico`（从源项目 `desktop-source/scripts/appicon.ico` 复制，7 帧 16–256px）+ `crates/xyz-app/build.rs`（`tauri-winres` 0.3.7 → `embed-resource` 3.0.12 编译 `.rc` 链接图标资源）；release exe 内 7/7 帧图标字节校验通过。
+  - `run-exe.bat`（项目根，UTF-8 + `chcp 65001` + CRLF）：检查 exe 存在、可选 `[端口]` 参数（仅 `--web` 生效）、透传 `%*`；`scripts/build-exe.ps1` 文案更新（图标 + NoobAI 资源 + `run-exe.bat`）。
+  - release exe 重建 **89.6 MB**；`smoke.spec.ts` 10/10；无残留进程。
+- **S1.10 Go 测试移植（125 条）已完成（2026-12-27）**：
+  - 新增 `docs/TEST_MIGRATION.md`：21 个 `*_test.go` / 125 条 `Test*` 逐条映射到 Rust 测试（`xyz-core` 单测 + 集成、`xyz-server` 单测 + 集成、`xyz-comfy` 集成、`xyz-platform` 单测）。
+  - 补齐缺口：`xyz-platform::dwm` 新增 `COLOR_NONE` + `special_color_constants` + `#[ignore]` 的 `dwm_round_trip_probe`（移植 Go `TestDwmRoundTrip`，本机实测 caps 四项全 true、immersive dark 读回 1）；`xyz-server/tests/skeleton.rs` 新增 `ui_state_validation_cases`（`TestUiState_Validation`）与 `ui_state_corrupt_file_falls_back_to_empty`（`TestUiState_CorruptFile_FallsBackToEmpty`）；`xyz-server/tests/noobai.rs` 新增 `gen_options_and_degraded`（`TestLoadGenOptions`/`TestLoadGenOptionsDegraded`）。
+  - 其余 119 条已在 S1.0–S1.9 覆盖（见映射表）；`cargo fmt/clippy/test` 全绿。
+- **S1.11 E2E 对拍（54 条）已完成（2026-12-27）**：
+  - 新增 `scripts/run-e2e-rust.ps1`（启动 release exe 于 `.scratch/e2e-rust` `DSH_E2E=1 PORT=5199`，在源项目 `desktop-source` 跑 Playwright，结束清理进程）。
+  - 6 个 spec / 54 条对 Rust release exe 全绿：`smoke` 10、`image-manager` 10、`theme` 10、`dataset` 8、`wardrobe` 11、`wheel` 5（39–40 s）。
+- **S1.12 Phase 1 内存测量与验收已完成（2026-12-27）**：
+  - `xyz-platform::window::trim_working_set()`（`SetProcessWorkingSetSize(-1,-1)`）+ `xyz-app` 桌面模式启动 4 s 后调用一次（修剪文件映射页，私有内存不变）。
+  - 桌面模式（15 s 空载，7 进程）：宿主 **16.9 MB WS / 9.3 MB Private**（≤ 35 MB WS 目标）；进程树 **599.9 MB WS / 338.4 MB Private**（Go 基线 734.1 / 506.4，WS -18% / Private -33%）；访问 `/api/health` 触发 NoobAI 索引懒加载后宿主 61.4 / 49.8 MB、进程树 654.3 / 388.4 MB。
+  - `--web` 模式宿主：启动 29.5 MB WS / 5.9 MB Private；索引加载后 72.0 / 46.4 MB（Go 87.7 / 111.9 MB）。
+  - `docs/BASELINE.md` 已增加 Rust Phase 1 行；release exe 89.6 MB；无残留进程。
+- **Phase 1 完成**：Rust 后端 + WebView2 壳可直接替换 Go exe（同一套 React 前端、同一套 HTTP 契约、同一份 `data/`）；下一步 Phase 2（S2.1 设计系统起，逐面板 egui 原生 UI）。
+- 用户已批准路线：**B 方案**（纯 Rust 原生 UI：egui + glow/OpenGL + Rust 后端，去掉 WebView2）；不 commit/push 除非用户明确要求。
+
+### 0.2 已确定的关键决策（不要反复推翻）
+
+| 项 | 决定 |
+|---|---|
+| 路线 | **B 方案**：纯 Rust 原生 UI（egui + eframe + glow/OpenGL）+ Rust 后端，彻底去掉 WebView2 / Go / React 运行时 |
+| 过渡 | **Phase 1** 先做 Rust 后端 + WebView2 壳，直接替换 Go exe（同一套 React 前端、同一套 HTTP 契约、同一份 `data/`），本身即可交付；**Phase 2** 再逐面板换成 egui 原生 UI |
+| 渲染后端 | 固定 **glow（OpenGL）**；wgpu 初始化实测 400–600 MB，禁止改回；关闭 `system_font_fallback`；字体 mmap |
+| 硬约束 | UI 布局不变、功能不变、`data/` 数据格式不变、端口与 HTTP 契约不变（详见方案 §4） |
+| 内存目标 | 空载 40–80 MB Private；文本页 60–100 MB；图片页 150–250 MB；4K 灯箱峰值 ≤ 300 MB；Phase 1 宿主 ≤ 35 MB WS |
+| 工作区 | `F:\demo\comfyui-xyz-demo-rs`（7 个 crate：`xyz-core` / `xyz-comfy` / `xyz-media` / `xyz-platform` / `xyz-server` / `xyz-ui` / `xyz-app`） |
+| 文档位置 | 方案 + 交接记录在 `comfyui-xyz-demo-rs\docs\`；源项目 `docs\Rust重构方案.md` 只放指针，`docs\文档导航.md` / `docs\待办与遗留事项.md` 各加一行 |
+| 文件写入约束 | **所有产物写项目内，禁止写 C 盘 / 用户目录**；临时文件用项目内 `.scratch/`（已 gitignore）或 `target/` |
+| 源项目 | 只允许改 `F:\demo\comfyui-xyz-demo\docs\` 下的文档；不改代码、不改 `data/`；不 commit/push 除非用户明确要求 |
+
+### 0.3 内存基线（2026-12-26 本机实测，v0.9.1 exe，启动 15 秒空载）
+
+| 进程 | Working Set | Private |
+|---|---:|---:|
+| `ComfyUI-XYZ-Web.exe`（Go 宿主） | 116.1 MB | 120.8 MB |
+| WebView2 × 6（browser 127.9 / GPU 221.5 / renderer 189.5 / network 46.4 / storage 21.8 / crashpad 10.9） | 618.0 MB | 385.6 MB |
+| **合计（7 进程）** | **734.1 MB** | **506.4 MB** |
+
+- WebView2 占 WS 的 **84.2%**、Private 的 **76.1%**；Go 宿主只占 15.8%。
+- 单独 `--web` 模式（无 WebView2）：Go 宿主 **83.2 MB WS / 107.4 MB Private**（97 MB 内嵌资源 + 启动时全量解析 NoobAI 索引 + Go GC）。
+- 同机 `comfy-manager-rs` 参考：Go/Wails + WebView2 空载 640 MB WS / 456 MB Private → Rust egui 原生版真实 1.4 万张图库 140–200 MB RSS / 64–100 MB PrivateWS；空载原型 127–166 MB WS / 62–82 MB Private。
+- 结论：只换后端（A 方案）只能降到约 640–660 MB WS（-10~13%）；只有去掉 WebView2 的 B 方案能把内存降到 100–250 MB 量级（约 1/3–1/2，不是 1/10）。
+
+### 0.4 本次完成与验证
+
+- 新建 `docs/RUST_REWRITE_PLAN.md`（约 40 KB：评估、路线/语言对比、架构、模块映射、阶段摘要、验证、风险）。
+- 新建 `docs/PORTING_ROADMAP.md`（**从零到完全运行的切片级执行手册**：完成定义 DoD、前置环境、S0.1–S0.6 / S1.1–S1.12 / S2.1–S2.24 / S3.1–S3.3 每切片的目标/输入/产出/验收、测试夹具清单、新会话执行协议）。
+- 新建 `docs/UI_MIGRATION_PLAN.md`（**UI 迁移方案**：三栏布局骨架与实测尺寸、颜色/字体/圆角/图标/壁纸四层玻璃/动效令牌、React 组件 → egui 控件映射、16 页签 UI 拆解、组件清单与切片归属、视觉近似项、UI 切片验收、可访问性与 IME 验证）。
+- 新建 `docs/ARCHITECTURE_DECISIONS.md`（**ADR 15 条**：路线/egui+glow/WebView2 绑定/axum/内嵌/JSON 持久化/状态管理/并发/图片纹理/字体图标/Windows 集成/错误日志/安全/测试/构建 + 依赖清单 + Command/AppEvent 草案 + 风险登记表 + 未决问题）。
+- 新建 `docs/ROUTE_CONTRACT.md`（**HTTP 路由契约**：主应用全部路由、外置图片服务、NoobAI 服务、代理语义、ComfyUI 客户端端点、静态缓存、端口行为）。
+- 新建 `docs/DATA_SCHEMA.md`（**数据文件 schema**：ui-state 全部 key、prompts_state、notes、launcher-tools、wildcards、wallpapers、window-state、noobai-*、兼容性检查清单）。
+- 新建 `docs/FILE_MAP.md`（**全量文件映射**：Go 33 文件 / TS 中间件 15 文件 / lib 72 文件 / hooks 23 文件 / components 105 文件 / 测试夹具 → Rust 目标 + 切片）。
+- 更新 `docs/PORTING_ROADMAP.md`：新增 **S1.0 walking skeleton**、依赖图/并行策略、预估表、Definition of Ready/Done、前三个会话开工顺序。
+- 新建 `docs/RUST_REWRITE_CONTEXT.md`（本文件）。
+- 新建 `README.md`、`AGENTS.md`、`.gitignore`。
+- 新建 Cargo workspace 骨架：根 `Cargo.toml` + 7 个 crate 空壳（`xyz-app` 有最小 `main.rs` 占位）。
+- 新建 `scripts/measure-memory.ps1`、`scripts/measure-memory-web.ps1`（项目内 `.scratch/mem-baseline` 运行，不写 C 盘）。
+- 源项目 `docs/Rust重构方案.md` 指针 + `docs/文档导航.md` / `docs/待办与遗留事项.md` 更新（仅 docs）。
+- 验证：`cargo check --workspace` 通过；源项目 `git status` 干净（docs 被 `.gitignore` 忽略）；无残留 `ComfyUI-XYZ-Web.exe` 进程；C 盘临时文件已清理。
+- **Phase 0（2026-12-27）**：S0.1–S0.6 全部完成（详见 §6 日志）；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline`（9 通过 + 1 ignored）全绿；`cargo build --release -p xyz-app --offline` 产出 8.5 MB exe；空载 125.0 MB WS / 69.7 MB Private；源项目 `git status` 干净；无残留进程。
+- **S1.0（2026-12-27）**：walking skeleton 完成（详见 §6 日志与 `PORTING_ROADMAP.md` S1.0）；`cargo fmt/clippy/test` 全绿；`scripts/build-exe.ps1` 产出 `ComfyUI-XYZ-Web.exe`（58.2 MB）；smoke E2E 10/10；桌面模式实机验证通过（WS 已连接）；release 桌面空载宿主 38.2 MB WS / 5.2 MB Private（7 进程合计 567.9 / 311.9 MB）；源项目 `git status` 干净；无残留进程。
+- **S1.1（2026-12-27）**：`xyz-server::{storage,static_files}` 对齐 Go 测试与边界（流式 2 MB 上限排干、`StatusError`/`send_error_for`、目录列表、多段 Range、If-None-Match 弱比较、错误响应去缓存头、`.js` 内容类型）；`cargo fmt/clippy/test` 全绿（xyz-server 9 单测 + 6 集成）；Go vs Rust 静态 22/22、ui-state 13/13 对拍一致；release exe 重建后 smoke E2E 10/10；无残留进程。
+- **S1.2（2026-12-27）**：本地数据路由全部落地（notes/prompts/wildcards/fs/window/theme/anima_image/launcher + `xyz-core::window_appearance` + `xyz-platform::dwm::Applier`）；`cargo fmt/clippy/test` 全绿（xyz-server 15 单测 + 14 路由集成 + 6 skeleton）；Go vs Rust 路由对拍 60/60 一致；桌面模式实机验证 `/xyz/window/appearance`（desktop:true、caps 全 true、POST 落盘）；release exe 重建后 smoke E2E 10/10；无残留进程。
+- **S1.3（2026-12-27）**：图片管理器 + 外置服务（`xyz-server::imagemgr` + `gopath`、`xyz-platform::recycle`、`ImageService` 9124–9133、`standalone.html`）；`cargo fmt/clippy/test` 全绿（xyz-server 20 单测 + 16 imagemgr 集成 + 14 路由 + 6 skeleton；xyz-platform 7）；Go vs Rust 图片管理器对拍 47/47 一致；`e2e/image-manager.spec.ts` 10/10 + `smoke.spec.ts` 10/10 对 release exe；桌面实机外置页渲染真实 ComfyUI 输出目录（61 子目录、48 缩略图加载）；无残留进程。
+- **S1.4（2026-12-27）**：媒体（示例图下载队列 + LoRA 元数据 + SSRF）：`xyz-core::{exampleimages,lora}`、`xyz-core::gopath` 迁入、`xyz-server::{file_serve,media}`、`AppState.media` + `/xyz/example*` + `/xyz/lora/extract-metadata` 路由；`reqwest` 启用 `native-tls` 修复 HTTPS；修正 S1.1 静态未知尾斜杠 404；`cargo fmt/clippy/test` 全绿（xyz-core 9 单测；xyz-server 25 单测 + 6 media 集成 + 16 imagemgr + 14 路由 + 6 skeleton）；Go vs Rust 媒体对拍 49/49 一致；release exe 重建（59 MB）后 `smoke.spec.ts` 10/10 + `image-manager.spec.ts` 10/10；HTTPS 实测通过；无残留进程。
+- **S1.5（2026-12-27）**：代理：`xyz-server::proxy` 迁入 `xyz-comfy::proxy` + `AliyunProxy`（`/proxy/aliyun/*` 去前缀/改 Host/不跟随 3xx）；`AppConfig.aliyun_url`、`AppState.aliyun`、`/proxy/aliyun` 与 `/comfy` 307 尾斜杠重定向（对齐 Go `http.Redirect`）；`delete_queue` JSON 归一化对齐 Go；`cargo fmt/clippy/test` 全绿（xyz-comfy 11 集成；xyz-server 新增 proxy_routes 1）；Go vs Rust 反代对拍 17/17 一致；release exe 重建后 smoke E2E 10/10；无残留进程。
+- **S1.6（2026-12-27）**：手机联动：`xyz-core::mobile`（multipart/history 提取/LAN IP/WD14 与文生图工作流/参数清洗/ISO 时间）+ `xyz-platform::net::lan_ip`（`GetAdaptersAddresses`）+ `xyz-server::mobile`（`SyncManager` SSE/tasks/图片、`GenManager` 提交/轮询/成图代理）；`AppConfig.lan_ip`、`AppState.{mobile_sync,mobile_gen}`、`/api/mobile*` 路由；`cargo fmt/clippy/test` 全绿（xyz-core 15 单测；xyz-server 27 单测 + 6 mobile 集成 + 16 imagemgr + 6 media + 1 proxy_routes + 14 路由 + 6 skeleton；xyz-platform 8）；Go vs Rust 手机联动对拍 31/31 一致；release exe 重建后 smoke E2E 10/10；无残留进程。
+- **S1.7（2026-12-27）**：NoobAI 服务：`xyz-core::noobai`（assets/rng/pinyin/dataset/state/engine/regexes/util/lora/lora_words/progress/workflow + `gojson`）+ `xyz-comfy::client::ComfyClient` + `xyz-server::noobai`（`NoobaiServer` + `NoobaiService` 9135–9145 + `/xyz/noobai/service`）；`AppConfig.{noobai_service,open_url}`、`AppState.noobai`；`cargo fmt/clippy/test` 全绿（xyz-core 36 单测 + 9 dataset + 29 engine；xyz-server 30 单测 + 4 noobai 集成 + 6 mobile + 16 imagemgr + 6 media + 1 proxy_routes + 14 路由 + 6 skeleton；xyz-comfy 11；xyz-platform 8；xyz-ui 5）；Go vs Rust NoobAI 对拍 177/177 一致；release exe 89.5 MB + smoke E2E 10/10；内存：Rust 宿主启动 29.5 MB WS / 5.9 MB Private → 加载索引后 72.0 / 46.4 MB（Go 87.7 / 111.9 MB）；无残留进程。
+- **S1.8（2026-12-27）**：桌面壳：`xyz-platform::net::lan_addresses` + `--web` banner 打印 LAN 地址；WebView2 失败降级 `open_browser=false`；移植 `winstate_test`/`TestAttachAndDetachDetection` + `lan_addresses` 测试（xyz-platform 11 单测）；桌面实机窗口标题 `ComfyUI XYZ Web`、宿主 45.6 MB WS / 9.2 MB Private；无残留进程。
+- **S1.9（2026-12-27）**：构建打包：`crates/xyz-app/appicon.ico` + `build.rs`（`tauri-winres` 0.3.7）嵌入图标（7/7 帧校验）；`run-exe.bat`；`scripts/build-exe.ps1` 文案；release exe 89.6 MB + smoke E2E 10/10；无残留进程。
+- **S1.10（2026-12-27）**：Go 测试移植：`docs/TEST_MIGRATION.md`（125 条逐条映射）；补齐 `dwm_round_trip_probe`（ignored）/`special_color_constants`、`ui_state_validation_cases`、`ui_state_corrupt_file_falls_back_to_empty`、`gen_options_and_degraded`；`cargo fmt/clippy/test` 全绿。
+- **S1.11（2026-12-27）**：E2E 对拍：`scripts/run-e2e-rust.ps1`；6 spec / 54 条对 Rust release exe 全绿（smoke 10 + image-manager 10 + theme 10 + dataset 8 + wardrobe 11 + wheel 5）；无残留进程。
+- **S1.12（2026-12-27）**：Phase 1 内存验收：`window::trim_working_set`（启动 4 s 后修剪工作集）；桌面空载宿主 16.9 MB WS / 9.3 MB Private（≤ 35 MB 目标）、进程树 599.9 / 338.4 MB（Go 734.1 / 506.4）；索引加载后宿主 61.4 / 49.8 MB、进程树 654.3 / 388.4 MB；`--web` 宿主 29.5 / 5.9 → 72.0 / 46.4 MB；`docs/BASELINE.md` 已更新；无残留进程。
+
+### 0.5 关键路径
+
+- 源项目：`F:\demo\comfyui-xyz-demo`（`desktop-source\{main.go,internal,server,src,scripts,e2e}`、`docs\`、`data\`、`ComfyUI-XYZ-Web.exe`、`run-exe.bat`）
+- 目标工作区：`F:\demo\comfyui-xyz-demo-rs`（`Cargo.toml`、`crates\`、`docs\`、`scripts\`、`.scratch\`）
+- 切片级执行手册：`F:\demo\comfyui-xyz-demo-rs\docs\PORTING_ROADMAP.md`（完成定义 §0、切片 §3–§6、夹具清单 §7、执行协议 §8）
+- UI 迁移方案：`F:\demo\comfyui-xyz-demo-rs\docs\UI_MIGRATION_PLAN.md`（布局骨架 §2、设计系统 §3、组件映射 §4、16 页签拆解 §5、近似项 §6、UI 切片 §7、验证 §8）
+- 架构决策：`F:\demo\comfyui-xyz-demo-rs\docs\ARCHITECTURE_DECISIONS.md`（ADR §2、依赖 §3、状态/事件 §4–§5、错误 §6、风险 §7、未决问题 §8）
+- 路由契约：`F:\demo\comfyui-xyz-demo-rs\docs\ROUTE_CONTRACT.md`（通用约定 §1、主应用 §2、NoobAI §3、ComfyUI 客户端 §4、启动/端口 §5）
+- 数据 schema：`F:\demo\comfyui-xyz-demo-rs\docs\DATA_SCHEMA.md`（目录 §1、ui-state §2、prompts/notes/launcher/wildcards/wallpapers/window/noobai §3–§9、兼容清单 §10）
+- 全量文件映射：`F:\demo\comfyui-xyz-demo-rs\docs\FILE_MAP.md`（Go §1、TS 中间件 §2、lib §3、hooks §4、components §5、测试 §6、内置数据 §7）
+- 参考先例：`F:\demo\comfy-manager-rs\docs\{RUST_REWRITE_PLAN.md,RUST_REWRITE_CONTEXT.md,PROJECT_SUMMARY.md,PORT_DIFF_AND_TODO.md,ORIGINAL_VS_RUST_AUDIT.md}`
+- 内存测量脚本：`F:\demo\comfyui-xyz-demo-rs\scripts\measure-memory.ps1`、`measure-memory-web.ps1`
+
+### 0.6 约束与注意事项
+
+- **不写 C 盘**：所有文件（含临时文件、测量副本、截图、日志）写项目内；临时目录用 `.scratch/`（已 gitignore）或 `target/`。
+- 不改源项目代码与 `data/`；源项目只允许改 `docs/` 下文档。
+- 不 commit / push，除非用户明确要求。
+- 真实 ComfyUI output / 用户数据只读；测量、演示、测试用项目内 `.scratch/` 副本。
+- 渲染后端保持 glow；关闭 `system_font_fallback`；字体 mmap。
+- 每切片完成：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`，并更新本文件 §6 切片进度日志。
+- 源项目 `docs/待办与遗留事项.md` 是源项目待办的唯一事实来源；Rust 重构进度以本文件为准。
+
+### 0.7 下一步（Phase 1，按 `PORTING_ROADMAP.md` §4 执行）
+
+1. **Phase 2（S2.1 设计系统）**（下一步）：按 `PORTING_ROADMAP.md` §5 与 `UI_MIGRATION_PLAN.md` 推进 egui 原生 UI（S2.1 设计系统 → S2.2 外壳 → S2.3 ComfyUI 客户端/生成核心 → … → S2.24 收尾）；每切片：实现 → 门禁 → 截图对比 → 内存实测 → 更新记录。
+2. **Phase 3（S3.1–S3.3）**：全量回归 / 文档发布 / 回滚演练。
+   - 注意：`.cargo/config.toml` 已配 rsproxy 镜像；新增依赖先确认缓存或联网 `cargo fetch`。
+   - 注意：`xyz-ui::icons` 用单张 1024×1024 图集（每张独立 GL 纹理约 0.8 MB 私有内存，已实测）；后续纹理沿用图集/LRU 策略。
+   - 注意：S1.5 已把反代迁入 `xyz-comfy::proxy`；S1.7 已把 NoobAI 服务接入 `AppState.noobai`（`AppConfig.noobai_service` 默认 true 于 `xyz-app`，测试默认 false）。
+
+> 之后按 `PORTING_ROADMAP.md` 顺序推进：Phase 2（S2.1–S2.24，egui 原生 UI 逐面板）→ Phase 3（S3.1–S3.3，全量回归与发布）。
+
+---
+
+## 1. 一句话现状
+
+用户要把 ComfyUI XYZ Demo（Go + WebView2 + React 19，空载 734 MB WS / 506 MB Private）用 Rust 重写为低内存原生桌面应用（egui + glow），要求 UI 布局不变、功能不变、数据格式不变；Phase 0 完成，Phase 1 的 S1.0（walking skeleton）、S1.1（storage/static 对齐，静态 22/22、ui-state 13/13）、S1.2（本地数据路由，路由对拍 60/60）、S1.3（图片管理器 + 外置服务 + 回收站，对拍 47/47、`image-manager.spec.ts` 10/10）、S1.4（示例图下载队列 + LoRA 元数据 + SSRF，对拍 49/49、`reqwest` 启用 `native-tls`）、S1.5（反代迁入 `xyz-comfy` + `/proxy/aliyun/*`，对拍 17/17）、S1.6（手机联动 `/api/mobile/*` + `/api/mobile/gen/*`，对拍 31/31）、S1.7（NoobAI 服务 `xyz-core::noobai` + `xyz-server::noobai` 9135–9145，对拍 177/177，懒加载索引后宿主 72.0 MB WS / 46.4 MB Private vs Go 87.7 / 111.9）、S1.8（桌面壳：`--web` LAN banner、WebView2 降级语义、winchrome/winstate 测试）、S1.9（`appicon.ico` 经 `tauri-winres` 嵌入、`run-exe.bat`、release exe 89.6 MB）、S1.10（Go 测试 125 条逐条映射 `docs/TEST_MIGRATION.md`）、S1.11（54 条 Playwright E2E 对 Rust exe 全绿）、S1.12（Phase 1 内存验收：桌面空载宿主 16.9 MB WS / 9.3 MB Private，进程树 599.9 / 338.4 MB vs Go 734.1 / 506.4）已完成——**Phase 1 可交付**，下一步 Phase 2（S2.1 设计系统）。
+
+---
+
+## 2. 源项目画像（2026-12-26 统计）
+
+| 项 | 值 |
+|---|---|
+| 版本 / 基线 | v0.9.1，commit `e12d358`，master，工作区干净 |
+| 桌面壳 | Go 1.26 单文件 exe，97,284,096 B（92.8 MiB），`go:embed` dist 64 MB + NoobAI 资源 31 MB；WebView2 窗口；`-H windowsgui` |
+| Go 后端 | 13,317 行非测试（`main.go` 477 + `api` 2,423 + `launcher` 373 + `media` 1,578 + `mobile` 1,376 + `noobai` 6,470 + `proxy` 156 + `storage` 247 + `winchrome` 217）+ 4,012 行测试（125 个 `Test*`） |
+| TS 中间件 | `server/*.ts` 4,056 行非测试（dev SSOT，Go 侧逐条对齐） |
+| 前端 | 56,269 行非测试 TS/TSX（`lib` 22,255 / `components` 26,394 / `hooks` 4,293 / 其它 3,044）+ 12,456 行 `styles.css`（84 个去重 CSS 变量、14 个 `@keyframes`、23 处 `backdrop-filter`） |
+| 测试 | vitest 1,189 条 / 86 文件（文档口径）；Playwright E2E 54 条（7 spec）；Go 测试 125 条 |
+| 页签 | 16 个：default / multi / highres / anima / sheet / dataset / anima-library / wardrobe / workbench / noobai / wd14 / text / xyz / slots / loras / notes |
+| 端口 | 桌面 9123（+20 顺延，0.0.0.0）；`--web` 9999；外置图片管理 9124–9133（127.0.0.1）；NoobAI 9135–9145（127.0.0.1）；ComfyUI 8188（`COMFYUI_URL` 可覆盖） |
+| 运行数据 | `data/`：`ui-state.json` 28 KB、`prompts_state.json` 1.79 MB、`notes.json`、`launcher-tools.json`、`wildcards/`、`wildcards_state.json`、`theme/wallpapers/`、`icons/`、`backups/`、`window-state.json`；NoobAI `noobai-{state,settings,generation}.json` |
+| 构建 | `desktop-source/scripts/build-exe.ps1`：`vite build` → `go build -trimpath -ldflags "-s -w -H windowsgui"` → 根目录 `ComfyUI-XYZ-Web.exe`；启动 `run-exe.bat` |
+
+---
+
+## 3. 决策记录
+
+| # | 决策 | 理由 | 日期 |
+|---|---|---|---|
+| 1 | 采用 B 方案（纯 Rust 原生 UI + Rust 后端） | WebView2 占 84% WS；只换后端收益太小 | 2026-12-26 |
+| 2 | 分阶段：Phase 1 Rust 后端 + WebView2 壳 → Phase 2 egui 原生 UI | Phase 1 可独立交付、风险低、是 Phase 2 的后端 | 2026-12-26 |
+| 3 | egui + eframe + glow/OpenGL | 同机 `comfy-manager-rs` 已验证；wgpu 初始化 400–600 MB 已否决；Slint 备选；iced/Dioxus/gpui/Qt 否决 | 2026-12-26 |
+| 4 | 数据格式不变，复用 `data/` | Go 旧版可继续读写同一份数据，回滚只需切回旧 exe | 2026-12-26 |
+| 5 | 外置图片管理页与手机页保留为 Rust 服务端发的网页 | 系统浏览器 / 手机浏览器访问，不占桌面内存，省掉两套 UI 移植 | 2026-12-26 |
+| 6 | 所有产物写项目内，禁止写 C 盘 / 用户目录 | 用户 2026-12-26 明确要求 | 2026-12-26 |
+| 7 | 源项目只改 `docs/` 文档，不改代码与 `data/` | 保留回滚基线，避免污染源项目 | 2026-12-26 |
+
+---
+
+## 4. 内存基线（复现方式）
+
+```powershell
+# 桌面窗口模式（Go 宿主 + WebView2 进程树）
+powershell -NoProfile -ExecutionPolicy Bypass -File F:\demo\comfyui-xyz-demo-rs\scripts\measure-memory.ps1
+# 仅 Go 宿主（--web + DSH_E2E=1）
+powershell -NoProfile -ExecutionPolicy Bypass -File F:\demo\comfyui-xyz-demo-rs\scripts\measure-memory-web.ps1
+```
+
+- 脚本把源项目 `ComfyUI-XYZ-Web.exe` 复制到项目内 `.scratch\mem-baseline\` 运行，测完结束进程树；不写源项目 `data/`，不写 C 盘。
+- 2026-12-26 结果：桌面 734.1 MB WS / 506.4 MB Private（Go 宿主 116.1 / 120.8；WebView2 6 进程 618.0 / 385.6）；`--web` 宿主 83.2 / 107.4（复测 88.3 / 112.3，运行波动）。
+- 逐页内存（16 页签 + 弹窗）待 Phase 0 S0.2 补测，结果写入 `docs/BASELINE.md`。
+
+---
+
+## 5. 架构与 crate 映射（摘要，完整见方案 §5–§6）
+
+```text
+comfyui-xyz-demo-rs/
+├─ crates/xyz-core/       领域逻辑：workflow / prompt / wardrobe / anima / dataset / noobai / xyz / wheel / sheet / canvas / theme / store / imagemgr / mobile / exampleimages / lora
+├─ crates/xyz-comfy/      ComfyUI REST + WebSocket + /comfy 与 /proxy/aliyun 反代 + LoRA Manager API
+├─ crates/xyz-media/      解码 / 缩略图 / 纹理 LRU（128 MB 预算）/ 壁纸模糊 / 图标
+├─ crates/xyz-platform/   WebView2 壳（Phase 1）/ winit 窗口（Phase 2）/ DWM / 单实例 / DPI / 回收站 / ShellExecute / 图标提取 / 防火墙 / 进程内存
+├─ crates/xyz-server/     axum：静态内嵌 + ETag/immutable/Range + 原子写/备份/写队列 + 全部路由 + 独立服务（9124–9133 / 9135–9145）
+├─ crates/xyz-ui/         egui 设计系统：tokens / fonts / icons / widgets / glass
+└─ crates/xyz-app/        eframe 入口 + AppState + Command/AppEvent + workers + shell + 16 页签 + 弹窗
+```
+
+- 数据流：UI 线程只读 `AppState` 渲染；用户操作 → `Command` → worker/core；worker → `AppEvent` → 更新状态 → `request_repaint`。UI 线程禁止磁盘扫描、图片解码、大 JSON 解析、同步网络。
+- 内存规则：纹理 LRU 128 MB；提示词库 17k 条紧凑结构 4–8 MB；NoobAI 索引懒加载/紧凑；图片内嵌按需切片读取；字体 mmap；关闭 `system_font_fallback`。
+
+---
+
+## 6. 切片进度日志（只追加）
+
+| 切片 | 日期 | 内容 | 验证 | 状态 |
+|---|---|---|---|---|
+| S0.0 | 2026-12-26 | 方案 + 交接文档 + **切片级路线图 `PORTING_ROADMAP.md`** + README + AGENTS.md + Cargo workspace 骨架（7 crate）+ 内存测量脚本 + 源项目 docs 指针 | `cargo check` / `test` / `clippy` / `fmt` 通过；源项目 `git status` 干净；C 盘临时文件已清理 | ✅ 完成 |
+| S0.0b | 2026-12-26 | **深度规划**：`UI_MIGRATION_PLAN.md`、`ARCHITECTURE_DECISIONS.md`（15 ADR）、`ROUTE_CONTRACT.md`、`DATA_SCHEMA.md`、`FILE_MAP.md`；路线图补 S1.0 walking skeleton、依赖/并行、预估、DoR/DoD、前三个会话开工顺序 | 文档交叉链接一致；源项目 `git status` 干净；无 C 盘写入 | ✅ 完成 |
+| S0.1 | 2026-12-27 | CI（`.github/workflows/rust-ci.yml`）+ `rust-toolchain.toml` + `docs/DEPENDENCIES.md` | `cargo fmt --check` / `clippy -D warnings` / `test` / `build` 全过 | ✅ 完成 |
+| S0.2 | 2026-12-27 | 基线：`scripts/capture-baseline.{ps1,mjs}` + `scripts/measure-tree.ps1`；16 页签 + 主题面板截图、逐页内存 `docs/baseline/memory.json`、`docs/BASELINE.md`（空载 734.1/506.4 MB；页签 632.9–1044.9 MB WS） | 17 张截图齐全；无残留进程；不写 C 盘/不污染源 data | ✅ 完成 |
+| S0.3 | 2026-12-27 | 契约抽取：`scripts/extract-contracts.mjs` + `verify-contracts.mjs` → `assets/{tokens,icons,routes}.json`（75/44 CSS 变量、4 预置、125 图标、41+7+27 路由）+ `docs/CONTRACT_EXTRACTION.md` | 全量校验 PASS + 20 条抽查；修正文档口径（84 去重变量 / 23 backdrop-filter / `.dark`） | ✅ 完成 |
+| S0.4 | 2026-12-27 | 夹具移植：`scripts/copy-fixtures.mjs` → `crates/xyz-core/tests/fixtures/`（11 文件 2.1 MB）+ `fixtures_load.rs` + `docs/FIXTURE_INVENTORY.md` | `cargo test -p xyz-core`：4 通过 + 1 ignored（201 对拍占位） | ✅ 完成 |
+| S0.5 | 2026-12-27 | 视觉 Gate：`xyz-ui`（tokens_data/icons_data 生成、fonts mmap、图标图集、widgets）+ `xyz-app` 外壳原型（egui 0.38.1 + glow）；`docs/visual-gate/*.png`、`docs/VISUAL_GATE.md`、`docs/PORT_DIFF_AND_TODO.md` | 对比基线 mean 13.03 / 8.5%（PASS）；空载 125.0 MB WS / 69.7 MB Private（≤80）；发现每纹理 ~0.8 MB 驱动开销 → 改单图集 | ✅ 完成 |
+| S0.6 | 2026-12-27 | 验收脚本：`scripts/compare-screenshots.py`、`scripts/measure-rust.ps1`、`scripts/parity.mjs`、`scripts/parity-selfcheck.ps1` | 截图对比 PASS；Go vs Go parity 17/17 通过 | ✅ 完成 |
+| S1.0 | 2026-12-27 | walking skeleton：`xyz-server`（storage/uistate/static_files/wildcards/proxy 含 `/comfy/ws` WS 透传/app，内嵌 `assets/dist`）+ `xyz-platform`（dpi/single_instance/window/dwm/firewall/shell/webview，`wry` 0.57 + `tao` 0.37，ADR-03 定稿）+ `xyz-app` 启动流程 + `scripts/build-exe.ps1`（cargo 版） | fmt/clippy/test 全绿（3+6 server、2 platform、4+1 core、5 ui）；`--web` 与桌面模式实机验证（16 nav、WS 已连接、ui-state/window-state 落盘）；smoke E2E 10/10 对 release exe；release 桌面空载宿主 38.2 MB WS / 5.2 MB Private（合计 567.9 / 311.9 MB） | ✅ 完成 |
+| S1.1 | 2026-12-27 | `xyz-server::{storage,static_files}` 对齐 Go：流式 2 MB 上限排干 + 413 文案、`StatusError`/`send_error_for`、`parse_json_object`/`read_json_file`、备份防抖语义；静态 `/index.html` 与目录 301、Go 风格目录列表、If-None-Match 弱比较/列表/`*`、HEAD Content-Length、单/多段 Range（multipart/byteranges）、416、错误响应去缓存头、`.js` 内容类型对齐 | fmt/clippy/test 全绿（xyz-server 9 单测 + 6 集成）；Go vs Rust 静态 22/22、ui-state 13/13 对拍一致；`ui-state.json` 格式与 Go 一致；release exe smoke E2E 10/10 | ✅ 完成 |
+| S1.2 | 2026-12-27 | 本地数据路由：`notes`/`prompts`/`wildcards` API/`fs_browse`/`theme`/`window`/`anima_image`/`launcher` + `query`；`xyz-core::window_appearance` + `xyz-platform::dwm::Applier` + `xyz-app::ChromeAdapter`；结构体字段顺序、Go errno 文案、404 头对齐 | fmt/clippy/test 全绿（xyz-server 15 单测 + 14 路由集成 + 6 skeleton）；Go vs Rust 路由对拍 60/60；桌面实机 `/xyz/window/appearance` desktop:true + 落盘；release exe smoke E2E 10/10 | ✅ 完成 |
+| S1.3 | 2026-12-27 | 图片管理器 + 外置服务：`xyz-server::imagemgr`（`/xyz/images/{config,browse,file,delete,service}` + `ImageService` 9124–9133 + `standalone.html`）+ `gopath` + `xyz-platform::recycle`（`SHFileOperationW`）；`AppConfig::{recycle_bin,image_service}`、`serve()` ConnectInfo、`send_error_for` 对齐 Go `SendError` | fmt/clippy/test 全绿（xyz-server 20 单测 + 16 imagemgr 集成 + 14 路由 + 6 skeleton；xyz-platform 7）；Go vs Rust 图片管理器对拍 47/47；`image-manager.spec.ts` 10/10 + `smoke.spec.ts` 10/10；桌面实机外置页渲染真实输出目录（61 子目录、48 缩略图） | ✅ 完成 |
+| S1.4 | 2026-12-27 | 媒体：`xyz-core::{exampleimages,lora}` + `gopath` 迁入 + `xyz-server::{file_serve,media}`；`/xyz/example*` 全部端点 + `/xyz/lora/extract-metadata`；`AppState.media`；`reqwest` 启用 `native-tls`（修复 HTTPS）；修正 S1.1 静态未知尾斜杠 404 | fmt/clippy/test 全绿（xyz-core 9 单测；xyz-server 25 单测 + 6 media 集成 + 16 imagemgr + 14 路由 + 6 skeleton）；Go vs Rust 媒体对拍 49/49；release exe 59 MB + `smoke.spec.ts` 10/10 + `image-manager.spec.ts` 10/10；HTTPS 实测通过 | ✅ 完成 |
+| S1.5 | 2026-12-27 | 代理：`xyz-server::proxy` 迁入 `xyz-comfy::proxy` + `AliyunProxy`（`/proxy/aliyun/*` 去前缀/改 Host/不跟随 3xx）；`AppConfig.aliyun_url`、`AppState.aliyun`、`/proxy/aliyun` 与 `/comfy` 307 尾斜杠重定向（对齐 Go `http.Redirect`）；`delete_queue` JSON 归一化对齐 Go | fmt/clippy/test 全绿（xyz-comfy 11 集成；xyz-server 新增 proxy_routes 1）；Go vs Rust 反代对拍 17/17；release exe 重建 + smoke E2E 10/10 | ✅ 完成 |
+| S1.6 | 2026-12-27 | 手机联动：`xyz-core::mobile`（multipart/history 提取/LAN IP/WD14 与文生图工作流/参数清洗/ISO 时间）+ `xyz-platform::net::lan_ip`（`GetAdaptersAddresses`）+ `xyz-server::mobile`（`SyncManager` SSE/tasks/图片、`GenManager` 提交/轮询/成图代理）；`AppConfig.lan_ip`、`AppState.{mobile_sync,mobile_gen}`、`/api/mobile*` 路由 | fmt/clippy/test 全绿（xyz-core 15 单测；xyz-server 27 单测 + 6 mobile 集成 + 16 imagemgr + 6 media + 1 proxy_routes + 14 路由 + 6 skeleton；xyz-platform 8）；Go vs Rust 手机联动对拍 31/31；release exe 重建 + smoke E2E 10/10 | ✅ 完成 |
+| S1.7 | 2026-12-27 | NoobAI 服务：`assets/noobai/`（31 MB）+ `build.rs` 打包；`xyz-core::noobai`（assets/rng/pinyin/dataset/state/engine/regexes/util/lora/lora_words/progress/workflow + `gojson`）；`xyz-comfy::client::ComfyClient`；`xyz-server::noobai`（`NoobaiServer` + `NoobaiService` 9135–9145 + `/xyz/noobai/service`）；`AppConfig.{noobai_service,open_url}`、`AppState.noobai`；响应结构体保序、`artist_search` nil 切片、`null` patch、`LoraRef` 默认值、路径清理 307 | fmt/clippy/test 全绿（xyz-core 36 单测 + 9 dataset + 29 engine；xyz-server 30 单测 + 4 noobai 集成 + 6 mobile + 16 imagemgr + 6 media + 1 proxy_routes + 14 路由 + 6 skeleton；xyz-comfy 11；xyz-platform 8；xyz-ui 5）；Go vs Rust NoobAI 对拍 177/177；release exe 89.5 MB + smoke E2E 10/10；内存：Rust 宿主 29.5/5.9 MB → 加载索引后 72.0/46.4 MB（Go 87.7/111.9 MB） | ✅ 完成 |
+| S1.8 | 2026-12-27 | 桌面壳：`xyz-platform::net::lan_addresses` + `--web` banner 打印 LAN 地址；WebView2 失败降级 `open_browser=false`；移植 `winstate_test`/`TestAttachAndDetachDetection` + `lan_addresses` 测试 | fmt/clippy/test 全绿（xyz-platform 11 单测）；桌面实机窗口标题 `ComfyUI XYZ Web`、宿主 45.6 MB WS / 9.2 MB Private；无残留进程 | ✅ 完成 |
+| S1.9 | 2026-12-27 | 构建打包：`crates/xyz-app/appicon.ico` + `build.rs`（`tauri-winres` 0.3.7）嵌入图标；`run-exe.bat`；`scripts/build-exe.ps1` 文案 | release exe 89.6 MB；图标 7/7 帧字节校验通过；smoke E2E 10/10；无残留进程 | ✅ 完成 |
+| S1.10 | 2026-12-27 | Go 测试移植：`docs/TEST_MIGRATION.md`（21 文件 / 125 条逐条映射）；补齐 `dwm_round_trip_probe`（ignored）/`special_color_constants`、`ui_state_validation_cases`、`ui_state_corrupt_file_falls_back_to_empty`、`gen_options_and_degraded` | fmt/clippy/test 全绿；DWM 探针本机实测通过（caps 四项全 true、immersive dark 读回 1） | ✅ 完成 |
+| S1.11 | 2026-12-27 | E2E 对拍：`scripts/run-e2e-rust.ps1`（release exe + Playwright 6 spec） | 54/54 全绿（smoke 10 + image-manager 10 + theme 10 + dataset 8 + wardrobe 11 + wheel 5）；无残留进程 | ✅ 完成 |
+| S1.12 | 2026-12-27 | Phase 1 内存验收：`window::trim_working_set`（启动 4 s 后修剪工作集）+ `docs/BASELINE.md` Rust Phase 1 行 | 桌面空载宿主 16.9 MB WS / 9.3 MB Private（≤ 35 MB 目标）；进程树 599.9 / 338.4 MB（Go 734.1 / 506.4）；索引加载后宿主 61.4 / 49.8 MB；`--web` 宿主 29.5 / 5.9 → 72.0 / 46.4 MB | ✅ 完成 |
+| S2.1 | 2026-12-27 | 设计系统：`xyz-ui::theme`（主题库/预置/自定义调色板/壁纸配置/`derive_palette_vars` 四层派生/`normalize_theme_library` 迁移，格式与前端 `comfyui_xyz_theme_library` 一致）+ `xyz-ui::glass`（壁纸 cover/contain/auto + 压暗 + 单次预模糊 + 四层玻璃 Frame）+ `xyz-ui::widgets`（button/input/select/controls/modal/toast/virtual_grid）+ `xyz-media`（`TextureCache` 128 MB LRU、png/jpeg/webp/gif 解码）+ 图标补 Sun/Moon/XCircle 等 8 个（133 图标） | fmt/clippy/test 全绿（xyz-ui 22 单测、xyz-media 5）；release 原生 UI 空载 **15.9 MB WS / 70.8 MB Private**（≤ 80 MB 目标）；`/api/health` 触发 NoobAI 索引后 63.4 / 110.1 MB | ✅ 完成 |
+| S2.2 | 2026-12-27 | 外壳：`xyz-app::{tabs,api,state,app,screens}` — 侧栏三组/折叠/数字键 1–9、顶栏（连接状态/显存/动作组/中断）、RunProgressStrip、工作区 + 输出面板（330px，≤1280 堆叠，全宽页隐藏输出）、连接遮罩、主题面板（明暗 + 主题库切换）、toast、ui-state 读写（`/api/ui-state` 800ms 防抖）、壁纸加载与 DWM 标题栏跟随、`--shots` 截图模式；桌面模式默认走 egui（`DSH_UI=webview` 回退 Phase 1 WebView2 壳） | 截图 `.scratch/s2-shots/out/{shell-light,shell-dark}.png`（1052×630 堆叠 + 1600×1000 三栏）对照基线布局一致；ui-state 落盘格式与前端一致（dim 0.35 等）；release exe 98.5 MB；`--web` 54/54 E2E 全绿；无残留进程 | ✅ 完成 |
+| S2.3 | 2026-12-27 | 生成核心：`xyz-core::workflow`（`BaseGenerationParams`/`LoraSelection`/`Img2ImgParams`/`DrawTextParams` 与前端 `comfyui_default_params` 同 JSON；`resolve_seed`/`mulberry32`/`hash_seed`/`resolve_dynamic_prompt`（`{a|b}` + `__通配符__`）/`format_lora_name`/`build_lora_syntax`/`output_prefix`（`%date:…%`）/`build_default_prompt`（含图生图 latent、局部重绘、DrawText、手写层、自动水印、SaveImage））+ `xyz-app::generation`（`fetch_options_blocking` 读 object_info、`spawn_generation` 提交 `/comfy/api/prompt` + WS 进度/预览帧 + history 轮询 + `parse_history` 图片/文本归并） | fmt/clippy/test 全绿（xyz-core 48 单测含 12 条 workflow；xyz-app 11 含 mock ComfyUI 的 worker 集成测试：提交→进度→完成→图片/文本） | ✅ 完成 |
+| S2.4 | 2026-12-27 | 默认生图页签：`xyz-app::screens::default`（标题 + 预设条：下拉/应用/保存/改名/删除/导出剪贴板/导入剪贴板，`comfyui_presets` 同格式；文生图/图生图分段 + 参考图上传 multipart；3 列表单：大模型/宽高预设/宽/高/翻转/批量/Seed/随机/Steps/CFG/采样器/调度器/降噪/输出路径预设/输出前缀；正/反向提示词；LoRA 列表（启用/名称/强度/CLIP/移除/添加）；开始生成 + Ctrl+Enter；输出面板结果画廊 + 预览 + 灯箱；`comfyui_default_params` 持久化） | 截图对照基线 `default.png` 布局一致（`.scratch/s2-shots/out/shell-light.png`）；fmt/clippy/test 全绿 | ✅ 完成 |
+| S2.5–S2.24 | — | Phase 2 其余切片：多人/高清/Anima/三视图/文字/XYZ/WD14/LoRA/记事本/转盘/Anima 工坊/数据集/主题/提示词/启动器与弹窗（详见 ROADMAP §5） | 逐切片截图对比 + 内存实测；DoD 全勾选 | ⏳ 待开始 |
+| S3.1–S3.3 | — | Phase 3：全量回归 / 文档发布 / 回滚演练（详见 ROADMAP §6） | 全量回归通过 | ⏳ 待开始 |
+
+---
+
+## 7. 关键路径与命令
+
+### 7.1 源项目（只读参考）
+
+```powershell
+cd F:\demo\comfyui-xyz-demo\desktop-source
+npm run check                 # tsc + eslint + vitest
+npm run test:e2e              # Playwright（vite dev server）
+$env:DSH_EXE='1'; $env:PORT='5199'; npm run test:e2e   # 对 Go exe 跑 E2E
+go test ./...                 # Go 测试
+powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1   # 构建 Go exe
+```
+
+### 7.2 目标工作区
+
+```powershell
+cd F:\demo\comfyui-xyz-demo-rs
+cargo check --workspace
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+### 7.3 关键文件
+
+- 源项目入口：`desktop-source\main.go`、`desktop-source\internal\`、`desktop-source\src\App.tsx`、`desktop-source\src\constants\index.ts`、`desktop-source\src\styles.css`、`desktop-source\vite.config.ts`、`desktop-source\server\`。
+- 源项目文档：`README.md`（功能全量说明）、`CHANGELOG.md`、`docs\文档导航.md`、`docs\待办与遗留事项.md`、`docs\归档文档\`。
+- 目标工作区：`Cargo.toml`、`crates\`、`docs\RUST_REWRITE_PLAN.md`、`docs\RUST_REWRITE_CONTEXT.md`、`scripts\`。
+
+---
+
+## 8. 约束与注意事项
+
+- **不写 C 盘 / 用户目录**：所有文件写项目内；临时目录 `.scratch/`（已 gitignore）或 `target/`。
+- 不改源项目代码与 `data/`；源项目只允许改 `docs/` 下文档。
+- 不 commit / push，除非用户明确要求。
+- 真实 ComfyUI output / 用户数据只读；测试用 `.scratch/` 副本。
+- 渲染后端保持 glow；关闭 `system_font_fallback`；字体 mmap。
+- 模态框/弹层需全屏 interaction blocker；`egui::Area` 默认 `fade_in(true)` 会导致截图半透明，截图时用 `.fade_in(false)`（沿用 `comfy-manager-rs` 经验）。
+- 中文 IME 需实机验证（微软拼音）；原生文件对话框用 `rfd`。
+- 每切片更新本文件 §6 与 §0.1/§0.7。
+
+---
+
+## 9. 下一步
+
+1. **Phase 2（S2.5 多人工作流起）**：按 `PORTING_ROADMAP.md` §5 与 `UI_MIGRATION_PLAN.md` 推进剩余页签（S2.1–S2.4 已完成）。
+2. 之后 Phase 3（S3.1–S3.3）：全量回归 / 文档发布 / 回滚演练。
+
+---
+
+## 10. 参考文档
+
+- [RUST_REWRITE_PLAN.md](./RUST_REWRITE_PLAN.md)：完整评估 + 方案 + 模块映射 + 阶段摘要 + 验证/风险。
+- [PORTING_ROADMAP.md](./PORTING_ROADMAP.md)：**从零到完全运行的切片级执行手册**（DoD、前置环境、S0/S1/S2/S3 每切片输入/产出/验收、夹具清单、新会话执行协议）。
+- [UI_MIGRATION_PLAN.md](./UI_MIGRATION_PLAN.md)：**UI 迁移方案**（布局骨架与尺寸、设计令牌、组件映射、16 页签 UI 拆解、组件清单与切片归属、视觉近似项、UI 切片验收、IME/可访问性/内存验证）。
+- [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md)：**ADR 与工程规范**（15 条决策、依赖清单、线程/状态/事件、错误约定、风险登记表、未决问题）。
+- [ROUTE_CONTRACT.md](./ROUTE_CONTRACT.md)：**HTTP 路由契约**（主应用/外置图片服务/NoobAI 服务/代理/ComfyUI 客户端/静态缓存/端口）。
+- [DATA_SCHEMA.md](./DATA_SCHEMA.md)：**数据文件 schema**（ui-state 全部 key、prompts/notes/launcher/wildcards/wallpapers/window/noobai、兼容性检查清单）。
+- [FILE_MAP.md](./FILE_MAP.md)：**源文件 → Rust 目标全量映射**（Go / TS 中间件 / lib / hooks / components / 测试夹具 / 内置数据）。
+- [TEST_MIGRATION.md](./TEST_MIGRATION.md)：**Go 测试 → Rust 测试逐条映射**（21 文件 / 125 条）。
+- 源项目 `README.md` / `CHANGELOG.md` / `docs/待办与遗留事项.md`：功能与历史细节。
+- 源项目 `docs/归档文档/任务书/任务书-Go单文件exe.md`：Go 单文件 exe 的原始设计与偏差记录。
+- `F:\demo\comfy-manager-rs\docs\`：同机 Rust egui 重构先例（方案、交接、差异、审计）。

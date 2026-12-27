@@ -1,0 +1,748 @@
+//! S2.3 生成核心：提交工作流 → WS 进度/预览 → history 结果解析（对齐 `comfyClient.runPrompt` / `comfyResult.ts`）。
+
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use egui::ColorImage;
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::Message;
+use xyz_core::workflow::ComfyPrompt;
+
+use crate::state::AppEvent;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobImage {
+    pub filename: String,
+    pub subfolder: String,
+    pub kind: String,
+    pub path: String,
+    pub node_title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobMeta {
+    pub label: String,
+    pub width: i64,
+    pub height: i64,
+    pub steps: i64,
+    pub seed: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobResult {
+    pub prompt_id: String,
+    pub images: Vec<JobImage>,
+    pub texts: Vec<String>,
+    pub meta: Option<JobMeta>,
+}
+
+impl JobResult {
+    pub fn title(&self) -> String {
+        let Some(meta) = &self.meta else {
+            return self.prompt_id.chars().take(8).collect();
+        };
+        let mut parts = vec![meta.label.clone()];
+        if meta.width > 0 && meta.height > 0 {
+            parts.push(format!("{}×{}", meta.width, meta.height));
+        }
+        parts.push(format!("{} 步", meta.steps));
+        parts.push(format!("seed {}", meta.seed));
+        parts.join(" · ")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub checkpoints: Vec<String>,
+    pub samplers: Vec<String>,
+    pub schedulers: Vec<String>,
+    pub upscale_methods: Vec<String>,
+    pub image_scale_methods: Vec<String>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            checkpoints: vec!["anything-v5-PrtRE.safetensors".to_owned()],
+            samplers: vec![
+                "euler_ancestral".to_owned(),
+                "euler".to_owned(),
+                "dpmpp_2m".to_owned(),
+            ],
+            schedulers: vec![
+                "simple".to_owned(),
+                "karras".to_owned(),
+                "normal".to_owned(),
+            ],
+            upscale_methods: vec![
+                "nearest-exact".to_owned(),
+                "bilinear".to_owned(),
+                "bicubic".to_owned(),
+            ],
+            image_scale_methods: vec![
+                "nearest-exact".to_owned(),
+                "bilinear".to_owned(),
+                "area".to_owned(),
+                "bicubic".to_owned(),
+                "lanczos".to_owned(),
+            ],
+        }
+    }
+}
+
+fn read_combo(data: &Value, node: &str, input: &str, fallback: Vec<String>) -> Vec<String> {
+    let entry = data
+        .get(node)
+        .and_then(|n| n.get("input"))
+        .and_then(|i| i.get("required").or_else(|| i.get("optional")))
+        .and_then(|r| r.get(input));
+    let Some(entry) = entry else {
+        return fallback;
+    };
+    if let Some(list) = entry.get(0).and_then(Value::as_array) {
+        if entry.get(0).is_some_and(Value::is_array) {
+            return list
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| v.to_string())
+                })
+                .collect();
+        }
+    }
+    if let Some(options) = entry
+        .get(1)
+        .and_then(|m| m.get("options"))
+        .and_then(Value::as_array)
+    {
+        return options
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| v.to_string())
+            })
+            .collect();
+    }
+    fallback
+}
+
+/// 拉取下拉选项（`/comfy/api/object_info/<Class>`，与 `useOptions` 同源；阻塞版供后台线程调用）。
+pub fn fetch_options_blocking(base: &str) -> Options {
+    let Ok(client) = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+    else {
+        return Options::default();
+    };
+    let get = |class: &str| -> Option<Value> {
+        let resp = client
+            .get(format!("{base}/comfy/api/object_info/{class}"))
+            .send()
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.json::<Value>().ok()
+    };
+    let checkpoint = get("CheckpointLoaderSimple");
+    let ksampler = get("KSampler");
+    let image_scale = get("ImageScale");
+    let latent_upscale = get("LatentUpscaleBy");
+    let fallback = Options::default();
+    let mut options = Options {
+        checkpoints: checkpoint
+            .as_ref()
+            .map(|v| {
+                read_combo(
+                    v,
+                    "CheckpointLoaderSimple",
+                    "ckpt_name",
+                    fallback.checkpoints.clone(),
+                )
+            })
+            .unwrap_or_else(|| fallback.checkpoints.clone()),
+        samplers: ksampler
+            .as_ref()
+            .map(|v| read_combo(v, "KSampler", "sampler_name", fallback.samplers.clone()))
+            .unwrap_or_else(|| fallback.samplers.clone()),
+        schedulers: ksampler
+            .as_ref()
+            .map(|v| read_combo(v, "KSampler", "scheduler", fallback.schedulers.clone()))
+            .unwrap_or_else(|| fallback.schedulers.clone()),
+        upscale_methods: latent_upscale
+            .as_ref()
+            .map(|v| {
+                read_combo(
+                    v,
+                    "LatentUpscaleBy",
+                    "upscale_method",
+                    fallback.upscale_methods.clone(),
+                )
+            })
+            .unwrap_or_else(|| fallback.upscale_methods.clone()),
+        image_scale_methods: image_scale
+            .as_ref()
+            .map(|v| {
+                read_combo(
+                    v,
+                    "ImageScale",
+                    "upscale_method",
+                    fallback.image_scale_methods.clone(),
+                )
+            })
+            .unwrap_or_else(|| fallback.image_scale_methods.clone()),
+    };
+    if options.checkpoints.is_empty() {
+        options.checkpoints = fallback.checkpoints;
+    }
+    if options.samplers.is_empty() {
+        options.samplers = fallback.samplers;
+    }
+    if options.schedulers.is_empty() {
+        options.schedulers = fallback.schedulers;
+    }
+    options
+}
+
+fn view_path(filename: &str, subfolder: &str, kind: &str) -> String {
+    let mut path = format!(
+        "/comfy/api/view?filename={}&type={}",
+        xyz_core::exampleimages::query_escape(filename),
+        xyz_core::exampleimages::query_escape(kind)
+    );
+    if !subfolder.is_empty() {
+        path.push_str(&format!(
+            "&subfolder={}",
+            xyz_core::exampleimages::query_escape(subfolder)
+        ));
+    }
+    path
+}
+
+fn push_text_value(texts: &mut Vec<String>, value: &Value) {
+    match value {
+        Value::Array(items) => {
+            let valid: Vec<&Value> = items
+                .iter()
+                .filter(|v| v.is_string() || v.is_number())
+                .collect();
+            if valid.is_empty() {
+                return;
+            }
+            let all_single_chars = valid.len() > 1
+                && valid
+                    .iter()
+                    .all(|v| v.as_str().is_some_and(|s| s.chars().count() == 1));
+            if all_single_chars {
+                let joined: String = valid
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join("");
+                texts.push(joined);
+            } else {
+                for item in valid {
+                    texts.push(match item {
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    });
+                }
+            }
+        }
+        Value::String(s) => {
+            if !s.trim().is_empty() {
+                texts.push(s.clone());
+            }
+        }
+        Value::Number(n) => {
+            let s = n.to_string();
+            if !s.trim().is_empty() {
+                texts.push(s);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_texts(output: &Value) -> Vec<String> {
+    let mut texts = Vec::new();
+    if let Some(obj) = output.as_object() {
+        for key in ["text", "texts", "STRING", "string", "tags", "csv"] {
+            if let Some(value) = obj.get(key) {
+                push_text_value(&mut texts, value);
+            }
+        }
+        if texts.is_empty() {
+            for value in obj.values() {
+                push_text_value(&mut texts, value);
+            }
+        }
+    }
+    texts
+}
+
+/// 解析 history（对齐 `extractHistory` + `collectNodeImages` / `collectNodeTexts` / `mergeJobResult`）。
+pub fn parse_history(prompt_id: &str, history: &Value, meta: Option<&JobMeta>) -> JobResult {
+    let entry = history.get(prompt_id);
+    let prompt_defs = entry
+        .and_then(|e| e.get("prompt"))
+        .and_then(|p| p.get(2))
+        .and_then(Value::as_object);
+    let mut images: Vec<JobImage> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
+    if let Some(outputs) = entry
+        .and_then(|e| e.get("outputs"))
+        .and_then(Value::as_object)
+    {
+        for (node_id, output) in outputs {
+            let node_title = prompt_defs
+                .and_then(|defs| defs.get(node_id))
+                .and_then(|n| n.get("_meta"))
+                .and_then(|m| m.get("title"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if let Some(list) = output.get("images").and_then(Value::as_array) {
+                for image in list {
+                    let Some(filename) = image.get("filename").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let subfolder = image
+                        .get("subfolder")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let kind = image
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("output")
+                        .to_owned();
+                    let path = view_path(filename, &subfolder, &kind);
+                    if images.iter().any(|existing| existing.path == path) {
+                        continue;
+                    }
+                    images.push(JobImage {
+                        filename: filename.to_owned(),
+                        subfolder,
+                        kind,
+                        path,
+                        node_title: node_title.clone(),
+                    });
+                }
+            }
+            for text in collect_texts(output) {
+                if !texts.contains(&text) {
+                    texts.push(text);
+                }
+            }
+        }
+    }
+    JobResult {
+        prompt_id: prompt_id.to_owned(),
+        images,
+        texts,
+        meta: meta.cloned(),
+    }
+}
+
+fn node_title(prompt: &ComfyPrompt, node_id: &str) -> String {
+    prompt
+        .get(node_id)
+        .and_then(|n| n.meta.as_ref())
+        .map(|m| m.title.clone())
+        .unwrap_or_else(|| node_id.to_owned())
+}
+
+/// 提交并等待一次生成（在 tokio runtime 上运行；事件通过 `AppEvent::Gen` 回传）。
+pub fn spawn_generation(
+    handle: &tokio::runtime::Handle,
+    base: String,
+    prompt: ComfyPrompt,
+    meta: JobMeta,
+    tx: Sender<AppEvent>,
+    ctx: egui::Context,
+) {
+    handle.spawn(async move {
+        let send = |event: GenEvent| {
+            let _ = tx.send(AppEvent::Gen(event));
+            ctx.request_repaint();
+        };
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .expect("build gen client");
+        let client_id = uuid::Uuid::new_v4().to_string();
+        let ws_base = base
+            .replacen("http://", "ws://", 1)
+            .replacen("https://", "wss://", 1);
+        let ws_url = format!("{ws_base}/comfy/ws?clientId={client_id}");
+        let (mut socket, _) = match tokio_tungstenite::connect_async(ws_url.as_str()).await {
+            Ok(pair) => pair,
+            Err(err) => {
+                send(GenEvent::Failed(format!("无法连接 ComfyUI WebSocket：{err}")));
+                return;
+            }
+        };
+        let payload = json!({ "prompt": prompt, "client_id": client_id });
+        let submitted = match http
+            .post(format!("{base}/comfy/api/prompt"))
+            .json(&payload)
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => resp.json::<Value>().await.ok(),
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                let body = resp.text().await.unwrap_or_default();
+                send(GenEvent::Failed(format!(
+                    "提交失败 HTTP {status}: {}",
+                    body.trim()
+                )));
+                return;
+            }
+            Err(err) => {
+                send(GenEvent::Failed(format!("提交失败：{err}")));
+                return;
+            }
+        };
+        let prompt_id = submitted
+            .as_ref()
+            .and_then(|v| v.get("prompt_id"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if prompt_id.is_empty() {
+            send(GenEvent::Failed("ComfyUI 没有返回 prompt_id".to_owned()));
+            return;
+        }
+        send(GenEvent::Submitted {
+            prompt_id: prompt_id.clone(),
+        });
+
+        let mut poll = tokio::time::interval(Duration::from_secs(1));
+        let mut finished = false;
+        while !finished {
+            tokio::select! {
+                message = socket.next() => {
+                    match message {
+                        Some(Ok(Message::Text(text))) => {
+                            let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
+                            let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
+                            let data = value.get("data").cloned().unwrap_or(Value::Null);
+                            let data_prompt = data.get("prompt_id").and_then(Value::as_str).unwrap_or("");
+                            match kind {
+                                "progress" => {
+                                    let node = data.get("node").and_then(Value::as_str).map(str::to_owned);
+                                    let title = node.as_deref().map(|n| node_title(&prompt, n));
+                                    send(GenEvent::Progress {
+                                        prompt_id: prompt_id.clone(),
+                                        node,
+                                        value: data.get("value").and_then(Value::as_f64).unwrap_or(0.0),
+                                        max: data.get("max").and_then(Value::as_f64).unwrap_or(1.0).max(1.0),
+                                        label: title.map(|t| format!("绘图: {t}")).unwrap_or_else(|| "绘图中".to_owned()),
+                                    });
+                                }
+                                "executing" if data_prompt == prompt_id => {
+                                    let node = data.get("node").and_then(Value::as_str).map(str::to_owned);
+                                    if let Some(node_id) = &node {
+                                        let title = node_title(&prompt, node_id);
+                                        send(GenEvent::Progress {
+                                            prompt_id: prompt_id.clone(),
+                                            node: node.clone(),
+                                            value: 0.0,
+                                            max: 1.0,
+                                            label: format!("正在执行 {title}"),
+                                        });
+                                    } else {
+                                        finished = true;
+                                    }
+                                }
+                                "execution_interrupted" if data_prompt == prompt_id => {
+                                    send(GenEvent::Interrupted);
+                                    return;
+                                }
+                                "execution_error" if data_prompt == prompt_id => {
+                                    let message = data
+                                        .get("exception_message")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("ComfyUI 执行失败")
+                                        .to_owned();
+                                    send(GenEvent::Failed(message));
+                                    return;
+                                }
+                                _ => {}
+                            }
+                        }
+                        Some(Ok(Message::Binary(bytes))) => {
+                            if bytes.len() > 8 {
+                                let image_type = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+                                let _ = image_type;
+                                if let Ok(image) = xyz_media::decode_image(&bytes[8..]) {
+                                    send(GenEvent::Preview { image });
+                                }
+                            }
+                        }
+                        Some(Ok(Message::Close(_))) | None | Some(Err(_)) => {
+                            finished = true;
+                        }
+                        _ => {}
+                    }
+                }
+                _ = poll.tick() => {
+                    if let Ok(resp) = http.get(format!("{base}/comfy/api/history/{prompt_id}")).send().await {
+                        if let Ok(history) = resp.json::<Value>().await {
+                            let has_outputs = history
+                                .get(&prompt_id)
+                                .and_then(|e| e.get("outputs"))
+                                .and_then(Value::as_object)
+                                .is_some_and(|o| !o.is_empty());
+                            if has_outputs {
+                                finished = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut result = JobResult {
+            prompt_id: prompt_id.clone(),
+            images: Vec::new(),
+            texts: Vec::new(),
+            meta: Some(meta.clone()),
+        };
+        for _ in 0..60 {
+            if let Ok(resp) = http.get(format!("{base}/comfy/api/history/{prompt_id}")).send().await {
+                if let Ok(history) = resp.json::<Value>().await {
+                    let parsed = parse_history(&prompt_id, &history, Some(&meta));
+                    if !parsed.images.is_empty() || !parsed.texts.is_empty() {
+                        result = parsed;
+                        break;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        send(GenEvent::Completed { result });
+    });
+}
+
+#[derive(Debug, Clone)]
+pub enum GenEvent {
+    Submitted {
+        prompt_id: String,
+    },
+    Progress {
+        prompt_id: String,
+        node: Option<String>,
+        value: f64,
+        max: f64,
+        label: String,
+    },
+    Preview {
+        image: ColorImage,
+    },
+    Completed {
+        result: JobResult,
+    },
+    Interrupted,
+    Failed(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_history_images_and_texts() {
+        let history = json!({
+            "p1": {
+                "prompt": [0, "p1", {"9": {"_meta": {"title": "Save Image"}}, "10": {"_meta": {"title": "Tagger"}}}],
+                "outputs": {
+                    "9": {"images": [
+                        {"filename": "a.png", "subfolder": "sub", "type": "output"},
+                        {"filename": "a.png", "subfolder": "sub", "type": "output"}
+                    ]},
+                    "10": {"tags": ["1girl", "solo"], "text": "1girl, solo"}
+                }
+            }
+        });
+        let result = parse_history("p1", &history, None);
+        assert_eq!(result.images.len(), 1);
+        assert_eq!(result.images[0].filename, "a.png");
+        assert_eq!(result.images[0].node_title.as_deref(), Some("Save Image"));
+        assert_eq!(
+            result.images[0].path,
+            "/comfy/api/view?filename=a.png&type=output&subfolder=sub"
+        );
+        assert_eq!(result.texts, vec!["1girl, solo", "1girl", "solo"]);
+    }
+
+    #[test]
+    fn single_char_arrays_join() {
+        let history = json!({"p": {"outputs": {"1": {"text": ["a", "b", "c"]}}}});
+        let result = parse_history("p", &history, None);
+        assert_eq!(result.texts, vec!["abc"]);
+    }
+
+    #[test]
+    fn read_combo_handles_old_and_new_formats() {
+        let old = json!({"N": {"input": {"required": {"x": [["a", "b"]]}}}});
+        assert_eq!(read_combo(&old, "N", "x", vec![]), vec!["a", "b"]);
+        let new = json!({"N": {"input": {"required": {"x": ["COMBO", {"options": ["c", "d"]}]}}}});
+        assert_eq!(read_combo(&new, "N", "x", vec![]), vec!["c", "d"]);
+        assert_eq!(
+            read_combo(&new, "N", "missing", vec!["z".into()]),
+            vec!["z"]
+        );
+    }
+
+    #[test]
+    fn job_title_formats_meta() {
+        let result = JobResult {
+            prompt_id: "abcdef123456".to_owned(),
+            images: vec![],
+            texts: vec![],
+            meta: Some(JobMeta {
+                label: "默认生图".to_owned(),
+                width: 832,
+                height: 1216,
+                steps: 20,
+                seed: 42,
+            }),
+        };
+        assert_eq!(result.title(), "默认生图 · 832×1216 · 20 步 · seed 42");
+    }
+}
+
+#[cfg(test)]
+mod worker_tests {
+    use super::*;
+    use axum::extract::ws::WebSocketUpgrade;
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use std::sync::mpsc::channel;
+
+    async fn mock_prompt() -> Json<Value> {
+        Json(json!({"prompt_id": "p1"}))
+    }
+
+    async fn mock_history() -> Json<Value> {
+        Json(json!({
+            "p1": {
+                "prompt": [0, "p1", {"9": {"_meta": {"title": "Save Image"}}}],
+                "outputs": {"9": {"images": [{"filename": "a.png", "subfolder": "", "type": "output"}]}}
+            }
+        }))
+    }
+
+    async fn mock_view() -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]));
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    async fn mock_ws(ws: WebSocketUpgrade) -> axum::response::Response {
+        ws.on_upgrade(|mut socket| async move {
+            use axum::extract::ws::Message as AxumMessage;
+            let _ = socket
+                .send(AxumMessage::Text(
+                    json!({"type": "progress", "data": {"value": 1, "max": 2, "node": "6", "prompt_id": "p1"}})
+                        .to_string()
+                        .into(),
+                ))
+                .await;
+            let _ = socket
+                .send(AxumMessage::Text(
+                    json!({"type": "executing", "data": {"node": null, "prompt_id": "p1"}})
+                        .to_string()
+                        .into(),
+                ))
+                .await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        })
+    }
+
+    #[test]
+    fn worker_submits_streams_progress_and_returns_result() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let listener = runtime.block_on(async {
+            tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap()
+        });
+        let port = listener.local_addr().unwrap().port();
+        let router = Router::new()
+            .route("/comfy/api/prompt", post(mock_prompt))
+            .route("/comfy/api/history/p1", get(mock_history))
+            .route("/comfy/api/view", get(mock_view))
+            .route("/comfy/ws", get(mock_ws));
+        runtime.spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        let (tx, rx) = channel();
+        let ctx = egui::Context::default();
+        let mut prompt = ComfyPrompt::new();
+        prompt.insert(
+            "6".to_owned(),
+            xyz_core::workflow::WfNode {
+                class_type: "KSampler".to_owned(),
+                inputs: serde_json::Map::new(),
+                meta: Some(xyz_core::workflow::WfMeta {
+                    title: "KSampler".to_owned(),
+                }),
+            },
+        );
+        let meta = JobMeta {
+            label: "默认生图".to_owned(),
+            width: 832,
+            height: 1216,
+            steps: 20,
+            seed: 42,
+        };
+        spawn_generation(
+            runtime.handle(),
+            format!("http://127.0.0.1:{port}"),
+            prompt,
+            meta,
+            tx,
+            ctx,
+        );
+        let mut events = Vec::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        let mut completed = None;
+        while std::time::Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(500)) {
+                Ok(AppEvent::Gen(event)) => {
+                    if let GenEvent::Completed { result } = &event {
+                        completed = Some(result.clone());
+                        break;
+                    }
+                    events.push(event);
+                }
+                Ok(_) => {}
+                Err(_) => {}
+            }
+        }
+        let result = completed.expect("generation completed");
+        assert_eq!(result.prompt_id, "p1");
+        assert_eq!(result.images.len(), 1);
+        assert_eq!(result.images[0].filename, "a.png");
+        assert_eq!(result.meta.as_ref().unwrap().label, "默认生图");
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, GenEvent::Submitted { prompt_id } if prompt_id == "p1")));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            GenEvent::Progress { label, .. } if label.contains("KSampler")
+        )));
+    }
+}

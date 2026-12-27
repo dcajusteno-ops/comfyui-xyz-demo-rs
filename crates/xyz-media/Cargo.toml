@@ -1,0 +1,10 @@
+[package]
+name = "xyz-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+egui.workspace = true
+image.workspace = true

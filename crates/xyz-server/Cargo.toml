@@ -1,0 +1,28 @@
+[package]
+name = "xyz-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+xyz-core = { path = "../xyz-core" }
+xyz-comfy = { path = "../xyz-comfy" }
+axum.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+include_dir.workspace = true
+sha2.workspace = true
+md-5.workspace = true
+base64.workspace = true
+uuid.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tower.workspace = true

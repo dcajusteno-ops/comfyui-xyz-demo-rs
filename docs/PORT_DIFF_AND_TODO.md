@@ -1,0 +1,110 @@
+# 移植差异与待办（视觉 / 行为近似项）
+
+> 记录 Rust 版与 Go + React 原版之间**有意为之的近似**与**待补齐项**；功能/布局/数据格式/HTTP 契约不变是硬约束，本文件只记视觉与实现层面的差异。
+> 配套：[UI_MIGRATION_PLAN.md](./UI_MIGRATION_PLAN.md) §6 · [VISUAL_GATE.md](./VISUAL_GATE.md) · [PORTING_ROADMAP.md](./PORTING_ROADMAP.md)
+
+## 1. 视觉近似项（S0.5 起）
+
+| # | 项 | 原版（React/CSS） | Rust 版 | 影响 | 计划 |
+|---|---|---|---|---|---|
+| V1 | 字体渲染 | 浏览器子像素抗锯齿 + Inter 首选 | egui 灰度抗锯齿 + 微软雅黑（系统无 Inter 时） | 字形边缘略粗/略细，文本宽度 ±1–2px | 可接受；S2.1 评估内置 Inter 子集 |
+| V2 | 阴影 | CSS `box-shadow` 多层模糊 | egui `Shadow` 单层近似 | 卡片/弹窗阴影略平 | S2.1 调参 |
+| V3 | 毛玻璃 | `backdrop-filter: blur()` 实时背景模糊 | 壁纸预模糊纹理 + 半透明填充（单次模糊） | 壁纸模式下玻璃质感近似 | S2.1/S2.20 |
+| V4 | 动画/过渡 | CSS transition/keyframes（14 个） | `animate_*` 插值近似；减少动效开关 | 时长/缓动略有差异 | 逐页签补齐 |
+| V5 | 图标栅格化 | 浏览器 SVG 矢量渲染 | resvg 48px 栅格 → 图集 → 线性缩放 | 大尺寸图标（>32pt）略软 | 需要时提高单元尺寸 |
+| V6 | 顶栏动作组 | 圆角胶囊容器 + 内嵌按钮 | 同结构，1px 边框/间距近似 | 差异像素约 8.8% | S2.2 精修 |
+| V7 | 输入框/按钮圆角与内边距 | CSS 精确值 | 8px/10px 近似，内边距 ±2px | 表单行高略有差异 | S2.1 对齐令牌 |
+| V8 | 滚动条 | 自定义细滚动条（4–8px） | egui 默认滚动条（原型隐藏） | 视觉差异 | S2.1 自绘 |
+| V9 | 响应式断点 | 1560/1280/1200/1180/1120/1100/980/900/760/700 | 原型仅实现 1280 单栏堆叠 | 中间宽度布局未细分 | S2.2 补齐 |
+
+## 2. 行为/功能待补齐（按切片）
+
+| # | 项 | 现状 | 计划切片 |
+|---|---|---|---|
+| B1 | 侧栏折叠动画（220↔64，0.3s） | 原型瞬时切换 | S2.2 |
+| B2 | 数字键 1–9 切页、Ctrl+↑/↓ 权重、空格摇奖 | 未实现 | S2.2+ |
+| B3 | 中文 IME 实机验证 | 未验证 | S2.2（微软拼音） |
+| B4 | 壁纸四层玻璃 / 主题面板 / 预置主题切换 | 仅内置明暗 + 4 套预置令牌 | S2.20 |
+| B5 | DWM 标题栏跟随主题 | S1.0 已实现（`dwm::load_persisted_appearance` + `apply`，窗口显示前着色）；主题切换实时更新待 S1.2/S2.20 | S1.2 / S2.20 |
+| B6 | 窗口尺寸/位置记忆、单实例、DPI Per-Monitor V2 | S1.0 已实现（外框尺寸记忆 + 主屏 95%/92% 钳制 + 居中、命名互斥体 + MessageBoxW、DPI V2→System 降级） | S1.8 补测试 |
+| B7 | 外置图片管理页 / 手机页 | 保留为服务端网页 | S2.23 |
+| B8 | 全部 16 页签功能 | 仅默认生图外壳静态原型 | S2.4–S2.22 |
+
+## 3. Phase 1（WebView2 壳）差异与待办（S1.0 起）
+
+| # | 项 | 现状 | 计划切片 |
+|---|---|---|---|
+| P1-1 | exe 图标 | S1.9 已用 `tauri-winres` 0.3.7（`crates/xyz-app/build.rs` + `appicon.ico`）嵌入图标资源，release exe 7/7 帧字节校验通过（Go 用 `rsrc`） | 已对齐（S1.9） |
+| P1-2 | `--web` banner | S1.8 已打印局域网地址（`xyz-platform::net::lan_addresses`，同机实测 4 条与 Go 一致） | 已对齐（S1.8） |
+| P1-3 | `window.openExternal` 注入 | Rust 始终注入（Go 仅在图片服务 URL 非空时 `Bind`）；Rust 侧仍只放行 `http://127.0.0.1:` / `http://localhost:`。S1.3 复核：图片服务在桌面/浏览器模式都会启动（`image_service: true`），`/xyz/images/service` 返回真实地址，始终注入可接受 | 已复核 |
+| P1-4 | WebView2 创建失败降级 | S1.8 已对齐 Go：降级浏览器模式时 `open_browser=false`（不自动开浏览器） | 已对齐（S1.8） |
+| P1-5 | 未实现路由 | S1.2–S1.7 已补齐全部后端路由（本地数据/图片管理器/示例图/代理/手机/NoobAI） | 已对齐 |
+| P1-6 | 宿主内存 | S1.12 复核：桌面空载 15 s 宿主 16.9 MB WS / 9.3 MB Private（启动 4 s 后 `SetProcessWorkingSetSize(-1,-1)` 修剪文件映射页，私有内存不变）；进程树 599.9 / 338.4 MB（Go 734.1 / 506.4）；加载 NoobAI 索引后宿主 61.4 / 49.8 MB | 已达标（S1.12） |
+| P1-7 | Go 壳测试移植 | S1.8 已移植 `winstate_test.go`（`window::load_window_size`）与 `TestAttachAndDetachDetection`（`dwm`）；`winchrome` 的 `ParseHex`/`ColorRef`/no-op 用例已在 S1.2 覆盖 | 已对齐（S1.8） |
+| P1-8 | 前端产物同步 | `assets/dist` 是源项目 `desktop-source/dist` 的副本（64 MB，3214 文件），由 `scripts/build-exe.ps1` 自动 `robocopy /MIR` 同步 | 每次前端变更后重跑 |
+| P1-9 | 窗口尺寸语义 | 已按 Go 外框语义换算（tao `with_inner_size` + 边框差值）；`window-state.json` 仅在尺寸变化时写入（与 Go 一致） | 已对齐 |
+| P1-10 | `/comfy/*` 归属 | 反代与 WS 透传当前在 `xyz-server::proxy`（原计划 `xyz-comfy::proxy`） | S1.5 评估迁移 |
+| P1-11 | JSON 语法错误文案 | 非法 JSON 的 500 错误文案来自 `serde_json`（如 `key must be a string at line 1 column 2`），Go 版来自 `encoding/json`；状态码与 `{success:false,error}` 结构一致，前端不会发送非法 JSON | 可接受；如需逐字对齐再映射 |
+| P1-12 | `.js` 内容类型 | Go 版在 Windows 经注册表返回 `application/javascript`（内置表为 `text/javascript; charset=utf-8`）；Rust 固定 `application/javascript` 以对齐本机 Go 输出 | 已对齐（S1.1 对拍 22/22） |
+| P1-13 | 静态目录列表 / 多段 Range | S1.1 已对齐 Go：目录无 `index.html` 输出 Go 风格列表；多段 Range 输出 `multipart/byteranges`（边界随机，格式/长度一致） | 已对齐 |
+| P1-14 | 壁纸 `ServeContent` 子集 | `GET /xyz/theme/wallpaper/<ref>` 已实现 HEAD / 单段 Range / 416 / `Last-Modified`；多段 Range 忽略回 200 全量，`If-Modified-Since` / `If-Range` 未实现（前端只当图片加载，不发这些头） | 可接受 |
+| P1-15 | 壁纸 404 头 | 对齐 Go：先设 `Content-Type`/`Cache-Control` 再 `SendJSON`，404 保留 `Cache-Control: private, max-age=31536000, immutable` | 已对齐 |
+| P1-16 | `fsBrowse` 错误文案 | 常见 Windows 错误码（2/3/5/267）映射为 Go 的英文 `zerrors_windows.go` 文案（Rust `io::Error` 默认是系统 UI 语言）；其余错误码回退为去掉 `(os error N)` 的本地化消息 | 常见路径已对齐 |
+| P1-17 | `anima/image` 上游网络错误文案 | 连接失败/超时的 502 `error` 来自 `reqwest`（Go 来自 `net/http`），状态码与结构一致；白名单/重定向/非图片/超 20 MB 文案逐字对齐 | 可接受 |
+| P1-18 | 窗口外观 web 模式 | 对齐 Go：`Chrome == nil` 时 GET 恒返回零值外观、POST 不落盘（TS stub 会记住 lastAppearance） | 已对齐 Go |
+| P1-19 | 启动器图标提取失败文案 | PowerShell 脚本与 Go 相同；失败时 `图标提取失败: exit status N: <输出>`（Go 的 `%v` 为 `exit status N`） | 已对齐 |
+| P1-20 | 外置页面 `Content-Length` | Rust 显式设置 `Content-Length`；Go `serveApp` 的 `w.Write(data)` 对 2058 字节 body 走 chunked（无 `Content-Length`）。状态码/头/正文一致，仅传输编码不同 | 可接受 |
+| P1-21 | 回收站注入 | `xyz-server::imagemgr::RecycleBin` trait 解耦平台；`xyz-app` 注入 `xyz-platform::recycle`（`SHFileOperationW`）。未注入时（单测 / `build_router` 测试）按非 Windows 语义逐条报错「仅 Windows 支持回收站」，绝不降级永久删除 | 已对齐（`xyz-app` 两种模式都注入） |
+| P1-22 | 回环校验 | 依赖 `ConnectInfo<SocketAddr>`（`serve()` 改用 `into_make_service_with_connect_info`）；缺失对端地址时 fail-closed 403（Go `httptest` 默认 192.0.2.1 也是非回环） | 已对齐 |
+| P1-23 | JSON 字段顺序 | `ImageEntry`（name/size/mtime）与 `FailedFile`（path/error）用 `serde_json::to_string` 手拼外层排序 JSON，保留结构体字段顺序（`json!` 会把结构体转成 BTreeMap 排序） | 已对齐（对拍 47/47） |
+| P1-24 | `os` 错误文案 | `xyz-server::gopath` 映射 Go 英文 errno（2/3/5/32/33/80/112/123/145/183/206/267），`open`/`remove`/`mkdir`/`readdir` 文案与 Go 一致；`ImageService` 用独立线程 + current-thread tokio runtime（Go 用 goroutine） | 已对齐 |
+| P1-25 | 416 响应头 | 对齐 Go 1.26 `serveError`：416 清掉 `Cache-Control`/`ETag`/`Last-Modified`/`Content-Encoding`，仅 noOverlap 带 `Content-Range: bytes */N` | 已对齐 |
+| P1-26 | 子树路由 | 主路由补 `/api/ui-state/{*rest}`（Go 注册 `/api/ui-state/` 子树）；`/xyz/images/{config,browse,file,delete}` 补尾斜杠与 `{*rest}` 子树匹配（`/service` 仅精确路径，与 Go 一致） | 已对齐 |
+| P1-27 | `send_error_for` 语义 | 改为对齐 Go `SendError`：仅 `BodyError::TooLarge`（413）与 `StatusError` 覆盖状态码，其余（含 JSON 语法错误）用 fallback；imagemgr 用 fallback 400，其余路由仍 500（行为不变） | 已对齐 |
+| P1-28 | `force-download` 的 `result` | Go `waitActive` 存在竞态：任务结束时 `runDownloadJob` 先清空 `active`，`waitActive` 下一轮读到 `active == nil` 就返回空 `results`，所以 Go exe 的 `result` 实际几乎总是 `{}`；Rust 在任务结束时保留 `last_results`，确定性返回每个模型的 `DownloadResult`（字段顺序与 `files`/`errors` 的 `null` 语义与 Go 结构体一致；前端只读 `success`/`error`，不依赖 `result`）。对拍脚本对 `result` 归一化后 49/49 一致 | 有意改进（对齐 TS SSOT 与 Go 意图） |
+| P1-29 | `comfy_get_json` 错误文案 | 网络/DNS/JSON 解析错误文案来自 `reqwest`/`serde_json`（Go 来自 `net/http`/`encoding/json`）；状态码与 `{success:false,error}` 结构一致；非 200 文案 `<endpoint> <status>: <body 前 200 字节>` 逐字对齐；非对象 JSON 文案 `json: cannot unmarshal <kind> into Go value of type map[string]interface {}` 对齐 | 可接受（与 P1-11 同类） |
+| P1-30 | `assert_public_media_host` 文案 | 私网拦截 `Blocked media host resolving to a private address: <host> → <ip>` 逐字对齐（IPv4-mapped IPv6 归一化为点分 IPv4）；DNS 失败 `DNS lookup failed for <host>: <err>`（Go 的 `%w` 为 `lookup <host> on <server>: ...`）；10 s 超时 | 可接受 |
+| P1-31 | 静态兜底未知尾斜杠路径 | S1.1 误实现为 301 `../<base>`；S1.4 对拍发现 Go `FileServer` 对不存在的尾斜杠路径返回 404 `404 page not found\n`（`path.Clean` 后 Open 失败），已修正并补单测；`/xyz/example-image-files/`、`/xyz/lora/extract-metadata/` 因此与 Go 一致落到静态 404 | 已对齐（S1.4 修正） |
+| P1-32 | `os.Stat` 错误文案 | Go 在 Windows 的 `os.Stat` 错误 op 是 `GetFileAttributesEx`（不是 `stat`）；示例图文件 500 文案已对齐为 `GetFileAttributesEx <path>: The system cannot find the file specified.` | 已对齐（对拍 49/49） |
+| P1-33 | HTTPS 支持 | `reqwest` 启用 `native-tls`（Windows `schannel`）：修复 S1.2 `/xyz/anima/image` 之前无 TLS 的问题，并支持示例图从 civitai 等 HTTPS 源下载；实测 `/xyz/anima/image?url=https://cdn.donmai.us/` 返回上游 403（TLS 握手成功） | 已修复（S1.4） |
+| P1-34 | 示例图路由注册 | 与 Go 一致：`/xyz/lora/extract-metadata`、`/xyz/example`、`/xyz/example-images`、`/xyz/example-image-files` 仅精确路径；`/xyz/example/` 与 `/xyz/example-images/` 为子树（`{*rest}`）；`/xyz/example-images/file/*` 在子树内由 `serve_example_file` 处理 | 已对齐 |
+| P1-35 | 反代归属 | `xyz-server::proxy` 迁入 `xyz-comfy::proxy`（`xyz-server` 以 `pub use xyz_comfy::proxy` 兼容旧路径）；`ComfyProxy::call` 用 8 s 超时 client 对齐 Go `http.Client{Timeout: 8s}`；`AliyunProxy` 目标默认 `https://mt.cn-hangzhou.aliyuncs.com`（`AppConfig.aliyun_url` 可覆盖，仅测试用） | 已对齐（对拍 17/17） |
+| P1-36 | 尾斜杠重定向 | Go `ServeMux` 对 `/comfy`、`/proxy/aliyun`（注册了 `/x/` 子树）返回 307 + `Location: /x/`（保留查询串），GET/HEAD 带 `text/html; charset=utf-8`，GET 带 `<a href="...">Temporary Redirect</a>.\n\n`；Rust 以 `slash_redirect_handler` 逐字对齐（含 HTML 转义） | 已对齐（对拍 17/17） |
+| P1-37 | `DELETE /comfy/api/queue` JSON 归一化 | 对齐 Go：非对象 JSON（数组/字符串/数字/布尔/非法）→ 400 `队列请求不是合法 JSON`；对象重新序列化（键排序、紧凑）；`null` 转发 `null`；`POST /comfy/api/queue` 非法 JSON 原样转发 | 已对齐（对拍 17/17） |
+| P1-38 | 手机生图详情/成图路径 | Go 与 TS 均把 `/api/mobile/gen/<segments[3]>` 当任务 id（`/api/mobile/gen/<id>`、`/api/mobile/gen/<id>/image/<index>`）；前端 `MobileGenPanel` 调用 `/api/mobile/gen/tasks/:id` 在 Go 与 Rust 下都返回 404 `任务不存在`（源项目既有前后端不一致）。Rust 按 Go 语义实现（ROUTE_CONTRACT 同），未擅自加别名；如需修复应同时改源项目前端与后端 | 已对齐 Go（记录源项目既有问题） |
+| P1-39 | 手机联动网络/JSON 错误文案 | `DoJSON` 的网络/JSON 解析错误文案来自 `reqwest`/`serde_json`（Go 来自 `net/http`/`encoding/json`）；业务错误文案（`ComfyUI 请求失败（<url> → <status>）`、`上传图片到 ComfyUI 失败（…）`、`无法连接 ComfyUI（/object_info 不可达）`、`ComfyUI 未返回 prompt_id`、`ComfyUI 执行失败`、`识别超时（180 秒内未完成）`、`识别完成但未解析到 tags`、`生成完成但未解析到图片`、`生成超时（300 秒内未完成）`、`读取成图失败（…）`、`任务不存在`、`成图不存在（任务可能尚未完成）`、`排队任务已达上限（N），请稍后再试`、`提示词不能为空`、`提示词过长（上限 4000 字符）`、`请求体必须是合法 JSON`、`请求体过大`、`params 字段必须是合法 JSON`、`缺少图片字段（image）`、`图片大小需在 1B ~ 20MB 之间`、`图片过大，上限 20MB`、`请求必须为 multipart/form-data`）逐字对齐 | 已对齐（对拍 31/31） |
+| P1-40 | `LanIP` 实现 | `xyz-platform::net::lan_ip` 用 `GetAdaptersAddresses` 枚举已启用非回环网卡 IPv4，再走 `xyz_core::mobile::pick_lan_ip`（与 Go `net.Interfaces` + `PickLanIP` 规则一致；网卡枚举顺序可能不同，同机实测一致）；`xyz-server` 未注入时用 UDP connect 兜底（测试用） | 已对齐（同机实测 192.168.13.1） |
+| P1-41 | `negativePrompt` 截断 | 与 Go 一致按字节截断到 4000，可能切开 UTF-8 多字节字符：Rust 用 `from_utf8_lossy` 产出 U+FFFD（与 Go JSON 编码无效字节的行为一致） | 已对齐 |
+| P1-42 | SSE 心跳与断开清理 | Go 用 goroutine + ticker + `r.Context().Done()`；Rust 用后台线程每 20 s 向无界 channel 广播 `: heartbeat\n\n`，客户端断开后由发送失败在广播/心跳时清理；首帧 `retry: 3000\n\n` 与事件格式 `event: task-updated\ndata: <json>\n\n` 逐字对齐 | 已对齐（对拍 31/31） |
+| P1-43 | NoobAI JSON 错误文案 | `请求格式无效: <err>` 中的 `<err>` 来自 `serde_json`（如 `invalid type: string "abc", expected i64`），Go 来自 `encoding/json`（如 `json: cannot unmarshal string into Go struct field Settings.seed of type int`）；状态码与 `{ok:false,error}` 结构一致，前端只展示错误文本；对拍脚本对 `请求格式无效` 前缀做归一化 | 可接受（与 P1-11 同类） |
+| P1-44 | `artist_index` 同 post_count 排序 | Go `ArtistIndexRows` 由 map 迭代 + 不稳定排序得到，同 `post_count` 顺序不确定（Go 自身多次运行也不同）；Rust 按 `(post_count desc, tag asc)` 确定性排序。影响 `roll` 的 `artist_pick` + `scope=all` 与 `artist_search?scope=all&sort=hot` 的同分项顺序；对拍对 `roll artist pick all` 只比结构、对 `artist_search all hot` 归一化排序 | 有意改进（确定性） |
+| P1-45 | `artist_thumb` 磁盘缓存响应头 | Go 磁盘缓存分支走 `http.ServeFile`（带 `Last-Modified`/`Accept-Ranges`/`Content-Length`）；Rust 直接返回 `image/webp` + `Cache-Control: public, max-age=31536000, immutable` + body（无 `Last-Modified`/`Accept-Ranges`）。前端只当图片加载，无影响 | 可接受 |
+| P1-46 | NoobAI 静态资源 MIME 表 | `mime_by_ext` 按本机 Go `mime.TypeByExtension` 探测值（`.js` → `application/javascript`、`.css` → `text/css; charset=utf-8`、`.html`/`.htm` → `text/html; charset=utf-8`、`.webp`/`.json`/`.svg`/`.png`/`.ico`/`.txt`）；未列出的扩展名回退 `application/octet-stream`（Go 会查注册表） | 已对齐（对拍 177/177） |
+| P1-47 | `gen/open-images` 打开方式 | `open_url` 通过 `AppConfig` 注入（测试 mock；`xyz-app` 注入 `xyz_platform::shell::open_external_local`，仅放行 127.0.0.1/localhost）；未注入时返回 `打开图片管理失败: 未配置打开方式`；打开失败文案 `打开图片管理失败: <err>`（`<err>` 来自平台/注入实现，Go 为 `ShellExecute` 错误） | 已对齐（Rust 集成测试覆盖 mock/失败/未配置） |
+| P1-48 | safetensors 读取错误文案 | `读取失败：<io err>` / `不是有效的 safetensors 文件` / `表头长度异常` / `表头读取不完整` / `表头不是合法 JSON` 逐字对齐 Go；`<io err>` 来自 Rust `std::io::Error`（Go 为 `open <path>: ...`） | 可接受 |
+| P1-49 | NoobAI 索引懒加载 | Go 启动即加载全量角色/画师索引；Rust 懒加载（`OnceLock`，首次 `health`/搜索/`roll` 需要时加载），`/api/health` 会触发加载以保证 counts 与 Go 一致；启动后未访问 NoobAI 面板时宿主内存显著更低（Rust 29.5 MB WS / 5.9 MB Private vs Go 87.7 / 111.9 MB；加载索引后 Rust 72.0 / 46.4 MB） | 有意改进（内存） |
+| P1-50 | 路径清理重定向状态码 | Go 1.26 exe 对 `/api//health`、`/js/../index.html` 返回 **307 Temporary Redirect**（GET 带 `text/html; charset=utf-8` + `<a href="...">Temporary Redirect</a>.\n\n`，POST 空 body 无 `Content-Type`，保留查询串）；Rust `clean_path_middleware` 逐字对齐（含 HTML 转义） | 已对齐（对拍 177/177） |
+| P1-51 | `gen/start` 竞态与慢生成 | Go 的 gen job 在 mock 立即返回 history 时几十毫秒完成；Rust 用 `tokio::spawn` 在 current_thread runtime 上运行，时序略有差异；对拍脚本移除「立即再 start」竞态步骤，「正在生成中」与 interrupt 由 Rust 集成测试用慢 mock 覆盖 | 已对齐（集成测试覆盖） |
+| P1-52 | `artist_search` 空结果 `artists: null` | Go 在 `q != ""` 且无命中时 `hits` 为 nil 切片 → `null`；Rust 用 `Option<Vec<&Artist>>` 对齐（有 style 过滤时 Go 的 `filtered` 非 nil → `[]`） | 已对齐（对拍 177/177） |
+
+| P2-1 | 壁纸毛玻璃 | CSS `backdrop-filter: blur()` 实时模糊 → 壁纸加载时降采样 4× + 两次盒式模糊（单次预模糊纹理，GPU 双线性放大）；`saturate(1.12)` 未实现；四层（壁纸+压暗 / `wallpaper-base` / `surface-glass` / `surface-solid`）令牌与派生公式逐项对齐 `derivePaletteVars` | 近似（记录） |
+| P2-2 | 阴影/渐变 | `box-shadow` 用 egui `Shadow`（模糊半径近似）；品牌图标渐变用纯 accent 填充 + 边框近似；`linear-gradient` 未做 | 近似（记录） |
+| P2-3 | 标题栏取色 | `deriveWindowAppearance` 的壁纸顶部条带取样：原生 UI 取图片顶部 5% 高、中间 60% 宽的平均色（未按 fit 映射视口条带）；其余（topbar alpha 合成、对比度选字色、border 色、windowChrome 关闭复位）逐项对齐 | 近似（记录） |
+| P2-4 | 主题切换动画 | CSS View Transition 圆形扩散未实现（直接切换）；`prefers-reduced-motion` 未接系统设置 | 近似（记录） |
+| P2-5 | 图片格式 | 原生解码 png/jpeg/webp/gif（首帧）；avif 壁纸与视频预览（LoRA 示例视频）不解码，后续切片以占位/外部打开处理 | 近似（记录） |
+| P2-6 | 字体 | 微软雅黑 mmap（Regular/Bold）+ Segoe UI + Consolas；未内置 Noto Sans SC 子集兜底（目标机缺雅黑时回退 egui 内置字体）；字形图集按 egui 默认增长 | 近似（记录） |
+| P2-7 | 顶栏连接状态文案 | 原生 UI 显示 `在线 {version}`（与 React 源码一致）；基线截图未显示版本文字（采集时 mock 差异），以源码为准 | 可接受 |
+| P2-8 | 主题面板（S2.2 过渡版） | S2.2 仅提供明暗切换 + 主题库切换；调色板编辑 / 壁纸上传与 URL / 标题栏模式 / 主题复制删除在 S2.20 补齐 | 待 S2.20 |
+
+| P2-9 | 预设导出/导入 | 原生 UI 用剪贴板（导出复制 JSON、导入读剪贴板文本）替代浏览器文件下载/上传；JSON 结构（`{version, exportedAt, presets}`）与前端一致 | 近似（记录） |
+| P2-10 | 参考图上传 | `rfd` 原生文件对话框 → multipart 上传 `/comfy/api/upload/image`；局部重绘遮罩编辑器（MaskEditorModal）与拖放上传未迁移（S2.4 仅整图/裁剪/拉伸） | 待补（遮罩编辑器） |
+| P2-11 | 输出面板「作为输入图」/对比 | 结果画廊 + 预览 + 灯箱已迁移；「作为输入图」下拉与「对比基础图像」按钮待后续切片（S2.5+ 面板联动时补） | 待补 |
+| P2-12 | 预设应用校验 | 前端 `applySnapshot` 会校验 checkpoint 是否在可用列表并保留当前模型；原生 UI 直接反序列化快照（checkpoint 不在列表时仍写入，ComfyUI 提交会报错） | 近似（记录） |
+| P2-13 | 生成进度条 | WS 进度/预览帧/中断/失败与前端同源；`executed` 节点的中间结果合并（多节点文本）未做，统一以 history 解析结果为准 | 近似（记录） |
+| P2-14 | 图片加载 | 输出图经 `/comfy/api/view` 后台线程拉取 → `xyz-media` 解码 → 128 MB LRU 纹理缓存；无磁盘缓存 | 近似（记录） |
+
+## 4. 工程备注
+
+- **纹理策略**：每张独立 GL 纹理在部分驱动上约 0.8 MB 私有内存；图标已改单张图集（S0.5）。`xyz-media` 的缩略图/预览纹理需合并到图集或限制数量 + LRU（S2.1 定稿）。
+- **默认字体**：关闭 eframe `default_fonts`，只 mmap 系统字体；若目标机器缺少微软雅黑需内置 Noto Sans SC 子集兜底（S2.1）。
+- **截图模式**：`--shots` 使用原生 DPI（1.5）渲染，与基线 1578×945 对齐；`--size 1600x1000` 用于三栏布局验收。
