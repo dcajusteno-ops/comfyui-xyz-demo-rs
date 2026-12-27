@@ -17,6 +17,7 @@ use xyz_ui::widgets::{ToastKind, ToastStack};
 use crate::api::{spawn_task, LocalApi};
 use crate::generation::{self, GenEvent, JobResult, Options};
 use crate::screens::default::DefaultTabState;
+use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::tabs::TabId;
 
 pub const KEY_ACTIVE_TAB: &str = "comfyui_active_tab";
@@ -136,6 +137,13 @@ pub enum AppEvent {
     },
     ReferenceUploaded(Result<String, String>),
     Wildcards(BTreeMap<String, Vec<String>>),
+    NotesLoaded(Result<Value, String>),
+    NotesSaved {
+        silent: bool,
+        edit_seq: u64,
+        outcome: NotesSaveOutcome,
+    },
+    NoteImage(Result<String, String>),
 }
 
 pub struct AppState {
@@ -170,6 +178,7 @@ pub struct AppState {
     pub pending_images: HashSet<String>,
     pub lightbox: Option<String>,
     pub wildcards: BTreeMap<String, Vec<String>>,
+    pub notes: NotesState,
 }
 
 impl AppState {
@@ -212,6 +221,7 @@ impl AppState {
             pending_images: HashSet::new(),
             lightbox: None,
             wildcards: BTreeMap::new(),
+            notes: NotesState::default(),
         }
     }
 
@@ -323,6 +333,170 @@ impl AppState {
 
     pub fn upload_reference_image(&mut self, ctx: &Context, path: std::path::PathBuf) {
         crate::screens::default::spawn_upload_reference(ctx, self, path);
+    }
+
+    /// 进入记事本页签：拉取 `/api/notes`（每次进入都刷新，对齐前端 `useEffect([tab])`）。
+    pub fn open_notes(&mut self, ctx: &Context) {
+        self.notes.loading = true;
+        self.notes.loaded = false;
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            AppEvent::NotesLoaded(api.get_json("/api/notes"))
+        });
+    }
+
+    /// 保存笔记：空列表且服务端从未有过数据（revision 0）时跳过；409 走冲突分支。
+    pub fn save_notes(&mut self, ctx: &Context, silent: bool) {
+        if self.notes.notes.is_empty() && self.notes.revision == 0 {
+            return;
+        }
+        let payload = json!({
+            "notes": self.notes.notes.iter().map(NoteItem::to_value).collect::<Vec<_>>(),
+            "baseRevision": self.notes.revision,
+        });
+        let edit_seq = self.notes.edit_seq;
+        self.notes.saving = true;
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            let outcome = match api.post_json_status("/api/notes", &payload) {
+                Ok((409, value)) => NotesSaveOutcome::Conflict {
+                    revision: value.get("revision").and_then(Value::as_i64),
+                },
+                Ok((status, value)) if (200..300).contains(&status) => {
+                    if value.get("success").and_then(Value::as_bool) == Some(false) {
+                        NotesSaveOutcome::Failed(
+                            value
+                                .get("error")
+                                .and_then(Value::as_str)
+                                .unwrap_or("保存失败")
+                                .to_owned(),
+                        )
+                    } else {
+                        NotesSaveOutcome::Saved {
+                            revision: value.get("revision").and_then(Value::as_i64),
+                        }
+                    }
+                }
+                Ok((status, value)) => NotesSaveOutcome::Failed(format!("HTTP {status}: {value}")),
+                Err(err) => NotesSaveOutcome::Failed(err),
+            };
+            AppEvent::NotesSaved {
+                silent,
+                edit_seq,
+                outcome,
+            }
+        });
+    }
+
+    /// 每帧调用：进入记事本页签时自动加载；2s 防抖自动保存；保存中状态超时复位。
+    pub fn tick_notes(&mut self, ctx: &Context, now: f64) {
+        if self.notes.saving && self.notes.saving_until > 0.0 && now > self.notes.saving_until {
+            self.notes.saving = false;
+            self.notes.saving_until = 0.0;
+        }
+        if self.active_tab == TabId::Notes && !self.notes.loaded && !self.notes.loading {
+            self.open_notes(ctx);
+        }
+        if self.notes.dirty && now - self.notes.last_edit >= notes::AUTOSAVE_SECS {
+            self.notes.dirty = false;
+            self.save_notes(ctx, true);
+        }
+    }
+
+    /// 离开记事本页签：立即落盘 2s 防抖窗口内的末次编辑。
+    pub fn leave_notes(&mut self, ctx: &Context) {
+        if self.notes.dirty {
+            self.notes.dirty = false;
+            self.save_notes(ctx, true);
+        }
+    }
+
+    /// 压缩并追加附件图（最长边 400px JPEG data URL）。
+    pub fn add_note_image(&mut self, ctx: &Context, path: std::path::PathBuf) {
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = std::fs::read(&path)
+                .map_err(|err| err.to_string())
+                .and_then(|bytes| {
+                    xyz_media::compress_data_url(
+                        &bytes,
+                        notes::IMAGE_MAX_SIDE,
+                        notes::IMAGE_QUALITY,
+                    )
+                });
+            let _ = tx.send(AppEvent::NoteImage(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn handle_notes_loaded(&mut self, result: Result<Value, String>, now: f64) {
+        self.notes.loading = false;
+        self.notes.loaded = true;
+        match result.and_then(|value| notes::parse_notes_response(&value)) {
+            Ok((list, revision)) => {
+                self.notes.notes = list;
+                self.notes.revision = revision;
+                let active_valid = self
+                    .notes
+                    .active_id
+                    .as_ref()
+                    .is_some_and(|id| self.notes.notes.iter().any(|n| &n.id == id));
+                if !active_valid {
+                    self.notes.active_id = self.notes.notes.first().map(|n| n.id.clone());
+                }
+            }
+            Err(err) => self.push_toast(ToastKind::Error, "加载笔记失败", err, now),
+        }
+    }
+
+    fn handle_notes_saved(
+        &mut self,
+        silent: bool,
+        edit_seq: u64,
+        outcome: NotesSaveOutcome,
+        now: f64,
+    ) {
+        match outcome {
+            NotesSaveOutcome::Saved { revision } => {
+                if let Some(rev) = revision {
+                    self.notes.revision = rev;
+                }
+                if edit_seq == self.notes.edit_seq {
+                    self.notes.dirty = false;
+                }
+                self.notes.saving_until = now + 0.8;
+                if !silent {
+                    self.push_toast(ToastKind::Success, "笔记已保存", "", now);
+                }
+            }
+            NotesSaveOutcome::Conflict { revision } => {
+                if let Some(rev) = revision {
+                    self.notes.revision = rev;
+                }
+                self.notes.dirty = true;
+                self.notes.last_edit = now;
+                self.notes.saving_until = now + 0.8;
+                if !silent || now - self.notes.last_conflict_toast > notes::CONFLICT_TOAST_INTERVAL
+                {
+                    self.notes.last_conflict_toast = now;
+                    self.push_toast(
+                        ToastKind::Error,
+                        "笔记保存冲突",
+                        "笔记已在其他窗口被修改；本窗口的下一次保存将覆盖远端内容",
+                        now,
+                    );
+                }
+            }
+            NotesSaveOutcome::Failed(err) => {
+                self.notes.dirty = true;
+                self.notes.last_edit = now;
+                self.notes.saving_until = now + 0.8;
+                if !silent {
+                    self.push_toast(ToastKind::Error, "保存笔记失败", err, now);
+                }
+            }
+        }
     }
 
     pub fn ensure_image(&mut self, ctx: &Context, path: &str) {
@@ -596,6 +770,27 @@ impl AppState {
                 self.push_toast(ToastKind::Error, "参考图上传失败", err, now)
             }
             AppEvent::Wildcards(map) => self.wildcards = map,
+            AppEvent::NotesLoaded(result) => self.handle_notes_loaded(result, now),
+            AppEvent::NotesSaved {
+                silent,
+                edit_seq,
+                outcome,
+            } => self.handle_notes_saved(silent, edit_seq, outcome, now),
+            AppEvent::NoteImage(result) => match result {
+                Ok(data_url) => {
+                    let mut added = false;
+                    if let Some(note) = self.notes.active_mut() {
+                        if note.images.len() < notes::MAX_IMAGES_PER_NOTE {
+                            note.images.push(data_url);
+                            added = true;
+                        }
+                    }
+                    if added {
+                        self.notes.touch(now);
+                    }
+                }
+                Err(err) => self.push_toast(ToastKind::Error, "添加图片失败", err, now),
+            },
         }
     }
 }
@@ -832,5 +1027,96 @@ mod tests {
         assert_eq!(tint.r, 100.0);
         assert_eq!(tint.g, 150.0);
         assert_eq!(tint.b, 200.0);
+    }
+}
+
+#[cfg(test)]
+mod notes_tests {
+    use super::*;
+    use axum::routing::post;
+    use axum::{Json, Router};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn notes_save_handles_conflict_then_success() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let listener = runtime.block_on(async {
+            tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap()
+        });
+        let port = listener.local_addr().unwrap().port();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls2 = calls.clone();
+        let router = Router::new().route(
+            "/api/notes",
+            post(move |Json(body): Json<Value>| {
+                let calls = calls2.clone();
+                async move {
+                    let n = calls.fetch_add(1, Ordering::SeqCst);
+                    let base = body
+                        .get("baseRevision")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(-1);
+                    if n == 0 {
+                        (
+                            axum::http::StatusCode::CONFLICT,
+                            Json(json!({"success": false, "error": "conflict", "revision": 5})),
+                        )
+                    } else {
+                        assert_eq!(base, 5);
+                        (
+                            axum::http::StatusCode::OK,
+                            Json(json!({"success": true, "revision": 6})),
+                        )
+                    }
+                }
+            }),
+        );
+        runtime.spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        let api = LocalApi::new(format!("http://127.0.0.1:{port}"));
+        let mut state = AppState::new(api, runtime.handle().clone(), false);
+        state.notes.notes.push(NoteItem {
+            id: "n1".to_owned(),
+            title: "标题".to_owned(),
+            content: "正文".to_owned(),
+            updated_at: 1,
+            tags: vec!["工作".to_owned()],
+            images: Vec::new(),
+        });
+        state.notes.dirty = true;
+        state.notes.edit_seq = 1;
+        let ctx = egui::Context::default();
+        state.save_notes(&ctx, true);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut conflict_seen = false;
+        while std::time::Instant::now() < deadline {
+            match state.rx.try_recv() {
+                Ok(event @ AppEvent::NotesSaved { .. }) => {
+                    state.handle_event(&ctx, event, 10.0);
+                    if !conflict_seen {
+                        assert_eq!(state.notes.revision, 5);
+                        assert!(state.notes.dirty);
+                        conflict_seen = true;
+                        state.notes.last_edit = 0.0;
+                        state.save_notes(&ctx, true);
+                    } else {
+                        break;
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        }
+        assert!(conflict_seen);
+        assert_eq!(state.notes.revision, 6);
+        assert!(!state.notes.dirty);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 }

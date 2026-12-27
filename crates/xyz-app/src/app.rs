@@ -123,13 +123,19 @@ impl XyzApp {
         }
     }
 
-    fn set_tab(&mut self, tab: TabId) {
+    fn set_tab(&mut self, ctx: &Context, tab: TabId) {
         if self.state.active_tab != tab {
+            if self.state.active_tab == TabId::Notes {
+                self.state.leave_notes(ctx);
+            }
             self.state.active_tab = tab;
             self.state.persist(
                 KEY_ACTIVE_TAB,
                 serde_json::Value::String(tab.id().to_owned()),
             );
+            if tab == TabId::Notes {
+                self.state.open_notes(ctx);
+            }
         }
     }
 
@@ -179,7 +185,7 @@ impl XyzApp {
                 _ => continue,
             };
             if let Some(tab) = DIGIT_TABS.get(digit - 1) {
-                self.set_tab(*tab);
+                self.set_tab(ctx, *tab);
             }
         }
     }
@@ -343,7 +349,7 @@ impl XyzApp {
                     );
                 }
                 if let Some(tab) = clicked_tab {
-                    self.set_tab(tab);
+                    self.set_tab(&ctx, tab);
                 }
 
                 // 底部：主题 / 收起
@@ -764,7 +770,8 @@ impl XyzApp {
             .frame(Frame::new().fill(fill).inner_margin(Margin::ZERO))
             .show(ui, |ui| {
                 let rect = ui.max_rect();
-                let full_width = self.state.active_tab.is_full_width();
+                let full_width = self.state.active_tab.is_full_width()
+                    || (self.state.active_tab == TabId::Notes && self.state.notes.wide);
                 let margin = if wallpaper_on { 12.0 } else { 0.0 };
                 let inner = rect.shrink(margin);
                 if stacked {
@@ -1388,6 +1395,7 @@ impl eframe::App for XyzApp {
         }
         self.frames += 1;
         self.pump_events(&ctx, now);
+        self.state.tick_notes(&ctx, now);
         self.handle_shortcuts(&ctx);
 
         // 壁纸层（背景层，面板半透明叠在上面）

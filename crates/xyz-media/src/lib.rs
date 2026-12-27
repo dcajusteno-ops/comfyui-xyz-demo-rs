@@ -4,7 +4,9 @@
 //! 解码只支持 png / jpeg / webp / gif（首帧）；avif 与视频预览不在原生解码范围（记录在 PORT_DIFF）。
 
 pub mod cache;
+pub mod data_url;
 pub mod decode;
 
 pub use cache::{TextureCache, DEFAULT_TEXTURE_BUDGET};
+pub use data_url::{compress_data_url, decode_data_url};
 pub use decode::{decode_file, decode_image, image_to_color_image};

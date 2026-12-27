@@ -102,6 +102,10 @@
 | P2-12 | 预设应用校验 | 前端 `applySnapshot` 会校验 checkpoint 是否在可用列表并保留当前模型；原生 UI 直接反序列化快照（checkpoint 不在列表时仍写入，ComfyUI 提交会报错） | 近似（记录） |
 | P2-13 | 生成进度条 | WS 进度/预览帧/中断/失败与前端同源；`executed` 节点的中间结果合并（多节点文本）未做，统一以 history 解析结果为准 | 近似（记录） |
 | P2-14 | 图片加载 | 输出图经 `/comfy/api/view` 后台线程拉取 → `xyz-media` 解码 → 128 MB LRU 纹理缓存；无磁盘缓存 | 近似（记录） |
+| P2-15 | 记事本正文编辑 | 前端 `RichTextEditor`（contenteditable HTML）→ 原生端纯文本 `text_area`；已有笔记中的 HTML 内容原样显示/保存（不解析标签），新建笔记保存为纯文本 | 近似（记录） |
+| P2-16 | 记事本离开落盘 | 前端 `beforeunload` 用 `sendBeacon` 兜底；原生端在切换页签时立即保存，进程被强杀时 2s 防抖窗口内的末次编辑可能丢失 | 近似（记录） |
+| P2-17 | 记事本附件图 | `rfd` 选图（单张/多选逐张压缩）→ `xyz-media::compress_data_url`（最长边 400px JPEG q72）；拖放上传未迁移；缩略图/预览纹理随当前笔记保留（≤6 张，约 3.8 MB） | 近似（记录） |
+| P2-18 | 输出图「保存到笔记」 | 前端 `handleSaveImageToNote`（把输出图 URL 写入新笔记）未接入原生输出面板；可在后续切片补 | 待补 |
 
 ## 4. 工程备注
 

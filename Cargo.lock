@@ -5852,6 +5852,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tauri-winres",
+ "time",
  "tokio",
  "tokio-tungstenite",
  "tower",
@@ -5892,6 +5893,7 @@ dependencies = [
 name = "xyz-media"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "egui",
  "image",
 ]

@@ -415,7 +415,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`NotesPanel.tsx`、`NotesManagerPanel.tsx`、`useNotes.ts`、`server/notes.ts`。
 - **产出**：`xyz-app::screens::notes`。
 - **验收**：页签 16 验收点全过；自动保存/冲突 409/附件/标签。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`screens/notes.rs` + `xyz-media::data_url`；列表/搜索/标签筛选/标签 chips/附件图（400px JPEG data URL ≤6）/删除确认/宽屏切换；2s 防抖保存、409 冲突对齐 revision 并重试、离开页签落盘；正文为纯文本编辑（HTML 原样显示，见 PORT_DIFF P2-15）。
 
 ### S2.14 幸运大转盘
 - **输入**：`LuckyWheelPanel.tsx`、`WheelDisc.tsx`、`lib/luckyWheel.ts`、`spinWheel.ts`、`promptLibrary.ts`。

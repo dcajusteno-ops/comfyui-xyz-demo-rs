@@ -9,12 +9,14 @@ use crate::state::AppState;
 use crate::tabs::TabId;
 
 pub mod default;
+pub mod notes;
 
 pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: TabId) {
     let theme = state.theme.clone();
     let mut cx = UiCtx::new(&theme, icons);
     match tab {
         TabId::Default => default::show(ui, &mut cx, state),
+        TabId::Notes => notes::show(ui, &mut cx, state),
         _ => placeholder_panel(ui, &mut cx, tab, "原生界面迁移中（Phase 2）"),
     }
 }

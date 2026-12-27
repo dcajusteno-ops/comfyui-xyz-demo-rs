@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-27`（**Phase 0 + Phase 1（S1.0–S1.12）全部完成**：Rust exe 可开窗加载 React 前端、反代 ComfyUI（含 `/comfy/ws`）与 `/proxy/aliyun/*`、本地数据路由全部落地（notes/prompts/wildcards/fs/window/theme/anima_image/launcher，路由对拍 60/60 一致）、图片管理器 + 外置服务（9124–9133）与 Windows 回收站落地（对拍 47/47、`image-manager.spec.ts` 10/10）、示例图下载队列 + LoRA 元数据 + SSRF 落地（对拍 49/49、`reqwest` 启用 `native-tls` 修复 HTTPS）、反代迁入 `xyz-comfy` + `/proxy/aliyun/*`（对拍 17/17）、手机联动 `/api/mobile/*` + `/api/mobile/gen/*` 落地（对拍 31/31）、NoobAI 服务落地（`xyz-core::noobai` + `xyz-server::noobai` 9135–9145，对拍 177/177，懒加载索引后宿主 72.0 MB WS / 46.4 MB Private vs Go 87.7 / 111.9）、桌面壳完善（`--web` banner 打印 LAN 地址、WebView2 失败降级不自动开浏览器、`winchrome`/`winstate` 测试移植）、构建打包（`appicon.ico` 经 `tauri-winres` 嵌入 exe、`run-exe.bat`）、Go 测试移植（125 条逐条映射见 `docs/TEST_MIGRATION.md`）、E2E 对拍（54/54 全绿，`scripts/run-e2e-rust.ps1`）、Phase 1 内存验收（宿主空载 16.9 MB WS / 9.3 MB Private，进程树 599.9 / 338.4 MB vs Go 734.1 / 506.4）；Phase 1 可交付，下一步 Phase 2（S2.1））
+最后更新：`2026-12-27`（**Phase 0 + Phase 1（S1.0–S1.12）全部完成**：Rust exe 可开窗加载 React 前端、反代 ComfyUI（含 `/comfy/ws`）与 `/proxy/aliyun/*`、本地数据路由全部落地（notes/prompts/wildcards/fs/window/theme/anima_image/launcher，路由对拍 60/60 一致）、图片管理器 + 外置服务（9124–9133）与 Windows 回收站落地（对拍 47/47、`image-manager.spec.ts` 10/10）、示例图下载队列 + LoRA 元数据 + SSRF 落地（对拍 49/49、`reqwest` 启用 `native-tls` 修复 HTTPS）、反代迁入 `xyz-comfy` + `/proxy/aliyun/*`（对拍 17/17）、手机联动 `/api/mobile/*` + `/api/mobile/gen/*` 落地（对拍 31/31）、NoobAI 服务落地（`xyz-core::noobai` + `xyz-server::noobai` 9135–9145，对拍 177/177，懒加载索引后宿主 72.0 MB WS / 46.4 MB Private vs Go 87.7 / 111.9）、桌面壳完善（`--web` banner 打印 LAN 地址、WebView2 失败降级不自动开浏览器、`winchrome`/`winstate` 测试移植）、构建打包（`appicon.ico` 经 `tauri-winres` 嵌入 exe、`run-exe.bat`）、Go 测试移植（125 条逐条映射见 `docs/TEST_MIGRATION.md`）、E2E 对拍（54/54 全绿，`scripts/run-e2e-rust.ps1`）、Phase 1 内存验收（宿主空载 16.9 MB WS / 9.3 MB Private，进程树 599.9 / 338.4 MB vs Go 734.1 / 506.4）；Phase 1 可交付；Phase 2 已完成 S2.1–S2.4、S2.13（原生 UI 空载 15.9 MB WS / 70.8 MB Private））
 当前基线：源项目 `v0.9.1`（commit `e12d358`，工作区干净）
 项目位置：`F:\demo\comfyui-xyz-demo-rs`（源项目 `F:\demo\comfyui-xyz-demo` 同级）
 配套方案：[RUST_REWRITE_PLAN.md](./RUST_REWRITE_PLAN.md) · **切片级执行手册**：[PORTING_ROADMAP.md](./PORTING_ROADMAP.md) · **UI 迁移方案**：[UI_MIGRATION_PLAN.md](./UI_MIGRATION_PLAN.md) · 硬约束：[AGENTS.md](../AGENTS.md)
@@ -298,7 +298,8 @@ comfyui-xyz-demo-rs/
 | S2.2 | 2026-12-27 | 外壳：`xyz-app::{tabs,api,state,app,screens}` — 侧栏三组/折叠/数字键 1–9、顶栏（连接状态/显存/动作组/中断）、RunProgressStrip、工作区 + 输出面板（330px，≤1280 堆叠，全宽页隐藏输出）、连接遮罩、主题面板（明暗 + 主题库切换）、toast、ui-state 读写（`/api/ui-state` 800ms 防抖）、壁纸加载与 DWM 标题栏跟随、`--shots` 截图模式；桌面模式默认走 egui（`DSH_UI=webview` 回退 Phase 1 WebView2 壳） | 截图 `.scratch/s2-shots/out/{shell-light,shell-dark}.png`（1052×630 堆叠 + 1600×1000 三栏）对照基线布局一致；ui-state 落盘格式与前端一致（dim 0.35 等）；release exe 98.5 MB；`--web` 54/54 E2E 全绿；无残留进程 | ✅ 完成 |
 | S2.3 | 2026-12-27 | 生成核心：`xyz-core::workflow`（`BaseGenerationParams`/`LoraSelection`/`Img2ImgParams`/`DrawTextParams` 与前端 `comfyui_default_params` 同 JSON；`resolve_seed`/`mulberry32`/`hash_seed`/`resolve_dynamic_prompt`（`{a|b}` + `__通配符__`）/`format_lora_name`/`build_lora_syntax`/`output_prefix`（`%date:…%`）/`build_default_prompt`（含图生图 latent、局部重绘、DrawText、手写层、自动水印、SaveImage））+ `xyz-app::generation`（`fetch_options_blocking` 读 object_info、`spawn_generation` 提交 `/comfy/api/prompt` + WS 进度/预览帧 + history 轮询 + `parse_history` 图片/文本归并） | fmt/clippy/test 全绿（xyz-core 48 单测含 12 条 workflow；xyz-app 11 含 mock ComfyUI 的 worker 集成测试：提交→进度→完成→图片/文本） | ✅ 完成 |
 | S2.4 | 2026-12-27 | 默认生图页签：`xyz-app::screens::default`（标题 + 预设条：下拉/应用/保存/改名/删除/导出剪贴板/导入剪贴板，`comfyui_presets` 同格式；文生图/图生图分段 + 参考图上传 multipart；3 列表单：大模型/宽高预设/宽/高/翻转/批量/Seed/随机/Steps/CFG/采样器/调度器/降噪/输出路径预设/输出前缀；正/反向提示词；LoRA 列表（启用/名称/强度/CLIP/移除/添加）；开始生成 + Ctrl+Enter；输出面板结果画廊 + 预览 + 灯箱；`comfyui_default_params` 持久化） | 截图对照基线 `default.png` 布局一致（`.scratch/s2-shots/out/shell-light.png`）；fmt/clippy/test 全绿 | ✅ 完成 |
-| S2.5–S2.24 | — | Phase 2 其余切片：多人/高清/Anima/三视图/文字/XYZ/WD14/LoRA/记事本/转盘/Anima 工坊/数据集/主题/提示词/启动器与弹窗（详见 ROADMAP §5） | 逐切片截图对比 + 内存实测；DoD 全勾选 | ⏳ 待开始 |
+| S2.13 | 2026-12-27 | 记事本页签：`xyz-app::screens::notes`（左侧 260px 列表：新建/搜索标题正文标签/标签筛选 pills/选中高亮/删除确认；右侧编辑器：标题、标签 chips + 添加、正文多行文本、附件图最多 6 张（`rfd` 选图 → `xyz-media::compress_data_url` 最长边 400px JPEG q72 data URL，缩略图/移除/预览弹窗）、宽屏切换隐藏输出面板；`/api/notes` GET 进入页签刷新、2s 防抖 POST `{notes, baseRevision}`、409 更新 revision + 限流 toast 并重试、离开页签立即落盘；`AppEvent::{NotesLoaded,NotesSaved,NoteImage}`、`AppState::{open_notes,save_notes,tick_notes,leave_notes,add_note_image}`）+ `xyz-media::data_url`（压缩/解码 + 3 单测）+ `LocalApi::post_json_status` | 截图 `.scratch/notes-shots/out/{shell-light,shell-dark}.png`（1600×1000 三栏，列表/标签/编辑器/附件区对照前端布局）；fmt/clippy/test 全绿（xyz-app 19 含 7 notes 单测 + mock `/api/notes` 409→200 冲突重试集成测试；xyz-media 8）；无残留进程 | ✅ 完成 |
+| S2.5–S2.24 | — | Phase 2 其余切片：多人/高清/Anima/三视图/文字/XYZ/WD14/LoRA/转盘/Anima 工坊/数据集/主题/提示词/启动器与弹窗（详见 ROADMAP §5；S2.13 已完成） | 逐切片截图对比 + 内存实测；DoD 全勾选 | ⏳ 待开始 |
 | S3.1–S3.3 | — | Phase 3：全量回归 / 文档发布 / 回滚演练（详见 ROADMAP §6） | 全量回归通过 | ⏳ 待开始 |
 
 ---
@@ -349,7 +350,7 @@ cargo test --workspace
 
 ## 9. 下一步
 
-1. **Phase 2（S2.5 多人工作流起）**：按 `PORTING_ROADMAP.md` §5 与 `UI_MIGRATION_PLAN.md` 推进剩余页签（S2.1–S2.4 已完成）。
+1. **Phase 2（S2.5 多人工作流起）**：按 `PORTING_ROADMAP.md` §5 与 `UI_MIGRATION_PLAN.md` 推进剩余页签（S2.1–S2.4、S2.13 已完成）。
 2. 之后 Phase 3（S3.1–S3.3）：全量回归 / 文档发布 / 回滚演练。
 
 ---

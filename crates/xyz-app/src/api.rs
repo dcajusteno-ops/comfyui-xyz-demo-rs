@@ -66,6 +66,24 @@ impl LocalApi {
         serde_json::from_str(&text).map_err(|err| err.to_string())
     }
 
+    /// POST 并返回原始状态码与 JSON 体（供 409 乐观并发冲突分支使用）。
+    pub fn post_json_status(&self, path: &str, body: &Value) -> Result<(u16, Value), String> {
+        let resp = self
+            .client
+            .post(self.url(path))
+            .json(body)
+            .send()
+            .map_err(|err| err.to_string())?;
+        let status = resp.status().as_u16();
+        let text = resp.text().map_err(|err| err.to_string())?;
+        let value = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::Null)
+        };
+        Ok((status, value))
+    }
+
     pub fn put_json(&self, path: &str, body: &Value) -> Result<Value, String> {
         let resp = self
             .client
