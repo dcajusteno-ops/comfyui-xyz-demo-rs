@@ -198,6 +198,7 @@
 | P2-108 | 造型台弹窗 | 生图设置（2 列模型栈、画幅 / 宽高预设 / 宽 / 高 / Steps / CFG / 采样器 / 调度器 / Seed / 阶段，滚动区固定高度）；LoRA 管理与触发词（启用 / 强度 / 移除 / 添加 LoRA / 自动加入触发词 / 手动触发词）；简易 LoRA 选择器（读 LoRA 页签已加载列表，未加载时触发 `spawn_lora_list`）；画廊；角色服装预设；确认弹窗（覆盖提示词 / 送入工作台） | 近似（记录） |
 | P2-109 | 造型台生图与连抽 | 一键生图 / 连抽走 `spawn_generation` + `handle_wardrobe_gen_event`（连抽每轮 `random_seed()` 重抽、`loop_done/loop_total`、停止 POST `/comfy/api/interrupt`）；「去 Anima 生图」切到 Anima 页签；「工作台」按 `lastResult.slots` 或 `split_wardrobe_to_workbench` 拆桶，占用时确认；「图片管理」GET `/xyz/images/service` 后 `?dir=造型台` 系统浏览器打开 | 近似（记录） |
 | P2-110 | 造型台截图钩子 | `XYZ_SHOTS_WARDROBE_RUN=1`（数据加载后自动抽一次）、`XYZ_SHOTS_WARDROBE_MODAL=settings|lora|dryskin|gallery|lora-picker|outfit`；截图等待 `pending_thumbs` 清空（上限 240 帧） | 近似（记录） |
+| P2-111 | LoRA 卡片预览懒加载 | LoRA 管理卡片预览图仅对与可视区相交（外扩 240px）的卡片调用 `ensure_image`（此前 100 张卡片一次全载，450×806 预览图使 LoRA 页 Private 达 336 MB；改后 157.9 MB）；截图等待 `lora_tab.loaded_once && !loading` | 近似（记录） |
 
 ## 4. 工程备注
 

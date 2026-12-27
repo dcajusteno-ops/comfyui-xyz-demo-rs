@@ -490,14 +490,15 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 
 ### S3.1 全量回归
 - 16 页签逐页截图对比基线；核心链路实机冒烟（真实 ComfyUI 如可用）；逐页内存实测；中文 IME；窗口尺寸记忆；单实例；`--web`；外置图片管理页；手机页。
-- **状态**：⏳ 待开始。
+- **状态**：🚧 进行中（2026-12-28）：16 页签 release exe 截图（`.scratch/p3-shots/`）、逐页内存实测（空载 77.6 MB Private；造型台 171.6；Anima 词库 174.4；LoRA 管理 157.9）、`--web`/外置图片管理页 9124/手机页 `#/mobile-tag`、窗口尺寸记忆（1200×800）、单实例、无残留端口均通过；剩 54 条 E2E 复跑与中文 IME 人工确认。
 
 ### S3.2 文档与发布
 - 更新 `README.md`、`CHANGELOG.md`、Release 说明；`PORT_DIFF_AND_TODO.md` 记录视觉/行为近似项。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-28）：`README.md`、`CHANGELOG.md`、`docs/RELEASE_NOTES.md`、`docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-110）、DoD §0 勾选。
 
 ### S3.3 回滚演练与收尾
 - 切回 Go exe 验证 `data/` 兼容；确认无残留进程/端口；清理 `.scratch/`。
+- **状态**：🚧 进行中（2026-12-28）：Rust `--web` 写入 ui-state（含自定义键）/notes/prompts/wildcards → Go exe 读取一致 → Go 追加写入 → Rust 再读一致；无残留进程/端口；剩清理 `.scratch/` 大体积临时目录。
 - **状态**：⏳ 待开始。
 
 ---

@@ -1398,6 +1398,11 @@ impl XyzApp {
                 self.state.wardrobe_ready()
                     && (self.state.wardrobe.pending_thumbs.is_empty() || config.frames >= 240)
             }
+            TabId::Loras => {
+                self.state.lora_tab.loaded_once
+                    && !self.state.lora_tab.loading
+                    && (self.state.pending_images.is_empty() || config.frames >= 240)
+            }
             TabId::Dataset => self.state.dataset_ready(),
             _ => true,
         } && !(matches!(self.modal, Some(ModalKind::Launcher))
