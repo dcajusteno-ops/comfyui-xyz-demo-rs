@@ -13,6 +13,7 @@ pub mod lora_manager;
 pub mod mobile;
 pub mod multi;
 pub mod noobai;
+pub mod prompt;
 pub mod sheet;
 pub mod tagging;
 pub mod translation;

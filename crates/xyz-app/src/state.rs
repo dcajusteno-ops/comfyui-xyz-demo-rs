@@ -33,6 +33,9 @@ use crate::screens::lora::{
 use crate::screens::multi::{self as multi_screen, MultiTabState, MULTI_PARAMS_KEY};
 use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
+use crate::screens::prompt::{
+    PromptState, PromptsData, TagBlockTarget, TranslationTarget, WildcardFile, WildcardSaveError,
+};
 use crate::screens::sheet::{self as sheet_screen, SheetTabState, SHEET_PARAMS_KEY};
 use crate::screens::tagging::{
     self as tagging_screen, FolderBrowseData, MobileInfo, MobileTask, QrMatrix, TaggingJob,
@@ -49,6 +52,7 @@ use crate::screens::xyz::{
 use crate::tabs::TabId;
 use crate::theme_panel::ThemePanelState;
 use xyz_core::lora_manager::{LoraExampleMedia, LoraManagerSettings};
+use xyz_core::prompt::PromptEntry;
 use xyz_core::sheet::SheetLoraItem;
 use xyz_core::tagging::{append_prompt_text, split_tags};
 use xyz_core::wheel::PromptRecord;
@@ -285,6 +289,19 @@ pub enum AppEvent {
     DatasetRecovered(Vec<(String, Vec<xyz_core::dataset::DatasetFile>)>),
     DatasetImageService(Result<String, String>),
     DatasetReferenceUploaded(Result<String, String>),
+    PromptDictionary(Result<Vec<PromptEntry>, String>),
+    PromptsLoaded(Result<PromptsData, String>),
+    PromptsSaved(Result<i64, String>),
+    TranslationDone {
+        target: TranslationTarget,
+        result: Result<String, String>,
+    },
+    WildcardFiles(Result<Vec<WildcardFile>, String>),
+    WildcardSaved {
+        name: String,
+        result: Result<i64, WildcardSaveError>,
+    },
+    PromptImportDone(Result<Vec<PromptEntry>, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -343,6 +360,7 @@ pub struct AppState {
     pub workbench_confirm: Option<WorkbenchConfirm>,
     pub wardrobe_state: Option<Value>,
     pub dataset_tab: DatasetTabState,
+    pub prompt: PromptState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -407,6 +425,7 @@ impl AppState {
             workbench_confirm: None,
             wardrobe_state: None,
             dataset_tab: DatasetTabState::default(),
+            prompt: PromptState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -3087,6 +3106,142 @@ impl AppState {
                 }
                 Err(err) => self.push_toast(ToastKind::Error, "添加图片失败", err, now),
             },
+            AppEvent::PromptDictionary(result) => {
+                self.prompt.dictionary_loading = false;
+                match result {
+                    Ok(entries) => {
+                        self.prompt.dictionary = Arc::new(entries);
+                        self.prompt.dictionary_error = None;
+                        self.prompt.editor.loading = false;
+                        self.prompt.editor.error = None;
+                    }
+                    Err(err) => {
+                        self.prompt.dictionary_error = Some(err.clone());
+                        self.prompt.editor.loading = false;
+                        self.prompt.editor.error = Some(err);
+                    }
+                }
+            }
+            AppEvent::PromptsLoaded(result) => {
+                self.prompt.prompts_loading = false;
+                match result {
+                    Ok(data) => self.prompt.prompts = data,
+                    Err(err) => eprintln!("[prompts] 读取失败: {err}"),
+                }
+            }
+            AppEvent::PromptsSaved(result) => match result {
+                Ok(revision) => self.prompt.prompts.revision = revision,
+                Err(err) => eprintln!("[prompts] 保存失败: {err}"),
+            },
+            AppEvent::TranslationDone { target, result } => {
+                self.handle_translation_done(target, result, now)
+            }
+            AppEvent::WildcardFiles(result) => {
+                self.prompt.wildcards.loading = false;
+                match result {
+                    Ok(files) => {
+                        self.prompt.wildcards.error = None;
+                        for file in &files {
+                            let entries = xyz_core::prompt::parse_wildcard_txt(&file.content);
+                            if entries.is_empty() {
+                                self.wildcards.remove(&file.name);
+                            } else {
+                                self.wildcards.insert(file.name.clone(), entries);
+                            }
+                        }
+                        self.prompt.wildcards.files = files;
+                    }
+                    Err(_) => self.prompt.wildcards.error = Some("通配符词库加载失败".to_owned()),
+                }
+            }
+            AppEvent::WildcardSaved { name, result } => {
+                self.prompt.wildcards.saving = false;
+                match result {
+                    Ok(revision) => {
+                        let draft = self.prompt.wildcards.draft.clone();
+                        if let Some(file) = self
+                            .prompt
+                            .wildcards
+                            .files
+                            .iter_mut()
+                            .find(|file| file.name == name)
+                        {
+                            file.revision = revision;
+                            file.content = draft;
+                            file.missing = false;
+                        }
+                        self.prompt.wildcards.editing = None;
+                        self.push_toast(
+                            ToastKind::Success,
+                            "词库已保存",
+                            format!("__{name}__ 已更新，引用即时生效"),
+                            now,
+                        );
+                        self.wildcard_helper_refresh(ctx);
+                    }
+                    Err(WildcardSaveError::Conflict(message)) => {
+                        self.push_toast(ToastKind::Error, "词库已被其它窗口修改", message, now)
+                    }
+                    Err(WildcardSaveError::Other(message)) => {
+                        self.push_toast(ToastKind::Error, "词库保存失败", message, now)
+                    }
+                }
+            }
+            AppEvent::PromptImportDone(result) => {
+                self.prompt.editor.importing_network = false;
+                match result {
+                    Ok(entries) => {
+                        let count = entries.len();
+                        self.prompt.prompts.custom_entries.splice(0..0, entries);
+                        self.prompt.editor.import_url.clear();
+                        self.persist_prompts(ctx);
+                        self.push_toast(
+                            ToastKind::Success,
+                            "导入完成",
+                            format!("成功导入 {count} 条网络词条"),
+                            now,
+                        );
+                    }
+                    Err(err) => self.push_toast(ToastKind::Error, "网络导入失败", err, now),
+                }
+            }
+        }
+    }
+
+    fn handle_translation_done(
+        &mut self,
+        target: TranslationTarget,
+        result: Result<String, String>,
+        now: f64,
+    ) {
+        match target {
+            TranslationTarget::Tool => {
+                self.prompt.translation.translating = false;
+                match result {
+                    Ok(text) => self.prompt.translation.output = text,
+                    Err(err) => self.push_toast(ToastKind::Error, "翻译失败", err, now),
+                }
+            }
+            TranslationTarget::EditorBase(side) => {
+                self.prompt.editor.translating = false;
+                match result {
+                    Ok(text) => *self.prompt.editor.base_mut(side) = text,
+                    Err(err) => self.push_toast(ToastKind::Error, "翻译失败", err, now),
+                }
+            }
+            TranslationTarget::TagBlock { target, index, .. } => {
+                let blocks = match target {
+                    TagBlockTarget::Editor => &mut self.prompt.editor.tag_blocks,
+                    TagBlockTarget::Default => &mut self.prompt.default_tag_blocks,
+                };
+                blocks.translating.remove(&index);
+                match result {
+                    Ok(text) => {
+                        blocks.translations.insert(index, text);
+                    }
+                    Err(err) => self.push_toast(ToastKind::Error, "翻译失败", err, now),
+                }
+            }
         }
     }
 }

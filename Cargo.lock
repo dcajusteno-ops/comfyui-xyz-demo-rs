@@ -5891,10 +5891,13 @@ dependencies = [
 name = "xyz-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "encoding_rs",
+ "md-5",
  "regex",
  "serde",
  "serde_json",
+ "sha1",
  "time",
 ]
 

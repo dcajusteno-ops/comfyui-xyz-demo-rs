@@ -22,7 +22,7 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
 
 - **Phase 0（基线/夹具/令牌/视觉 Gate）**：✅ 完成。
 - **Phase 1（Rust 后端 + WebView2 壳，S1.0–S1.12）**：✅ 完成。Go 后端全部路由/反代/NoobAI 服务/手机联动/图片管理器已用 Rust 重写并对拍（NoobAI 177/177、路由/媒体/手机等对拍全过）；Go 测试 125 条映射；54 条 Playwright E2E 全绿；release exe 约 98 MB；桌面空载宿主 16.9 MB WS / 9.3 MB Private。
-- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.15、S2.17–S2.20、S2.22、S2.23**：
+- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.15、S2.17–S2.23**：
   - S2.1 设计系统（`xyz-ui::{theme,glass,widgets}` + `xyz-media` 纹理 LRU/解码）；
   - S2.2 外壳（侧栏三组/折叠/数字键、顶栏、进度条、工作区 + 输出面板、连接遮罩、主题面板、toast、ui-state、壁纸与 DWM 跟随）；
   - S2.3 生成核心（`xyz-core::workflow` + `xyz-app::generation`：提交/WS 进度/预览/history 解析）；
@@ -42,6 +42,7 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
   - S2.15 Anima 词库页签（`xyz-core::anima_library`；画廊/拼接台/抽卡/Danbooru 四视图，40,600 画师 + 8,000 角色 + 服装/背景/姿势按需加载，画师快取、随机抽卡、Danbooru 随机图与参考图）。
   - S2.17 Anima 工作台页签（`xyz-core::wardrobe_workbench`；复用拼接台 UI，右上「← 词库拼接台」「← 造型台上一轮」两个来源按钮，追加/覆盖/清空/复制/词库跳转）。
   - S2.19 数据集工作台页签（`xyz-core::dataset`；角色与画风/角色锚点/模型与采样/落盘与 caption、变化轴编辑器、计划表、结果网格、顺序队列与 caption 写盘）。
+  - S2.21 提示词编辑器 + 提示词侧栏 + 翻译工具（`xyz-core::prompt` + `xyz-core::translation`；三栏编辑器、标签块胶囊与权重、lint 徽标与修复、导入导出、通配符助手、右侧提示词仓库、独立翻译工具；默认生图页签接入标签块 + lint）。
   - S2.18 NoobAI 抽取页签（服务状态卡、系统浏览器打开带主题参数、复制地址、重新检测）。
   - S2.23 外置图片管理页（9124）与手机页（`#/mobile-tag`）验证通过（Rust 服务端继续发这两套网页）。
   - 桌面模式默认走 egui 原生界面（`DSH_UI=webview` 可回退 Phase 1 WebView2 壳）；`--web` 模式保留 React 前端。

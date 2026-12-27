@@ -464,7 +464,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`PromptEditorDialog.tsx`（915）、`PromptEditorData.ts`、`PromptSidebar.tsx`（593）、`PromptTagBlocks.tsx`、`TranslationToolDialog.tsx`、`lib/promptLibrary.ts`、`translation.ts`、`promptLint.ts`、`promptUtils.ts`、`dynamicPrompt.ts`、`wildcards.ts`。
 - **产出**：`xyz-app::screens::prompt` + `xyz-core::prompt`。
 - **验收**：17,222 条词库加载 +4–8 MB；导入导出/胶囊/权重/翻译/通配符。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::prompt`（词条/导入导出/标签解析与权重/lint/动态提示词与通配符/翻译索引/预设词包）+ `xyz-core::translation`（本地词典 + MyMemory/百度/阿里云 请求构造与签名，HMAC-SHA1 与 node crypto 参考值一致）+ `xyz-app::screens::prompt`（编辑器弹窗三栏、侧栏覆盖层、翻译工具弹窗、通配符助手、标签块胶囊、lint 徽标；默认生图页签接入标签块 + lint）；词库 17,222 条实测 7.47 MB（丢弃冗余 `search_text`）；截图 `.scratch/prompt-*-shots/out/`；fmt/clippy/test 全绿（xyz-core 200、xyz-app 149）；差异见 PORT_DIFF P2-93..P2-101。
 
 ### S2.22 启动器 + 通知设置 + 欢迎弹窗 + 错误边界
 - **输入**：`LauncherDialog.tsx`、`NotifierSettingsPanel.tsx`、`WelcomeModal.tsx`、`ErrorBoundary.tsx`、`lib/notifier.ts`、`launcherClient.ts`。

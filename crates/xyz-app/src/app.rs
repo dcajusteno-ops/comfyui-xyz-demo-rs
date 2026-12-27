@@ -42,6 +42,8 @@ pub enum ModalKind {
     Notifications,
     Welcome,
     LoraSettings,
+    PromptEditor,
+    TranslationTool,
     Placeholder(&'static str),
 }
 
@@ -143,6 +145,34 @@ impl XyzApp {
             Ok("lora-settings") => {
                 self.state.lora_open_settings(ctx);
                 self.modal = Some(ModalKind::LoraSettings);
+            }
+            Ok("prompt-editor") => {
+                self.state.open_prompt_editor(ctx);
+                if std::env::var("XYZ_SHOTS_PROMPT_FILL").is_ok() {
+                    self.state.prompt.editor.positive_base =
+                        "masterpiece, (best quality:1.2), 1girl, long hair, blue eyes, {smile|gentle smile}"
+                            .to_owned();
+                    self.state.prompt.editor.negative_base =
+                        "low quality, worst quality, blurry, low quality，bad anatomy".to_owned();
+                    if std::env::var("XYZ_SHOTS_PROMPT_FILL").as_deref() == Ok("2") {
+                        self.state.prompt.editor.active_editor =
+                            crate::screens::prompt::EditorSide::Negative;
+                        self.state.prompt.editor.lint_expanded = true;
+                    }
+                }
+                self.modal = Some(ModalKind::PromptEditor);
+            }
+            Ok("prompt-sidebar") => {
+                self.state.open_prompt_sidebar(ctx);
+            }
+            Ok("translation") => {
+                self.state.open_translation_tool(ctx);
+                self.modal = Some(ModalKind::TranslationTool);
+            }
+            Ok("wildcards") => {
+                self.state.open_prompt_editor(ctx);
+                self.state.wildcard_helper_open(ctx);
+                self.modal = Some(ModalKind::PromptEditor);
             }
             _ => {}
         }
@@ -675,12 +705,14 @@ impl XyzApp {
                 self.modal = Some(ModalKind::LoraSettings);
             }
             "prompt-editor" => {
-                self.modal = Some(ModalKind::Placeholder("提示词编辑器（S2.21 迁移）"))
+                self.state.open_prompt_editor(ctx);
+                self.modal = Some(ModalKind::PromptEditor);
             }
-            "prompt-sidebar" => {
-                self.modal = Some(ModalKind::Placeholder("提示词仓库（S2.21 迁移）"))
+            "prompt-sidebar" => self.state.toggle_prompt_sidebar(ctx),
+            "translation" => {
+                self.state.open_translation_tool(ctx);
+                self.modal = Some(ModalKind::TranslationTool);
             }
-            "translation" => self.modal = Some(ModalKind::Placeholder("翻译工具（S2.21 迁移）")),
             "launcher" => {
                 self.state.open_launcher(ctx);
                 self.modal = Some(ModalKind::Launcher);
@@ -1259,6 +1291,16 @@ impl XyzApp {
                     self.modal = None;
                 }
             }
+            ModalKind::PromptEditor => {
+                if crate::screens::prompt::show_editor(ctx, cx, &mut self.state) {
+                    self.modal = None;
+                }
+            }
+            ModalKind::TranslationTool => {
+                if crate::screens::prompt::show_translation_tool(ctx, cx, &mut self.state) {
+                    self.modal = None;
+                }
+            }
             ModalKind::Placeholder(title) => {
                 let (outcome, _) = modal(
                     ctx,
@@ -1331,6 +1373,12 @@ impl XyzApp {
             && self.state.modals.launcher.loading)
             && !(matches!(self.modal, Some(ModalKind::LoraSettings))
                 && self.state.lora_tab.settings.loading)
+            && !(matches!(self.modal, Some(ModalKind::PromptEditor))
+                && (self.state.prompt.dictionary_loading
+                    || self.state.prompt.prompts_loading
+                    || self.state.prompt.wildcards.loading))
+            && !(self.state.prompt.sidebar_open
+                && (self.state.prompt.dictionary_loading || self.state.prompt.prompts_loading))
             && !self
                 .state
                 .lora_tab
@@ -1511,6 +1559,11 @@ impl XyzApp {
         self.topbar(ui);
         self.progress_strip(ui);
         self.content(ui, stacked);
+        if self.state.prompt.sidebar_open {
+            let theme = self.state.theme.clone();
+            let mut cx = UiCtx::new(&theme, &mut self.icons);
+            crate::screens::prompt::show_sidebar(&ctx, &mut cx, &mut self.state);
+        }
         self.connection_overlay(&ctx);
         self.modals(&ctx);
         if self.state.pending_welcome {

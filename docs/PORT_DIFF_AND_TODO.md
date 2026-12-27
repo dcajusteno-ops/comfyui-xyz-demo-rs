@@ -180,6 +180,15 @@
 | P2-90 | 数据集导出与图片管理 | `caption 清单`/`manifest` 用 rfd 保存对话框写文件（manifest `exportedAt` 为 RFC3339 秒级，前端为毫秒 ISO 串）；`图片管理` 先 GET `/xyz/images/service` 再系统浏览器打开 `?dir=<encodeURIComponent(filenameRoot)>` | 近似（记录） |
 | P2-91 | 数据集变化轴词池编辑 | 词池用草稿字符串编辑（失焦或 Ctrl+Enter 提交归一化结果，与前端 `AxisCard` 一致）；折叠状态存内存（前端 `<details>` 默认折叠）；`恢复内置词池` 直接替换草稿与词池 | 近似（记录） |
 | P2-92 | 数据集计划表/结果网格 | 计划表每页 20 条（列宽固定：序号 44 / 变化词 / Seed 100 / Caption / 状态 74 / 操作 58），变化词 chips 超出列宽截断；结果网格默认只显示最近 24 张、可展开全部，缩略图走 `ensure_image` + 纹理缓存（失败显示占位不重试），点击开灯箱 | 近似（记录） |
+| P2-93 | 提示词编辑器弹窗形态 | 用标准 `modal()` 弹窗（标题「提示词编辑器」+ 右上 X），副标题与「通配符 / 复制全部 / 完成并应用」放在内容首行；三栏固定宽（左 260 / 中自适应 / 右 420），左栏与右栏各自滚动（保存模板卡在右栏滚动区底部） | 近似（记录） |
+| P2-94 | 提示词编辑器导入导出 | 上传文件 / 导出我的词库用 rfd 文件对话框（JSON 解析失败 toast 提示）；批量导入 / 网络导入结果用 toast 替代 alert；「清空所有自定义词条」用内联二次确认（取消 / 确定清空）替代 `confirm()`；导出文件名 `我的词库-YYYY-MM-DD.json`（本地日期） | 近似（记录） |
+| P2-95 | 提示词编辑器搜索与排序 | 内置词库加载后丢弃冗余 `search_text`（省约 1.3 MB），搜索 haystack 改为 `text_en + text_zh + source + category + subcategory + scope + search_text`（内置词条与前端 `search_text` 等价；我的词条额外匹配来源 / 分类）；facet 计数按首次出现顺序稳定排序（与 JS Map 插入序一致）；分页页码窗口去重（前端在 totalPages=3 且 page=3 时会渲染重复页码） | 近似（记录） |
+| P2-96 | 提示词编辑器 lint 定位 | 点击 lint 条目通过 `TextEditState` 设置选区（字节→字符下标换算）；默认生图页签的 lint 徽标不传 textarea id（只修复不定位） | 近似（记录） |
+| P2-97 | 标签块与权重 | 标签块胶囊自绘（+ / − / 🌐 按钮、权重两位小数、动态 / 畸形块只保留翻译并带 tooltip）；翻译结果按标签下标缓存；Ctrl/Cmd+↑/↓ 在编辑器基础 Prompt 聚焦时生效（选区 / 光标语义与 `handlePromptWeightAdjustment` 一致，内部字节下标换算） | 近似（记录） |
+| P2-98 | 翻译 provider | MyMemory 直连 GET；百度改为直连 GET（`baidu_url` 用 `form_encode` 对齐 `URLSearchParams`，MD5 签名一致；前端 JSONP 的 10s 超时 / JSONP 网络错误文案改为 reqwest 20s 超时与网络错误串）；阿里云 POST `/proxy/aliyun/` 表单（`form_body` 对齐 `URLSearchParams`，HMAC-SHA1 签名与 node crypto 参考值一致）；翻译设置读 `default_tab.options.translation`（与 LoRA 设置共用，不读独立的 `comfyui_translation_settings`）；翻译失败用 toast 替代 alert | 近似（记录） |
+| P2-99 | 提示词侧栏 | 右侧 320px 覆盖层（`egui::Area` Foreground，不挤压主内容）；收藏 / 最近 / 模板 / 我的词条与编辑器共用同一份 `/api/prompts` 状态（每次修改立即 POST，409 对齐 revision）；删除确认用独立小浮层；「收藏当前正向 / 反向」按当前页签取提示词（anima-library / wardrobe / workbench 映射到 Anima，sheet / dataset 取角色描述与当前模型族负向，multi 取 globalPrompt） | 近似（记录） |
+| P2-100 | 通配符助手 | 词库列表来自 `state.wildcards`（启动时 `/xyz/wildcards` 解析），编辑 / 保存走 `/xyz/wildcards`（409 冲突 toast「词库已被其它窗口修改」）；保存后刷新文件并重建注册表；「插入多选」/「插入」写入编辑器当前编辑区（正 / 反向）；示例展开用当前毫秒做 seed | 近似（记录） |
+| P2-101 | 默认生图页签标签块 | 默认生图页签接入 `PromptTagBlocks` + `PromptLintBadge`（lint 上下文 LoRA 名取当前已选 LoRA、通配符名取 `state.wildcards` 键）；其余生成页签（多人 / 高修 / Anima / 三视图 / 数据集）暂未接入标签块与 lint 徽标 | 近似（记录） |
 
 ## 4. 工程备注
 

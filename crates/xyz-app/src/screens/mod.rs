@@ -17,6 +17,7 @@ pub mod lora;
 pub mod multi;
 pub mod noobai;
 pub mod notes;
+pub mod prompt;
 pub mod sheet;
 pub mod tagging;
 pub mod text;
