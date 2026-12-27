@@ -163,7 +163,7 @@ mod tests {
     #[test]
     fn theme_and_bans() {
         let d = data();
-        let mut state: StateMap = BTreeMap::new();
+        let mut state: StateMap = StateMap::new();
         state.insert("place".to_string(), Value::String("bedroom".to_string()));
         state.insert(
             "outfit".to_string(),
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn hand_winner_prefers_explicit_then_priority() {
         let d = data();
-        let mut state: StateMap = BTreeMap::new();
+        let mut state: StateMap = StateMap::new();
         state.insert(
             "arms_hands".to_string(),
             Value::String("arms up".to_string()),

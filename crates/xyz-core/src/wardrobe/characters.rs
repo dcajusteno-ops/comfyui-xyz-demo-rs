@@ -8,7 +8,7 @@ use super::rng::{derive_seed, WardrobeRandom};
 use super::weights::{field_weight, option_weight, section_weight, WardrobeWeights, WEIGHT_MAX};
 use super::{
     state_set, state_set_bool, state_set_list, state_str, state_str_list, Character, OutfitRecord,
-    OutfitSet, RoleOption, StateMap, WardrobeData,
+    OutfitSet, PresetMap, RoleOption, StateMap, WardrobeData,
 };
 
 pub const GIRL_COUNT_BY_TAG: [(&str, i64); 3] = [("multiple girls", 3), ("orgy", 3), ("2girls", 2)];
@@ -37,6 +37,21 @@ pub const GROUP_ONLY_TAGS: [&str; 6] = [
 ];
 pub const HAIR_STYLE_FIELDS: [&str; 4] = ["hair_len", "hair_tie", "hair_curl", "hair_acc"];
 pub const EXPRESSION_FIELDS: [&str; 3] = ["emotion", "mouth", "eye_gaze"];
+pub const CHAR_APPEAR_FIELDS: [&str; 9] = [
+    "hair_color",
+    "eyes_color",
+    "figure",
+    "skin",
+    "face_shape",
+    "hair_len",
+    "hair_tie",
+    "hair_curl",
+    "hair_acc",
+];
+
+pub fn is_char_appear_field(key: &str) -> bool {
+    CHAR_APPEAR_FIELDS.contains(&key)
+}
 pub const HAIR_PICK_AUTO: &str = "角色标签发型";
 pub const HAIR_PICK_ALIASES: [&str; 3] = ["角色官方", "官方发型", "auto"];
 pub const HAIR_PICK_RANDOM: &str = "随机";
@@ -758,15 +773,15 @@ pub fn hair_pick_options(data: &WardrobeData, field_key: &str) -> Vec<String> {
     out
 }
 
-pub fn hair_style_for(data: &WardrobeData, role_trigger: &str) -> BTreeMap<String, String> {
+pub fn hair_style_for(data: &WardrobeData, role_trigger: &str) -> PresetMap {
     let trig = role_trigger.trim().to_lowercase();
     if trig.is_empty() {
-        return BTreeMap::new();
+        return PresetMap::new();
     }
     let Some(rec) = data.hair_style_index.get(&trig) else {
-        return BTreeMap::new();
+        return PresetMap::new();
     };
-    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut out = PresetMap::new();
     for key in HAIR_STYLE_FIELDS {
         let value = rec
             .get(key)
@@ -888,7 +903,7 @@ pub fn apply_hair_style(
         return Vec::new();
     }
     let mut changed: Vec<String> = Vec::new();
-    for (key, value) in &hs {
+    for (key, value) in hs.iter() {
         if blocked_by_weight(data, weights, key) {
             continue;
         }

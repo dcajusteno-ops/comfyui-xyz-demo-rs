@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::Value;
 
 use super::rng::{py_round, WardrobeRandom};
-use super::WardrobeData;
+use super::{StateMap, WardrobeData};
 
 pub const WEIGHT_MIN: f64 = 0.0;
 pub const WEIGHT_MAX: f64 = 3.0;
@@ -269,7 +269,7 @@ pub fn tuned_weight_fields(weights: &WardrobeWeights) -> HashSet<String> {
 }
 
 pub fn swept_zero_weight(
-    state: &mut BTreeMap<String, Value>,
+    state: &mut StateMap,
     weights: &WardrobeWeights,
     protect: &HashSet<String>,
 ) -> Vec<String> {

@@ -4,14 +4,25 @@
 //! 全部索引（字段表 / 合并角色库 / 作品表 / 场景表 / 档位覆盖 / 互斥正则）。
 
 pub mod characters;
+pub mod collect;
+pub mod draw;
+pub mod duo;
 pub mod levels;
 pub mod link;
 pub mod mutex;
+pub mod near;
 pub mod nsfw;
+pub mod outfit_library;
+pub mod outfit_style;
 pub mod outfit_triplet;
 pub mod overrides;
+pub mod pose_pack;
+pub mod repair;
 pub mod rng;
+pub mod sanitize;
+pub mod scene_clothing;
 pub mod scenes;
+pub mod skin_moisture;
 pub mod slots;
 pub mod weights;
 
@@ -33,6 +44,84 @@ fn de_null_map<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
     d: D,
 ) -> Result<BTreeMap<String, V>, D::Error> {
     Ok(Option::<BTreeMap<String, V>>::deserialize(d)?.unwrap_or_default())
+}
+
+/// 有序字符串表（保留 JSON 文档顺序）：场景 tags 与法典预设的字段顺序决定
+/// `_preset_fields` 与 state 插入顺序，进而决定正文标签顺序。
+#[derive(Debug, Clone, Default)]
+pub struct PresetMap {
+    entries: Vec<(String, String)>,
+}
+
+impl PresetMap {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn insert(&mut self, key: String, value: String) {
+        if let Some(entry) = self.entries.iter_mut().find(|(k, _)| *k == key) {
+            entry.1 = value;
+        } else {
+            self.entries.push((key, value));
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&String> {
+        self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.entries.iter().any(|(k, _)| k == key)
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.entries.iter().map(|(k, _)| k)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.entries.iter().map(|(k, v)| (k, v))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+impl<'de> Deserialize<'de> for PresetMap {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct PresetVisitor;
+        impl<'de> serde::de::Visitor<'de> for PresetVisitor {
+            type Value = PresetMap;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a map of strings")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PresetMap, A::Error> {
+                let mut out = PresetMap::default();
+                while let Some((k, v)) = map.next_entry::<String, Option<String>>()? {
+                    out.insert(k, v.unwrap_or_default());
+                }
+                Ok(out)
+            }
+            fn visit_none<E>(self) -> Result<PresetMap, E> {
+                Ok(PresetMap::default())
+            }
+            fn visit_unit<E>(self) -> Result<PresetMap, E> {
+                Ok(PresetMap::default())
+            }
+        }
+        d.deserialize_any(PresetVisitor)
+    }
+}
+
+fn de_null_preset<'de, D: Deserializer<'de>>(d: D) -> Result<PresetMap, D::Error> {
+    Ok(Option::<PresetMap>::deserialize(d)?.unwrap_or_default())
 }
 
 pub type FieldOpt = (String, String);
@@ -90,7 +179,7 @@ pub struct Pools {
     #[serde(default, deserialize_with = "de_null_vec")]
     pub sections: Vec<Section>,
     #[serde(default, deserialize_with = "de_null_map")]
-    pub canon: BTreeMap<String, BTreeMap<String, String>>,
+    pub canon: BTreeMap<String, PresetMap>,
     #[serde(default, deserialize_with = "de_null_map")]
     pub appear: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default, deserialize_with = "de_null_vec")]
@@ -292,8 +381,8 @@ pub struct Scene {
     pub group: String,
     #[serde(default, deserialize_with = "de_null_string")]
     pub desc: String,
-    #[serde(default, deserialize_with = "de_null_map")]
-    pub tags: BTreeMap<String, String>,
+    #[serde(default, deserialize_with = "de_null_preset")]
+    pub tags: PresetMap,
     #[serde(default, deserialize_with = "de_null_string")]
     pub extra: String,
     #[serde(default)]
@@ -385,7 +474,7 @@ pub struct ColorMatrixFile {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct HairStyleFile {
     #[serde(default, deserialize_with = "de_null_map")]
-    pub styles: BTreeMap<String, BTreeMap<String, String>>,
+    pub styles: BTreeMap<String, PresetMap>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -436,7 +525,7 @@ pub struct CharAliasesFile {
     pub aliases: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
 pub struct OutfitSet {
     #[serde(default, deserialize_with = "de_null_string")]
     pub id: String,
@@ -478,6 +567,115 @@ pub struct CharacterOutfitsFile {
 pub struct OutfitListFile {
     #[serde(default, deserialize_with = "de_null_vec")]
     pub outfits: Vec<OutfitSet>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct OutfitCategory {
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub id: String,
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub zh: String,
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub desc: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct OutfitLibraryMeta {
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub active: String,
+    #[serde(default, deserialize_with = "de_null_map")]
+    pub overrides: BTreeMap<String, String>,
+    #[serde(default)]
+    pub scene_override: bool,
+    #[serde(default)]
+    pub pool: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub categories: Vec<OutfitCategory>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct OutfitLibraryFile {
+    #[serde(rename = "_meta", default)]
+    pub meta: OutfitLibraryMeta,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub outfits: Vec<OutfitSet>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct StyleInfo {
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub key: String,
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub zh: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct StyleBanRow {
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub field: String,
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub style: String,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AnchorBanRow {
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub anchor: String,
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub field: String,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct StyleFactorRow {
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub a: String,
+    #[serde(default, deserialize_with = "de_null_string")]
+    pub b: String,
+    #[serde(default)]
+    pub factor: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutfitStyle {
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub styles: Vec<StyleInfo>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub style_choices: Vec<String>,
+    #[serde(default, deserialize_with = "de_null_map")]
+    pub style_of: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub style_bans: Vec<StyleBanRow>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub style_compat: Vec<StyleFactorRow>,
+    #[serde(default, deserialize_with = "de_null_map")]
+    pub style_makeup: BTreeMap<String, serde_json::Value>,
+    #[serde(default, deserialize_with = "de_null_map")]
+    pub style_color: BTreeMap<String, Vec<String>>,
+    #[serde(default, deserialize_with = "de_null_map")]
+    pub style_scene_bias: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub style_outfit_prefer: Vec<StyleFactorRow>,
+    #[serde(default, deserialize_with = "de_null_map")]
+    pub place_style: BTreeMap<String, String>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub anchor_bans: Vec<AnchorBanRow>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub outfit_partial: Vec<String>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub color_tags: Vec<String>,
+    #[serde(default, deserialize_with = "de_null_map")]
+    pub color_zh: BTreeMap<String, String>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub sock_color_targets: Vec<String>,
+    #[serde(default, deserialize_with = "de_null_vec")]
+    pub body_color_targets: Vec<String>,
+    #[serde(default, deserialize_with = "de_null_map")]
+    pub constants: BTreeMap<String, f64>,
 }
 
 /// 编译后的正则（JS `new RegExp` 的等价物）。
@@ -553,10 +751,10 @@ pub struct WardrobeData {
     pub character_outfits: CharacterOutfitsFile,
     pub term_hints_file: BTreeMap<String, serde_json::Value>,
     pub outfit_templates: OutfitListFile,
-    pub outfit_library: OutfitListFile,
+    pub outfit_library: OutfitLibraryFile,
     pub nsfw_tables: NsfwTables,
     pub overrides: Overrides,
-    pub outfit_style: serde_json::Value,
+    pub outfit_style: OutfitStyle,
     pub link: LinkData,
     pub manifest: serde_json::Value,
 
@@ -573,12 +771,12 @@ pub struct WardrobeData {
     pub role_name_works: HashMap<String, HashSet<String>>,
     pub role_tag_index: HashMap<String, String>,
     pub char_feat_index: HashMap<String, CharFeat>,
-    pub hair_style_index: HashMap<String, BTreeMap<String, String>>,
+    pub hair_style_index: HashMap<String, PresetMap>,
     pub output_tag_map: HashMap<String, String>,
     pub output_tag_set: HashSet<String>,
     pub outfit_index: HashMap<String, OutfitRecord>,
     pub scene_index: HashMap<String, usize>,
-    pub canon: BTreeMap<String, BTreeMap<String, String>>,
+    pub canon: BTreeMap<String, PresetMap>,
     pub scene_aspects_map: BTreeMap<String, SceneAspectRec>,
     pub level_floor_tags: HashMap<String, i64>,
     pub level_ceiling_tags: HashMap<String, i64>,
@@ -632,10 +830,10 @@ impl WardrobeData {
         let term_hints_file: BTreeMap<String, serde_json::Value> =
             load_json(dir, "term-hints.json")?;
         let outfit_templates: OutfitListFile = load_json(dir, "outfit-templates.json")?;
-        let outfit_library: OutfitListFile = load_json(dir, "outfit-library.json")?;
+        let outfit_library: OutfitLibraryFile = load_json(dir, "outfit-library.json")?;
         let nsfw_tables: NsfwTables = load_json(dir, "nsfw-tables.json")?;
         let overrides: Overrides = load_json(dir, "overrides.json")?;
-        let outfit_style: serde_json::Value = load_json(dir, "outfit-style.json")?;
+        let outfit_style: OutfitStyle = load_json(dir, "outfit-style.json")?;
         let link: LinkData = load_json(dir, "link.json")?;
         let manifest: serde_json::Value = load_json(dir, "manifest.json")?;
         Ok(Self::new(
@@ -678,10 +876,10 @@ impl WardrobeData {
         character_outfits: CharacterOutfitsFile,
         term_hints_file: BTreeMap<String, serde_json::Value>,
         outfit_templates: OutfitListFile,
-        outfit_library: OutfitListFile,
+        outfit_library: OutfitLibraryFile,
         nsfw_tables: NsfwTables,
         overrides: Overrides,
-        outfit_style: serde_json::Value,
+        outfit_style: OutfitStyle,
         link: LinkData,
         manifest: serde_json::Value,
     ) -> Self {
@@ -756,13 +954,13 @@ impl WardrobeData {
             }
         }
 
+        self.build_nsfw_patterns();
         self.build_characters();
         self.build_role_tables();
         self.build_char_extras();
         self.build_scenes();
         self.build_overrides();
         self.build_term_hints();
-        self.build_nsfw_patterns();
         self.mutex_groups = self
             .pools
             .mutex_groups
@@ -1214,12 +1412,12 @@ impl WardrobeData {
     }
 
     /// 场景 id → `{字段: 值}` + `n_extra`（与法典预设同形状）。
-    pub fn scene_preset(&self, id: &str) -> BTreeMap<String, String> {
-        let mut out: BTreeMap<String, String> = BTreeMap::new();
+    pub fn scene_preset(&self, id: &str) -> PresetMap {
+        let mut out = PresetMap::new();
         let Some(scene) = self.scene(id) else {
             return out;
         };
-        for (key, value) in &scene.tags {
+        for (key, value) in scene.tags.iter() {
             if key == "count" || key == "role" || value.is_empty() {
                 continue;
             }
@@ -1237,7 +1435,84 @@ impl WardrobeData {
     }
 }
 
-pub type StateMap = BTreeMap<String, serde_json::Value>;
+#[derive(Debug, Clone, Default)]
+pub struct StateMap {
+    entries: Vec<(String, serde_json::Value)>,
+    index: HashMap<String, usize>,
+}
+
+impl StateMap {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn get(&self, key: &str) -> Option<&serde_json::Value> {
+        self.index.get(key).map(|i| &self.entries[*i].1)
+    }
+
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut serde_json::Value> {
+        self.index.get(key).copied().map(|i| &mut self.entries[i].1)
+    }
+
+    pub fn insert(&mut self, key: String, value: serde_json::Value) {
+        if let Some(i) = self.index.get(&key) {
+            self.entries[*i].1 = value;
+        } else {
+            self.index.insert(key.clone(), self.entries.len());
+            self.entries.push((key, value));
+        }
+    }
+
+    pub fn remove(&mut self, key: &str) -> Option<serde_json::Value> {
+        let i = self.index.remove(key)?;
+        let (_, value) = self.entries.remove(i);
+        for idx in self.index.values_mut() {
+            if *idx > i {
+                *idx -= 1;
+            }
+        }
+        Some(value)
+    }
+
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.index.contains_key(key)
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.entries.iter().map(|(k, _)| k)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &serde_json::Value)> {
+        self.entries.iter().map(|(k, v)| (k, v))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn to_value(&self) -> serde_json::Value {
+        let mut map = serde_json::Map::new();
+        for (k, v) in &self.entries {
+            map.insert(k.clone(), v.clone());
+        }
+        serde_json::Value::Object(map)
+    }
+}
+
+impl serde::Serialize for StateMap {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.entries.len()))?;
+        for (k, v) in &self.entries {
+            map.serialize_entry(k, v)?;
+        }
+        map.end()
+    }
+}
 
 pub fn state_str(state: &StateMap, key: &str) -> String {
     match state.get(key) {
@@ -1287,6 +1562,19 @@ pub fn state_set_bool(state: &mut StateMap, key: &str, value: bool) {
     state.insert(key.to_string(), serde_json::Value::Bool(value));
 }
 
+pub fn state_set_num(state: &mut StateMap, key: &str, value: i64) {
+    state.insert(key.to_string(), serde_json::Value::from(value));
+}
+
+pub fn state_num(state: &StateMap, key: &str, default: i64) -> i64 {
+    match state.get(key) {
+        Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(default),
+        Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().unwrap_or(default),
+        Some(serde_json::Value::Bool(b)) => i64::from(*b),
+        _ => default,
+    }
+}
+
 pub fn state_truthy(state: &StateMap, key: &str) -> bool {
     match state.get(key) {
         None | Some(serde_json::Value::Null) => false,
@@ -1294,6 +1582,82 @@ pub fn state_truthy(state: &StateMap, key: &str) -> bool {
         Some(serde_json::Value::String(s)) => !s.is_empty(),
         Some(serde_json::Value::Number(n)) => n.as_f64().map(|v| v != 0.0).unwrap_or(false),
         Some(_) => true,
+    }
+}
+
+/// `_forced_tags` 的键集合（`[key, zh, en]` 三元组的第 0 项）。
+pub fn state_forced_keys(state: &StateMap) -> HashSet<String> {
+    state
+        .get("_forced_tags")
+        .and_then(|v| v.as_array())
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row.as_array())
+                .filter_map(|row| row.first())
+                .filter_map(|v| v.as_str())
+                .map(|s| s.to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `_forced_tags` 的完整三元组。
+pub fn state_forced_rows(state: &StateMap) -> Vec<(String, String, String)> {
+    state
+        .get("_forced_tags")
+        .and_then(|v| v.as_array())
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row.as_array())
+                .map(|row| {
+                    let get = |i: usize| {
+                        row.get(i)
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string()
+                    };
+                    (get(0), get(1), get(2))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn state_push_forced(state: &mut StateMap, key: &str, zh: &str, en: &str) {
+    let mut rows: Vec<serde_json::Value> = state
+        .get("_forced_tags")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    rows.push(serde_json::Value::Array(vec![
+        serde_json::Value::String(key.to_string()),
+        serde_json::Value::String(zh.to_string()),
+        serde_json::Value::String(en.to_string()),
+    ]));
+    state.insert("_forced_tags".to_string(), serde_json::Value::Array(rows));
+}
+
+/// `_nl_dynamic` 列表（小写句子，去重）。
+pub fn state_dynamic_list(state: &StateMap) -> Vec<String> {
+    state_str_list(state, "_nl_dynamic")
+}
+
+pub fn state_add_dynamic(state: &mut StateMap, text: &str) {
+    let value = text.trim().to_lowercase();
+    if value.is_empty() {
+        return;
+    }
+    let mut list = state_dynamic_list(state);
+    if !list.contains(&value) {
+        list.push(value);
+        state_set_list(state, "_nl_dynamic", list);
+    }
+}
+
+pub fn add_dynamic_list(list: &mut Vec<String>, text: &str) {
+    let value = text.trim().to_lowercase();
+    if !value.is_empty() && !list.contains(&value) {
+        list.push(value);
     }
 }
 

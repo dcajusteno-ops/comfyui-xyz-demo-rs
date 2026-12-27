@@ -15,8 +15,8 @@ use super::weights::{
     empty_weights, field_weight, option_weight, tuned_weight_fields, WardrobeWeights, WEIGHT_MAX,
 };
 use super::{
-    state_set, state_set_list, state_str, state_str_list, state_truthy, RoleOption, Scene,
-    SceneAspectRec, SceneGroup, StateMap, WardrobeData,
+    state_set, state_set_list, state_str, state_str_list, state_truthy, PresetMap, RoleOption,
+    Scene, SceneAspectRec, SceneGroup, StateMap, WardrobeData,
 };
 
 pub const SCENE_FORBIDDEN_FIELDS: [&str; 2] = ["count", "role"];
@@ -133,7 +133,7 @@ pub fn scene_place(data: &WardrobeData, preset_id: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn canon(data: &WardrobeData) -> &BTreeMap<String, BTreeMap<String, String>> {
+pub fn canon(data: &WardrobeData) -> &BTreeMap<String, PresetMap> {
     &data.canon
 }
 
@@ -454,7 +454,7 @@ pub fn apply_preset(
     let expr_scene_wins = scene_lv >= 2;
     let mut overrode: Vec<String> = Vec::new();
 
-    for (key, value) in preset {
+    for (key, value) in preset.iter() {
         let Some(field) = data.field(key) else {
             continue;
         };
@@ -927,7 +927,7 @@ mod tests {
         let dropped = trim_to_cap(&d, &mut state, 3, &default_weights());
         assert_eq!(
             dropped,
-            vec!["texture_fx".to_string(), "weather".to_string()]
+            vec!["weather".to_string(), "texture_fx".to_string()]
         );
         assert_eq!(state_str(&state, "place"), "street");
     }
