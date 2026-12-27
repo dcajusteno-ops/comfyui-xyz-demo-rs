@@ -21,6 +21,7 @@ use crate::modals::{
 };
 use crate::screens::default::DefaultTabState;
 use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_PARAMS_KEY};
+use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
 use crate::tabs::TabId;
@@ -161,6 +162,7 @@ pub enum AppEvent {
         result: Result<(), String>,
     },
     LauncherIcon(Result<String, String>),
+    NoobaiService(Result<String, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -206,6 +208,7 @@ pub struct AppState {
     pub wheel: WheelState,
     pub theme_panel: ThemePanelState,
     pub highres_tab: HighresTabState,
+    pub noobai: NoobaiState,
     pub modals: ModalsState,
     pub notification_log: Vec<NotificationRecord>,
     pub pending_welcome: bool,
@@ -255,6 +258,7 @@ impl AppState {
             wheel: WheelState::default(),
             theme_panel: ThemePanelState::default(),
             highres_tab: HighresTabState::default(),
+            noobai: NoobaiState::default(),
             modals: ModalsState::default(),
             notification_log: Vec::new(),
             pending_welcome: false,
@@ -378,6 +382,27 @@ impl AppState {
             self.tx.clone(),
             ctx.clone(),
         );
+    }
+
+    pub fn open_noobai(&mut self, ctx: &Context) {
+        if self.noobai.loading {
+            return;
+        }
+        self.noobai.loading = true;
+        self.noobai.error = None;
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            let result = api
+                .get_json("/xyz/noobai/service")
+                .and_then(|value| noobai_screen::parse_service_url(&value));
+            AppEvent::NoobaiService(result)
+        });
+    }
+
+    pub fn tick_noobai(&mut self, ctx: &Context) {
+        if self.active_tab == TabId::Noobai && !self.noobai.loaded && !self.noobai.loading {
+            self.open_noobai(ctx);
+        }
     }
 
     pub fn persist_highres_params(&mut self) {
@@ -1270,6 +1295,17 @@ impl AppState {
                 edit_seq,
                 outcome,
             } => self.handle_notes_saved(silent, edit_seq, outcome, now),
+            AppEvent::NoobaiService(result) => {
+                self.noobai.loading = false;
+                self.noobai.loaded = true;
+                match result {
+                    Ok(url) => {
+                        self.noobai.url = Some(url);
+                        self.noobai.error = None;
+                    }
+                    Err(err) => self.noobai.error = Some(err),
+                }
+            }
             AppEvent::LauncherTools(result) => {
                 self.modals.launcher.loading = false;
                 self.modals.launcher.loaded = true;

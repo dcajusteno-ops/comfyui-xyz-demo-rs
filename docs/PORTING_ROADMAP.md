@@ -445,7 +445,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`NoobaiPanel.tsx`、`internal/noobai/assets/*`（31 MB）、`internal/noobai/*.go` 引擎。
 - **产出**：`xyz-app::screens::noobai` + `xyz-core::noobai`。
 - **验收**：页签 10 验收点全过；独立生图/连抽/进度/输出目录。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`screens/noobai.rs`（服务状态 + 系统浏览器打开 + 复制地址 + 重新检测）；NoobAI 服务页面本身由 Rust 服务端 9135–9145 提供（Phase 1 已对拍 177/177）；原生端不内嵌 iframe（见 PORT_DIFF P2-35）。
 
 ### S2.19 数据集工作台
 - **输入**：`components/features/Dataset/*`、`lib/dataset/*`、`useDatasetRun.ts`（339）。

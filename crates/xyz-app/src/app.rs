@@ -1428,6 +1428,7 @@ impl XyzApp {
         self.pump_events(&ctx, now);
         self.state.tick_notes(&ctx, now);
         self.state.tick_wheel(&ctx, now);
+        self.state.tick_noobai(&ctx);
         self.handle_shortcuts(&ctx);
         if self.state.ui_state_loaded
             && !self.state.welcome_seen
