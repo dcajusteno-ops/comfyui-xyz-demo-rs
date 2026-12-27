@@ -7,6 +7,7 @@ pub mod gojson;
 pub mod gopath;
 pub mod lora;
 pub mod mobile;
+pub mod multi;
 pub mod noobai;
 pub mod wheel;
 pub mod window_appearance;

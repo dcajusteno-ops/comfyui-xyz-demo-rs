@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::multi::MultiGenerationParams;
+
 pub const MAX_SEED: f64 = 9007199254740991.0; // 2^53 - 1
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -803,8 +805,8 @@ fn insert_layer_node(
     image_name: &str,
     mask_name: &str,
     input_image: (String, i64),
-    width: i64,
-    height: i64,
+    width: Value,
+    height: Value,
 ) -> (String, i64) {
     prompt.insert(
         format!("{prefix}_load"),
@@ -877,15 +879,21 @@ fn insert_handwriting_node(
     params: &BaseGenerationParams,
     input_image: (String, i64),
 ) -> (String, i64) {
-    insert_handwriting_node_sized(prompt, params, input_image, params.width, params.height)
+    insert_handwriting_node_sized(
+        prompt,
+        params,
+        input_image,
+        json!(params.width),
+        json!(params.height),
+    )
 }
 
 fn insert_handwriting_node_sized(
     prompt: &mut ComfyPrompt,
     params: &BaseGenerationParams,
     input_image: (String, i64),
-    width: i64,
-    height: i64,
+    width: Value,
+    height: Value,
 ) -> (String, i64) {
     let Some(hw) = params
         .draw_text
@@ -912,15 +920,21 @@ fn insert_watermark_node(
     params: &BaseGenerationParams,
     input_image: (String, i64),
 ) -> (String, i64) {
-    insert_watermark_node_sized(prompt, params, input_image, params.width, params.height)
+    insert_watermark_node_sized(
+        prompt,
+        params,
+        input_image,
+        json!(params.width),
+        json!(params.height),
+    )
 }
 
 fn insert_watermark_node_sized(
     prompt: &mut ComfyPrompt,
     params: &BaseGenerationParams,
     input_image: (String, i64),
-    width: i64,
-    height: i64,
+    width: Value,
+    height: Value,
 ) -> (String, i64) {
     let Some(wm) = params
         .draw_text
@@ -952,6 +966,22 @@ fn img2img_latent(
     params: &BaseGenerationParams,
     vae: Value,
 ) -> Option<(String, i64)> {
+    img2img_latent_sized(
+        prompt,
+        params,
+        vae,
+        json!(params.width),
+        json!(params.height),
+    )
+}
+
+fn img2img_latent_sized(
+    prompt: &mut ComfyPrompt,
+    params: &BaseGenerationParams,
+    vae: Value,
+    width: Value,
+    height: Value,
+) -> Option<(String, i64)> {
     let img2img = params
         .img2img
         .as_ref()
@@ -972,8 +1002,8 @@ fn img2img_latent(
             json!({
                 "image": link("i2i_load", 0),
                 "upscale_method": img2img.upscale_method,
-                "width": params.width,
-                "height": params.height,
+                "width": width,
+                "height": height,
                 "crop": if img2img.fit == "crop" { "center" } else { "disabled" },
             }),
         ),
@@ -1141,6 +1171,207 @@ pub fn build_default_prompt(
                     &params.filename_prefix,
                     "%date:yyyy-MM-dd%/ComfyUI",
                     params.filename_suffix.as_deref(),
+                ),
+            }),
+        ),
+    );
+    prompt
+}
+
+/* ------------------------------------------------------------------ *
+ * 多人工作流（对齐 buildMultiPrompt + multiCanvas/multiCharacters）
+ * ------------------------------------------------------------------ */
+
+fn join_prompt(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// 多人工作流（对齐 `buildMultiPrompt`）：MultiCharacterEditorNode 输出文本 → PCLazyLoraLoader →
+/// PCLazyTextEncode → ResolutionMasterSimplify → KSampler → VAEDecode → 文字/手写/水印 → SaveImage。
+pub fn build_multi_prompt(
+    params: &MultiGenerationParams,
+    wildcards: &BTreeMap<String, Vec<String>>,
+) -> ComfyPrompt {
+    let base = &params.base;
+    let resolved_seed = resolve_seed(base.seed, base.randomize_seed);
+    let global_prompt = resolve_dynamic_prompt(&params.global_prompt, resolved_seed, wildcards);
+    let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, resolved_seed, wildcards);
+    let characters: Vec<Value> = params
+        .characters
+        .iter()
+        .map(|character| {
+            let mut resolved = character.clone();
+            resolved.prompt = resolve_dynamic_prompt(&character.prompt, resolved_seed, wildcards);
+            serde_json::to_value(&resolved).unwrap_or(Value::Null)
+        })
+        .collect();
+    let lora_syntax = build_lora_syntax(&base.loras, true);
+    let mce_config = json!({
+        "version": "1.1.0",
+        "syntax_mode": params.syntax_mode,
+        "base_prompt": "",
+        "global_prompt": join_prompt(&[&lora_syntax, &global_prompt]),
+        "use_fill": params.use_fill,
+        "global_use_fill": false,
+        "canvas": {
+            "width": params.canvas_width,
+            "height": params.canvas_height,
+        },
+        "characters": characters,
+        "settings": {
+            "language": "zh-CN",
+            "theme": {
+                "primaryColor": "#743795",
+                "backgroundColor": "#2a2a2a",
+                "secondaryColor": "#333333",
+            },
+        },
+        "timestamp": (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64,
+    });
+    let negative_text = if negative_prompt.is_empty() {
+        " ".to_owned()
+    } else {
+        negative_prompt
+    };
+
+    let mut prompt: ComfyPrompt = BTreeMap::new();
+    prompt.insert(
+        "1".to_owned(),
+        node(
+            "CheckpointLoaderSimple",
+            "Load Checkpoint",
+            json!({ "ckpt_name": base.checkpoint }),
+        ),
+    );
+    prompt.insert(
+        "27".to_owned(),
+        node(
+            "MultiCharacterEditorNode",
+            "多角色编辑器 (Multi Character Editor)",
+            json!({
+                "syntax_mode": params.syntax_mode,
+                "use_fill": params.use_fill,
+                "mce_config": mce_config.to_string(),
+                "canvas_width": params.canvas_width,
+                "canvas_height": params.canvas_height,
+                "multi_character_editor": "",
+            }),
+        ),
+    );
+    prompt.insert(
+        "25".to_owned(),
+        node(
+            "PCLazyLoraLoader",
+            "PC: Schedule LoRAs",
+            json!({
+                "text": link("27", 0),
+                "model": link("1", 0),
+                "clip": link("1", 1),
+            }),
+        ),
+    );
+    prompt.insert(
+        "2".to_owned(),
+        node(
+            "PCLazyTextEncode",
+            "PC: Schedule Prompt (positive)",
+            json!({
+                "clip": link("25", 1),
+                "text": link("27", 0),
+            }),
+        ),
+    );
+    prompt.insert(
+        "7".to_owned(),
+        node(
+            "PCLazyTextEncode",
+            "PC: Schedule Prompt (negative)",
+            json!({
+                "clip": link("1", 1),
+                "text": negative_text,
+            }),
+        ),
+    );
+    prompt.insert(
+        "22".to_owned(),
+        node(
+            "ResolutionMasterSimplify",
+            "Resolution Master Simplify",
+            json!({ "width": base.width, "height": base.height }),
+        ),
+    );
+    prompt.insert(
+        "9".to_owned(),
+        node(
+            "EmptyLatentImage",
+            "空 Latent",
+            json!({
+                "width": link("22", 0),
+                "height": link("22", 1),
+                "batch_size": base.batch_size,
+            }),
+        ),
+    );
+    prompt.insert(
+        "4".to_owned(),
+        node(
+            "KSampler",
+            "KSampler",
+            sampler_inputs(
+                base,
+                link("25", 0),
+                link("2", 0),
+                link("7", 0),
+                link("9", 0),
+                resolved_seed,
+            ),
+        ),
+    );
+    prompt.insert(
+        "10".to_owned(),
+        node(
+            "VAEDecode",
+            "VAE Decode",
+            json!({ "samples": link("4", 0), "vae": link("1", 2) }),
+        ),
+    );
+
+    if let Some(latent) = img2img_latent_sized(
+        &mut prompt,
+        base,
+        link("1", 2),
+        link("22", 0),
+        link("22", 1),
+    ) {
+        prompt.remove("9");
+        if let Some(ksampler) = prompt.get_mut("4") {
+            ksampler
+                .inputs
+                .insert("latent_image".to_owned(), link(&latent.0, latent.1));
+        }
+    }
+
+    let mut final_image = insert_draw_text_node(&mut prompt, base, ("10".to_owned(), 0), 28);
+    final_image =
+        insert_handwriting_node_sized(&mut prompt, base, final_image, link("22", 0), link("22", 1));
+    final_image =
+        insert_watermark_node_sized(&mut prompt, base, final_image, link("22", 0), link("22", 1));
+    prompt.insert(
+        "999_save".to_owned(),
+        node(
+            "SaveImage",
+            "Save Image",
+            json!({
+                "images": link(&final_image.0, final_image.1),
+                "filename_prefix": output_prefix(
+                    &base.filename_prefix,
+                    "多人/%date:yyyy-MM-dd%/ComfyUI",
+                    base.filename_suffix.as_deref(),
                 ),
             }),
         ),
@@ -1944,10 +2175,20 @@ pub fn build_highres_prompt(
 
     let mut final_image = insert_draw_text_node(&mut prompt, base, current_image, next_id);
     next_id += 2;
-    final_image =
-        insert_handwriting_node_sized(&mut prompt, base, final_image, scaled_width, scaled_height);
-    final_image =
-        insert_watermark_node_sized(&mut prompt, base, final_image, scaled_width, scaled_height);
+    final_image = insert_handwriting_node_sized(
+        &mut prompt,
+        base,
+        final_image,
+        json!(scaled_width),
+        json!(scaled_height),
+    );
+    final_image = insert_watermark_node_sized(
+        &mut prompt,
+        base,
+        final_image,
+        json!(scaled_width),
+        json!(scaled_height),
+    );
     prompt.insert(
         next_id.to_string(),
         node(
@@ -2400,5 +2641,174 @@ mod highres_tests {
         p.sync_highres_seed = true;
         let prompt = build_highres_prompt(&p, &BTreeMap::new());
         assert_eq!(prompt["8"].inputs["seed"], 123);
+    }
+}
+
+#[cfg(test)]
+mod multi_tests {
+    use super::*;
+    use crate::multi::default_multi_params;
+
+    fn params() -> MultiGenerationParams {
+        let mut p = default_multi_params();
+        p.base.checkpoint = "model.safetensors".to_owned();
+        p.base.negative_prompt = "lowres".to_owned();
+        p.base.seed = 123.0;
+        p.base.randomize_seed = false;
+        p
+    }
+
+    #[test]
+    fn multi_prompt_builds_editor_chain() {
+        let mut p = params();
+        p.global_prompt = "city".to_owned();
+        p.characters[2].prompt = "1girl".to_owned();
+        p.base.loras = vec![LoraSelection::new("style", 0.8)];
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+
+        assert_eq!(prompt["1"].class_type, "CheckpointLoaderSimple");
+        assert_eq!(prompt["1"].inputs["ckpt_name"], "model.safetensors");
+        assert_eq!(prompt["27"].class_type, "MultiCharacterEditorNode");
+        assert_eq!(prompt["27"].inputs["syntax_mode"], "attention_couple");
+        assert_eq!(prompt["27"].inputs["use_fill"], false);
+        assert_eq!(prompt["27"].inputs["canvas_width"], 1024);
+        assert_eq!(prompt["27"].inputs["canvas_height"], 1024);
+        assert_eq!(prompt["27"].inputs["multi_character_editor"], "");
+        let config: Value =
+            serde_json::from_str(prompt["27"].inputs["mce_config"].as_str().unwrap()).unwrap();
+        assert_eq!(config["version"], "1.1.0");
+        assert_eq!(config["syntax_mode"], "attention_couple");
+        assert_eq!(config["base_prompt"], "");
+        assert_eq!(
+            config["global_prompt"],
+            "<lora:style.safetensors:0.8>\ncity"
+        );
+        assert_eq!(config["use_fill"], false);
+        assert_eq!(config["global_use_fill"], false);
+        assert_eq!(config["canvas"]["width"], 1024);
+        assert_eq!(config["canvas"]["height"], 1024);
+        assert_eq!(config["characters"].as_array().unwrap().len(), 8);
+        assert_eq!(config["characters"][2]["prompt"], "1girl");
+        assert_eq!(config["characters"][0]["name"], "本体");
+        assert_eq!(config["characters"][0]["mask"]["blend_mode"], "normal");
+        assert_eq!(config["characters"][0]["syntax_type"], "COUPLE");
+        assert_eq!(config["characters"][0]["use_mask_syntax"], true);
+        assert_eq!(config["settings"]["language"], "zh-CN");
+        assert_eq!(config["settings"]["theme"]["primaryColor"], "#743795");
+        assert!(config["timestamp"].as_i64().unwrap() > 0);
+
+        assert_eq!(prompt["25"].class_type, "PCLazyLoraLoader");
+        assert_eq!(prompt["25"].inputs["text"], json!(["27", 0]));
+        assert_eq!(prompt["25"].inputs["model"], json!(["1", 0]));
+        assert_eq!(prompt["25"].inputs["clip"], json!(["1", 1]));
+        assert_eq!(prompt["2"].class_type, "PCLazyTextEncode");
+        assert_eq!(prompt["2"].inputs["clip"], json!(["25", 1]));
+        assert_eq!(prompt["2"].inputs["text"], json!(["27", 0]));
+        assert_eq!(prompt["7"].class_type, "PCLazyTextEncode");
+        assert_eq!(prompt["7"].inputs["clip"], json!(["1", 1]));
+        assert_eq!(prompt["7"].inputs["text"], "lowres");
+        assert_eq!(prompt["22"].class_type, "ResolutionMasterSimplify");
+        assert_eq!(prompt["22"].inputs["width"], 1024);
+        assert_eq!(prompt["22"].inputs["height"], 1536);
+        assert_eq!(prompt["9"].class_type, "EmptyLatentImage");
+        assert_eq!(prompt["9"].inputs["width"], json!(["22", 0]));
+        assert_eq!(prompt["9"].inputs["height"], json!(["22", 1]));
+        assert_eq!(prompt["9"].inputs["batch_size"], 1);
+        assert_eq!(prompt["4"].class_type, "KSampler");
+        assert_eq!(prompt["4"].inputs["seed"], 123);
+        assert_eq!(prompt["4"].inputs["steps"], 25);
+        assert_eq!(prompt["4"].inputs["cfg"], 5.0);
+        assert_eq!(prompt["4"].inputs["sampler_name"], "euler_ancestral");
+        assert_eq!(prompt["4"].inputs["scheduler"], "karras");
+        assert_eq!(prompt["4"].inputs["denoise"], 1.0);
+        assert_eq!(prompt["4"].inputs["model"], json!(["25", 0]));
+        assert_eq!(prompt["4"].inputs["positive"], json!(["2", 0]));
+        assert_eq!(prompt["4"].inputs["negative"], json!(["7", 0]));
+        assert_eq!(prompt["4"].inputs["latent_image"], json!(["9", 0]));
+        assert_eq!(prompt["10"].class_type, "VAEDecode");
+        assert_eq!(prompt["10"].inputs["samples"], json!(["4", 0]));
+        assert_eq!(prompt["10"].inputs["vae"], json!(["1", 2]));
+        assert_eq!(prompt["999_save"].class_type, "SaveImage");
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["10", 0]));
+        assert!(prompt["999_save"].inputs["filename_prefix"]
+            .as_str()
+            .unwrap()
+            .starts_with("多人/"));
+        assert_eq!(prompt.len(), 10);
+    }
+
+    #[test]
+    fn multi_prompt_empty_negative_uses_space() {
+        let mut p = params();
+        p.base.negative_prompt.clear();
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["7"].inputs["text"], " ");
+    }
+
+    #[test]
+    fn multi_prompt_img2img_uses_resolution_links() {
+        let mut p = params();
+        p.base.img2img = Some(Img2ImgParams {
+            enabled: true,
+            image_name: "ref.png".to_owned(),
+            ..Img2ImgParams::default()
+        });
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+        assert!(!prompt.contains_key("9"));
+        assert_eq!(prompt["i2i_scale"].inputs["width"], json!(["22", 0]));
+        assert_eq!(prompt["i2i_scale"].inputs["height"], json!(["22", 1]));
+        assert_eq!(prompt["i2i_scale"].inputs["crop"], "disabled");
+        assert_eq!(prompt["4"].inputs["latent_image"], json!(["i2i_encode", 0]));
+    }
+
+    #[test]
+    fn multi_prompt_layers_use_resolution_links() {
+        let mut p = params();
+        let mut draw = DrawTextParams {
+            enabled: true,
+            text: "hi".to_owned(),
+            ..DrawTextParams::default()
+        };
+        draw.handwriting = Some(HandwritingParams {
+            enabled: true,
+            image_name: "hw.png".to_owned(),
+            mask_name: "hw_mask.png".to_owned(),
+            drawn_width: None,
+            drawn_height: None,
+        });
+        draw.watermark = Some(WatermarkBakeConfig {
+            enabled: true,
+            text: "wm".to_owned(),
+            image_name: "wm.png".to_owned(),
+            mask_name: "wm_mask.png".to_owned(),
+        });
+        p.base.draw_text = Some(draw);
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["28"].class_type, "DrawTextAdvanced");
+        assert_eq!(prompt["28"].inputs["img_composite"], json!(["10", 0]));
+        assert_eq!(prompt["28"].inputs["width"], 1024);
+        assert_eq!(prompt["28"].inputs["height"], 1536);
+        assert_eq!(prompt["hw_scale"].inputs["width"], json!(["22", 0]));
+        assert_eq!(prompt["hw_scale"].inputs["height"], json!(["22", 1]));
+        assert_eq!(prompt["hw_mix"].inputs["destination"], json!(["28", 0]));
+        assert_eq!(prompt["wm_scale"].inputs["width"], json!(["22", 0]));
+        assert_eq!(prompt["wm_mix"].inputs["destination"], json!(["hw_mix", 0]));
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["wm_mix", 0]));
+    }
+
+    #[test]
+    fn multi_prompt_resolves_dynamic_prompts() {
+        let mut p = params();
+        p.global_prompt = "a __color__ b".to_owned();
+        p.characters[2].prompt = "{x|y} __color__".to_owned();
+        let mut registry = BTreeMap::new();
+        registry.insert("color".to_owned(), vec!["red".to_owned()]);
+        let prompt = build_multi_prompt(&p, &registry);
+        let config: Value =
+            serde_json::from_str(prompt["27"].inputs["mce_config"].as_str().unwrap()).unwrap();
+        assert_eq!(config["global_prompt"], "a red b");
+        let character_prompt = config["characters"][2]["prompt"].as_str().unwrap();
+        assert!(character_prompt.ends_with(" red"), "{character_prompt:?}");
+        assert!(character_prompt.starts_with('x') || character_prompt.starts_with('y'));
     }
 }

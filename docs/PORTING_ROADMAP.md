@@ -365,9 +365,9 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 
 ### S2.5 多人工作流
 - **输入**：`MultiGenerationPanel.tsx`、`MultiWorkspace.tsx`、`lib/multiCanvas.ts`、`multiCharacters.ts`、`useGeneration` 多人分支。
-- **产出**：`xyz-app::screens::generation::multi` + `xyz-core::canvas`。
+- **产出**：`xyz-app::screens::multi` + `xyz-core::multi`（+ `xyz-core::workflow::build_multi_prompt`）。
 - **验收**：页签 2 验收点全过；画布交互可用。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::multi`（模板 8 角色/角色增删复制/画布 mask 移动缩放/重叠检测/权重平衡）+ `build_multi_prompt`（MultiCharacterEditorNode 链）+ `screens/multi.rs`（预设条/图生图/基础表单/多人设置/角色画布/角色控制/底部按钮）；未迁移 feather 内阴影预览与缩放控制（见 PORT_DIFF P2-41）。
 
 ### S2.6 高清修复
 - **输入**：`HighresGenerationPanel.tsx`、`DetailerControls.tsx`、`lib/detailerChain.ts`。

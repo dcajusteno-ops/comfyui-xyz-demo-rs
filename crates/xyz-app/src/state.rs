@@ -21,6 +21,7 @@ use crate::modals::{
 };
 use crate::screens::default::DefaultTabState;
 use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_PARAMS_KEY};
+use crate::screens::multi::{self as multi_screen, MultiTabState, MULTI_PARAMS_KEY};
 use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::text::{self as text_screen, HwStroke, TextTabState};
@@ -213,6 +214,7 @@ pub struct AppState {
     pub wheel: WheelState,
     pub theme_panel: ThemePanelState,
     pub highres_tab: HighresTabState,
+    pub multi_tab: MultiTabState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -264,6 +266,7 @@ impl AppState {
             wheel: WheelState::default(),
             theme_panel: ThemePanelState::default(),
             highres_tab: HighresTabState::default(),
+            multi_tab: MultiTabState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -325,6 +328,13 @@ impl AppState {
                     serde_json::from_value::<xyz_core::workflow::HighresParams>(params.clone())
                 {
                     self.highres_tab.params = parsed;
+                }
+            }
+            if let Some(params) = data.get(MULTI_PARAMS_KEY) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<xyz_core::multi::MultiGenerationParams>(params.clone())
+                {
+                    self.multi_tab.params = parsed;
                 }
             }
             if let Some(wheel) = data.get(WHEEL_STATE_KEY) {
@@ -416,6 +426,39 @@ impl AppState {
         if let Ok(value) = serde_json::to_value(&self.highres_tab.params) {
             self.persist(HIGHRES_PARAMS_KEY, value);
         }
+    }
+
+    pub fn persist_multi_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.multi_tab.params) {
+            self.persist(MULTI_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn start_multi_generation(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let params = self.multi_tab.params.clone();
+        let prompt = xyz_core::workflow::build_multi_prompt(&params, &self.wildcards);
+        let meta = multi_screen::multi_job_meta(&params);
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "已进入队列".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
     }
 
     pub fn start_highres_generation(&mut self, ctx: &Context) {

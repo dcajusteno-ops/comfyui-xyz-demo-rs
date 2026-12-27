@@ -10,6 +10,7 @@ use crate::tabs::TabId;
 
 pub mod default;
 pub mod highres;
+pub mod multi;
 pub mod noobai;
 pub mod notes;
 pub mod text;
@@ -21,6 +22,7 @@ pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: T
     match tab {
         TabId::Default => default::show(ui, &mut cx, state),
         TabId::Highres => highres::show(ui, &mut cx, state),
+        TabId::Multi => multi::show(ui, &mut cx, state),
         TabId::Notes => notes::show(ui, &mut cx, state),
         TabId::Noobai => noobai::show(ui, &mut cx, state),
         TabId::Slots => wheel::show(ui, &mut cx, state),
