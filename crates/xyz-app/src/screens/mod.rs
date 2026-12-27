@@ -17,6 +17,7 @@ pub mod notes;
 pub mod sheet;
 pub mod text;
 pub mod wheel;
+pub mod xyz;
 
 pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: TabId) {
     let theme = state.theme.clone();
@@ -31,6 +32,7 @@ pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: T
         TabId::Sheet => sheet::show(ui, &mut cx, state),
         TabId::Slots => wheel::show(ui, &mut cx, state),
         TabId::Text => text::show(ui, &mut cx, state),
+        TabId::Xyz => xyz::show(ui, &mut cx, state),
         _ => placeholder_panel(ui, &mut cx, tab, "原生界面迁移中（Phase 2）"),
     }
 }

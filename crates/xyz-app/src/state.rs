@@ -28,10 +28,15 @@ use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::sheet::{self as sheet_screen, SheetTabState, SHEET_PARAMS_KEY};
 use crate::screens::text::{self as text_screen, HwStroke, TextTabState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
+use crate::screens::xyz::{
+    self as xyz_screen, XyzQueueState, XyzReviewOutcome, XyzRunItem, XyzStatus, XyzTabState,
+    XYZ_AXES_KEY, XYZ_TARGET_KEY,
+};
 use crate::tabs::TabId;
 use crate::theme_panel::ThemePanelState;
 use xyz_core::sheet::SheetLoraItem;
 use xyz_core::wheel::PromptRecord;
+use xyz_core::xyz::{build_xyz_combinations, template_label, XyzAxis, XyzCombination, XyzLoraRef};
 
 pub const KEY_ACTIVE_TAB: &str = "comfyui_active_tab";
 pub const KEY_SIDEBAR_COLLAPSED: &str = "comfyui_xyz_sidebar_collapsed";
@@ -174,6 +179,12 @@ pub enum AppEvent {
     },
     SheetLoras(Result<Vec<SheetLoraItem>, String>),
     SheetReferenceUploaded(Result<String, String>),
+    XyzLibrary(Result<Vec<String>, String>),
+    XyzReviewProgress {
+        done: usize,
+        total: usize,
+    },
+    XyzReviewDone(Result<XyzReviewOutcome, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -222,6 +233,8 @@ pub struct AppState {
     pub multi_tab: MultiTabState,
     pub anima_tab: AnimaTabState,
     pub sheet_tab: SheetTabState,
+    pub xyz_tab: XyzTabState,
+    pub xyz_queue: XyzQueueState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -276,6 +289,8 @@ impl AppState {
             multi_tab: MultiTabState::default(),
             anima_tab: AnimaTabState::default(),
             sheet_tab: SheetTabState::default(),
+            xyz_tab: XyzTabState::default(),
+            xyz_queue: XyzQueueState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -358,6 +373,21 @@ impl AppState {
                     serde_json::from_value::<xyz_core::sheet::SheetParams>(params.clone())
                 {
                     self.sheet_tab.params = parsed;
+                }
+            }
+            if let Some(target) = data.get(XYZ_TARGET_KEY).and_then(Value::as_str) {
+                if xyz_core::xyz::XYZ_TARGETS
+                    .iter()
+                    .any(|(id, _)| *id == target)
+                {
+                    self.xyz_tab.target = target.to_owned();
+                }
+            }
+            if let Some(axes) = data.get(XYZ_AXES_KEY) {
+                if let Ok(parsed) = serde_json::from_value::<Vec<XyzAxis>>(axes.clone()) {
+                    if !parsed.is_empty() {
+                        self.xyz_tab.axes = parsed;
+                    }
                 }
             }
             if let Some(wheel) = data.get(WHEEL_STATE_KEY) {
@@ -615,6 +645,484 @@ impl AppState {
     pub fn upload_handwriting(&mut self, ctx: &Context, drawn: (i64, i64), strokes: Vec<HwStroke>) {
         self.text_tab.uploading = true;
         text_screen::spawn_upload_handwriting(ctx, self, drawn, strokes);
+    }
+
+    pub fn persist_xyz_target(&mut self) {
+        self.persist(XYZ_TARGET_KEY, Value::String(self.xyz_tab.target.clone()));
+    }
+
+    pub fn persist_xyz_axes(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.xyz_tab.axes) {
+            self.persist(XYZ_AXES_KEY, value);
+        }
+    }
+
+    pub fn xyz_loras(&self) -> Vec<XyzLoraRef> {
+        let loras = match self.xyz_tab.target.as_str() {
+            "multi" => &self.multi_tab.params.base.loras,
+            "highres" => &self.highres_tab.params.base.loras,
+            "anima" => &self.anima_tab.params.base.loras,
+            _ => &self.default_tab.params.loras,
+        };
+        loras
+            .iter()
+            .map(|lora| XyzLoraRef {
+                name: lora.name.clone(),
+                display_name: lora.display_name.clone(),
+            })
+            .collect()
+    }
+
+    pub fn load_xyz_library(&mut self, ctx: &Context) {
+        if self.xyz_tab.library_loading {
+            return;
+        }
+        self.xyz_tab.library_loading = true;
+        xyz_screen::spawn_load_xyz_library(ctx, self);
+    }
+
+    fn xyz_combos(&self, excluded: Option<&HashSet<usize>>) -> Vec<XyzCombination> {
+        let loras = self.xyz_loras();
+        build_xyz_combinations(
+            &self.xyz_tab.axes,
+            &loras,
+            excluded,
+            &self.xyz_tab.library_names,
+        )
+    }
+
+    pub fn start_xyz_queue(&mut self, ctx: &Context) {
+        if self.progress.running || self.xyz_queue.active {
+            return;
+        }
+        let combos = self.xyz_combos(Some(&self.xyz_tab.excluded));
+        if combos.is_empty() {
+            let now = ctx.input(|i| i.time);
+            self.push_toast(
+                ToastKind::Error,
+                "XYZ 无法运行",
+                "至少需要启用一个轴并填写取值，且不能全部被排除",
+                now,
+            );
+            return;
+        }
+        let items: Vec<XyzRunItem> = combos
+            .iter()
+            .map(|combo| XyzRunItem {
+                id: uuid::Uuid::new_v4().to_string(),
+                label: combo.label.clone(),
+                patch: combo.patch.clone(),
+                status: XyzStatus::Queued,
+                result: None,
+                error: None,
+                combo_index: Some(combo.original_index),
+            })
+            .collect();
+        let pending: std::collections::VecDeque<String> =
+            items.iter().map(|item| item.id.clone()).collect();
+        let total = items.len();
+        self.xyz_tab.results = items;
+        self.xyz_tab.review.clear();
+        self.xyz_queue = XyzQueueState {
+            active: true,
+            target: self.xyz_tab.target.clone(),
+            pending,
+            current_id: None,
+            total,
+            done: 0,
+            cancel_requested: false,
+        };
+        self.advance_xyz_queue(ctx);
+    }
+
+    pub fn advance_xyz_queue(&mut self, ctx: &Context) {
+        if !self.xyz_queue.active {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if self.xyz_queue.cancel_requested {
+            self.cancel_pending_xyz();
+            return;
+        }
+        let Some(id) = self.xyz_queue.pending.pop_front() else {
+            self.xyz_queue.active = false;
+            self.xyz_queue.current_id = None;
+            let total = self.xyz_queue.total;
+            self.progress = ProgressState {
+                running: false,
+                value: 1.0,
+                max: 1.0,
+                node: None,
+                label: "XYZ 完成".to_owned(),
+                prompt_id: None,
+                batch: Some(BatchProgress {
+                    label: "XYZ".to_owned(),
+                    current: total,
+                    total,
+                    item_label: String::new(),
+                }),
+            };
+            self.preview = None;
+            self.push_toast(
+                ToastKind::Success,
+                "XYZ 执行结束",
+                format!("已处理 {total} 个组合"),
+                now,
+            );
+            if self.modals.notifier.sound {
+                xyz_platform::shell::beep();
+            }
+            return;
+        };
+        let Some(index) = self.xyz_tab.results.iter().position(|item| item.id == id) else {
+            self.advance_xyz_queue(ctx);
+            return;
+        };
+        self.xyz_tab.results[index].status = XyzStatus::Running;
+        self.xyz_tab.results[index].error = None;
+        let item = self.xyz_tab.results[index].clone();
+        self.xyz_queue.current_id = Some(id);
+        let done = self.xyz_queue.done;
+        let total = self.xyz_queue.total;
+        self.progress = ProgressState {
+            running: true,
+            value: done as f64,
+            max: total as f64,
+            node: None,
+            label: format!("XYZ {}/{}", done + 1, total),
+            prompt_id: None,
+            batch: Some(BatchProgress {
+                label: "XYZ".to_owned(),
+                current: done + 1,
+                total,
+                item_label: item.label.clone(),
+            }),
+        };
+        self.preview = None;
+        let combo = XyzCombination {
+            label: item.label.clone(),
+            patch: item.patch.clone(),
+            original_index: item.combo_index.unwrap_or(0),
+        };
+        let target = self.xyz_queue.target.clone();
+        let prompt = xyz_core::xyz::build_xyz_prompt(
+            &combo,
+            &target,
+            &self.default_tab.params,
+            &self.multi_tab.params,
+            &self.highres_tab.params,
+            &self.anima_tab.params,
+            self.default_tab.options.anima_caps,
+        );
+        let meta = xyz_screen::xyz_job_meta(
+            &target,
+            &combo,
+            &self.default_tab.params,
+            &self.multi_tab.params,
+            &self.highres_tab.params,
+            &self.anima_tab.params,
+        );
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    fn cancel_pending_xyz(&mut self) {
+        for item in &mut self.xyz_tab.results {
+            if item.status == XyzStatus::Queued {
+                item.status = XyzStatus::Cancelled;
+            }
+        }
+        self.xyz_queue.active = false;
+        self.xyz_queue.current_id = None;
+        self.xyz_queue.pending.clear();
+        self.xyz_queue.cancel_requested = false;
+        self.progress.running = false;
+        self.progress.label = "XYZ 已中断".to_owned();
+        self.progress.node = None;
+        self.preview = None;
+    }
+
+    pub fn stop_xyz_queue(&mut self, ctx: &Context) {
+        if !self.xyz_queue.active {
+            return;
+        }
+        self.xyz_queue.cancel_requested = true;
+        self.xyz_queue.pending.clear();
+        for item in &mut self.xyz_tab.results {
+            if item.status == XyzStatus::Queued {
+                item.status = XyzStatus::Cancelled;
+            }
+        }
+        self.progress.running = false;
+        self.progress.label = "XYZ 已中断".to_owned();
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            let _ = api.post_json("/comfy/api/interrupt", &json!({}));
+            AppEvent::Toast(
+                ToastKind::Info,
+                "XYZ 队列已请求中断".to_owned(),
+                String::new(),
+            )
+        });
+    }
+
+    pub fn rerun_xyz_item(&mut self, ctx: &Context, index: usize) {
+        if self.progress.running || self.xyz_queue.active {
+            return;
+        }
+        let Some(item) = self.xyz_tab.results.get(index).cloned() else {
+            return;
+        };
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let rerun = XyzRunItem {
+            id: new_id.clone(),
+            status: XyzStatus::Queued,
+            result: None,
+            error: None,
+            ..item
+        };
+        self.xyz_tab.results[index] = rerun;
+        self.xyz_queue = XyzQueueState {
+            active: true,
+            target: self.xyz_tab.target.clone(),
+            pending: std::collections::VecDeque::from([new_id]),
+            current_id: None,
+            total: 1,
+            done: 0,
+            cancel_requested: false,
+        };
+        self.advance_xyz_queue(ctx);
+    }
+
+    pub fn retry_failed_xyz(&mut self, ctx: &Context) {
+        if self.progress.running || self.xyz_queue.active {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        let failed: Vec<usize> = self
+            .xyz_tab
+            .results
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.status == XyzStatus::Failed)
+            .map(|(index, _)| index)
+            .collect();
+        if failed.is_empty() {
+            self.push_toast(
+                ToastKind::Info,
+                "没有失败组合",
+                "当前 XYZ 结果里没有需要重试的组合",
+                now,
+            );
+            return;
+        }
+        let mut pending = std::collections::VecDeque::new();
+        for index in &failed {
+            let new_id = uuid::Uuid::new_v4().to_string();
+            let item = &mut self.xyz_tab.results[*index];
+            item.id = new_id.clone();
+            item.status = XyzStatus::Queued;
+            item.result = None;
+            item.error = None;
+            pending.push_back(new_id);
+        }
+        let total = pending.len();
+        self.xyz_queue = XyzQueueState {
+            active: true,
+            target: self.xyz_tab.target.clone(),
+            pending,
+            current_id: None,
+            total,
+            done: 0,
+            cancel_requested: false,
+        };
+        self.advance_xyz_queue(ctx);
+    }
+
+    pub fn export_xyz_results(&mut self, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        if self.xyz_tab.results.is_empty() {
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name(format!(
+                "xyz-results-{}.json",
+                crate::screens::notes::now_ms()
+            ))
+            .add_filter("JSON", &["json"])
+            .save_file()
+        else {
+            return;
+        };
+        let exported_at = time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default();
+        let items: Vec<Value> = self
+            .xyz_tab
+            .results
+            .iter()
+            .map(|item| {
+                json!({
+                    "label": item.label,
+                    "status": item.status.as_str(),
+                    "patch": Value::Object(item.patch.clone()),
+                    "error": item.error,
+                    "promptId": item.result.as_ref().map(|result| result.prompt_id.clone()),
+                    "images": item.result.as_ref().map(|result| result.images.iter().map(|image| json!({
+                        "filename": image.filename,
+                        "subfolder": image.subfolder,
+                        "type": image.kind,
+                        "url": image.path,
+                        "nodeTitle": image.node_title,
+                    })).collect::<Vec<_>>()).unwrap_or_default(),
+                    "texts": item.result.as_ref().map(|result| result.texts.clone()).unwrap_or_default(),
+                })
+            })
+            .collect();
+        let payload = json!({
+            "exportedAt": exported_at,
+            "target": self.xyz_tab.target,
+            "axes": self.xyz_tab.axes,
+            "items": items,
+        });
+        let result = serde_json::to_string_pretty(&payload)
+            .map_err(|err| err.to_string())
+            .and_then(|text| std::fs::write(&path, text).map_err(|err| err.to_string()));
+        match result {
+            Ok(()) => self.push_toast(
+                ToastKind::Success,
+                "XYZ 结果已导出",
+                "已生成 JSON manifest",
+                now,
+            ),
+            Err(err) => self.push_toast(ToastKind::Error, "导出失败", err, now),
+        }
+    }
+
+    pub fn export_xyz_grid(&mut self, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        let drawable = self.xyz_tab.results.iter().any(|item| {
+            item.status == XyzStatus::Success
+                && item
+                    .result
+                    .as_ref()
+                    .is_some_and(|result| !result.images.is_empty())
+        });
+        if !drawable {
+            self.push_toast(
+                ToastKind::Info,
+                "没有可导出的结果",
+                "网格中没有成功的生成图像",
+                now,
+            );
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name(format!("xyz-grid-{}.png", crate::screens::notes::now_ms()))
+            .add_filter("PNG", &["png"])
+            .save_file()
+        else {
+            return;
+        };
+        let api = self.api.clone();
+        let items = self.xyz_tab.results.clone();
+        let axes = self.xyz_tab.axes.clone();
+        let loras = self.xyz_loras();
+        let library = self.xyz_tab.library_names.clone();
+        let target = self.xyz_tab.target.clone();
+        let tx = self.tx.clone();
+        let ctx_clone = ctx.clone();
+        self.push_toast(ToastKind::Info, "正在生成网格", "请稍候...", now);
+        std::thread::spawn(move || {
+            let result = crate::xyz_grid::export_xyz_grid(
+                &api, &items, &axes, &loras, &library, &target, &path,
+            );
+            let event = match result {
+                Ok(()) => {
+                    AppEvent::Toast(ToastKind::Success, "网格导出成功".to_owned(), String::new())
+                }
+                Err(err) => AppEvent::Toast(ToastKind::Error, "网格导出失败".to_owned(), err),
+            };
+            let _ = tx.send(event);
+            ctx_clone.request_repaint();
+        });
+    }
+
+    pub fn start_xyz_review(&mut self, ctx: &Context) {
+        if self.xyz_tab.review.reviewing {
+            return;
+        }
+        let candidates: Vec<(String, String, serde_json::Map<String, Value>)> = self
+            .xyz_tab
+            .results
+            .iter()
+            .filter(|item| item.status == XyzStatus::Success)
+            .filter_map(|item| {
+                let image = item.result.as_ref()?.images.first()?;
+                Some((image.path.clone(), item.label.clone(), item.patch.clone()))
+            })
+            .collect();
+        if candidates.is_empty() {
+            return;
+        }
+        self.xyz_tab.review.reviewing = true;
+        self.xyz_tab.review.progress = Some((0, candidates.len()));
+        let axes = self.xyz_tab.axes.clone();
+        let loras = self.xyz_loras();
+        let library = self.xyz_tab.library_names.clone();
+        xyz_screen::spawn_xyz_review(ctx, self, candidates, axes, loras, library);
+    }
+
+    pub fn apply_xyz_combo(&mut self, ctx: &Context, combo: &XyzCombination) {
+        let now = ctx.input(|i| i.time);
+        let target = self.xyz_tab.target.clone();
+        if target == "multi" {
+            let mut next = xyz_core::xyz::apply_special_xyz_patch(&self.multi_tab.params, combo);
+            let prompt_append = combo
+                .patch
+                .get("positivePrompt")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !prompt_append.is_empty() {
+                let joined: Vec<&str> =
+                    [self.multi_tab.params.global_prompt.as_str(), prompt_append]
+                        .into_iter()
+                        .map(str::trim)
+                        .filter(|part| !part.is_empty())
+                        .collect();
+                next.global_prompt = joined.join("\n");
+            }
+            self.multi_tab.params = next;
+            self.persist_multi_params();
+        } else if target == "highres" {
+            self.highres_tab.params =
+                xyz_core::xyz::apply_special_xyz_patch(&self.highres_tab.params, combo);
+            self.persist_highres_params();
+        } else if target == "anima" {
+            self.anima_tab.params =
+                xyz_core::xyz::apply_special_xyz_patch(&self.anima_tab.params, combo);
+            self.persist_anima_params();
+        } else {
+            self.default_tab.params =
+                xyz_core::xyz::apply_special_xyz_patch(&self.default_tab.params, combo);
+            self.persist_default_params();
+        }
+        self.push_toast(
+            ToastKind::Success,
+            "最优组合已回填",
+            format!("{} ← {}", template_label(&target), combo.label),
+            now,
+        );
+        if let Some(tab) = TabId::from_id(&target) {
+            self.active_tab = tab;
+            self.persist(KEY_ACTIVE_TAB, Value::String(tab.id().to_owned()));
+        }
     }
 
     pub fn upload_reference_image(&mut self, ctx: &Context, path: std::path::PathBuf) {
@@ -1039,6 +1547,28 @@ impl AppState {
                     Some(ctx.load_texture("gen-preview", image, egui::TextureOptions::LINEAR));
             }
             GenEvent::Completed { result } => {
+                if self.xyz_queue.active {
+                    if let Some(id) = self.xyz_queue.current_id.clone() {
+                        let cancelled = self.xyz_queue.cancel_requested;
+                        if let Some(index) =
+                            self.xyz_tab.results.iter().position(|item| item.id == id)
+                        {
+                            if cancelled {
+                                self.xyz_tab.results[index].status = XyzStatus::Cancelled;
+                            } else {
+                                self.xyz_tab.results[index].status = XyzStatus::Success;
+                                self.xyz_tab.results[index].result = Some(result.clone());
+                                self.results.insert(0, result);
+                            }
+                        }
+                        self.xyz_queue.done += 1;
+                        self.xyz_queue.current_id = None;
+                        self.preview = None;
+                        self.progress.running = false;
+                        self.advance_xyz_queue(ctx);
+                        return;
+                    }
+                }
                 self.results.insert(0, result);
                 self.progress.running = false;
                 self.progress.value = 1.0;
@@ -1052,12 +1582,54 @@ impl AppState {
                 self.push_toast(ToastKind::Success, "生成完成", "", now);
             }
             GenEvent::Interrupted => {
+                if self.xyz_queue.active {
+                    if let Some(id) = self.xyz_queue.current_id.clone() {
+                        if let Some(index) =
+                            self.xyz_tab.results.iter().position(|item| item.id == id)
+                        {
+                            self.xyz_tab.results[index].status = XyzStatus::Cancelled;
+                        }
+                    }
+                    self.cancel_pending_xyz();
+                    return;
+                }
                 self.progress.running = false;
                 self.progress.label = "已中断".to_owned();
                 self.progress.value = 0.0;
                 self.preview = None;
             }
             GenEvent::Failed(err) => {
+                if self.xyz_queue.active {
+                    if let Some(id) = self.xyz_queue.current_id.clone() {
+                        let cancelled = self.xyz_queue.cancel_requested;
+                        let mut label = String::new();
+                        if let Some(index) =
+                            self.xyz_tab.results.iter().position(|item| item.id == id)
+                        {
+                            label = self.xyz_tab.results[index].label.clone();
+                            if cancelled {
+                                self.xyz_tab.results[index].status = XyzStatus::Cancelled;
+                            } else {
+                                self.xyz_tab.results[index].status = XyzStatus::Failed;
+                                self.xyz_tab.results[index].error = Some(err.clone());
+                            }
+                        }
+                        self.xyz_queue.done += 1;
+                        self.xyz_queue.current_id = None;
+                        self.preview = None;
+                        self.progress.running = false;
+                        if !cancelled {
+                            self.push_toast(
+                                ToastKind::Error,
+                                format!("XYZ 组合失败：{label}"),
+                                err,
+                                now,
+                            );
+                        }
+                        self.advance_xyz_queue(ctx);
+                        return;
+                    }
+                }
                 self.progress.running = false;
                 self.progress.label = "失败".to_owned();
                 self.preview = None;
@@ -1479,6 +2051,27 @@ impl AppState {
                         self.sheet_tab.lora_items.clear();
                         self.sheet_tab.lora_error = Some(err);
                     }
+                }
+            }
+            AppEvent::XyzLibrary(result) => {
+                self.xyz_tab.library_loading = false;
+                self.xyz_tab.library_loaded = true;
+                if let Ok(names) = result {
+                    self.xyz_tab.library_names = names;
+                }
+            }
+            AppEvent::XyzReviewProgress { done, total } => {
+                self.xyz_tab.review.progress = Some((done, total));
+            }
+            AppEvent::XyzReviewDone(result) => {
+                self.xyz_tab.review.reviewing = false;
+                self.xyz_tab.review.progress = None;
+                if let Ok(outcome) = result {
+                    self.xyz_tab.review.scores_by_url = outcome.scores_by_url;
+                    self.xyz_tab.review.best_urls = outcome.best_urls;
+                    self.xyz_tab.review.insights = outcome.insights;
+                    self.xyz_tab.review.samples = outcome.samples;
+                    self.xyz_tab.review.reviewed_at = crate::screens::notes::now_ms() as u64;
                 }
             }
             AppEvent::SheetReferenceUploaded(result) => {
@@ -1954,5 +2547,196 @@ mod notes_tests {
         assert_eq!(state.notes.revision, 6);
         assert!(!state.notes.dirty);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+}
+
+#[cfg(test)]
+mod xyz_tests {
+    use super::*;
+    use crate::generation::JobResult;
+
+    fn test_state() -> AppState {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let api = LocalApi::new("http://127.0.0.1:1");
+        AppState::new(api, runtime.handle().clone(), false)
+    }
+
+    fn sample_result(prompt_id: &str) -> JobResult {
+        JobResult {
+            prompt_id: prompt_id.to_owned(),
+            images: Vec::new(),
+            texts: Vec::new(),
+            meta: None,
+        }
+    }
+
+    #[test]
+    fn apply_ui_state_reads_xyz_target_and_axes() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let value = json!({
+            "data": {
+                "comfyui_xyz_target": "anima",
+                "comfyui_xyz_axes": [
+                    {"enabled": true, "field": "cfg", "values": "5,7,9"},
+                    {"enabled": false, "field": "seed", "values": "1,2"}
+                ]
+            }
+        });
+        state.apply_ui_state(&ctx, &value);
+        assert_eq!(state.xyz_tab.target, "anima");
+        assert_eq!(state.xyz_tab.axes.len(), 2);
+        assert_eq!(state.xyz_tab.axes[0].field, "cfg");
+        assert_eq!(state.xyz_tab.axes[0].values, "5,7,9");
+        assert!(!state.xyz_tab.axes[1].enabled);
+    }
+
+    #[test]
+    fn xyz_queue_advances_on_completed_and_failed() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.xyz_tab.axes = vec![XyzAxis::new(true, "cfg", "5,7")];
+        state.start_xyz_queue(&ctx);
+        assert_eq!(state.xyz_tab.results.len(), 2);
+        assert_eq!(state.xyz_tab.results[0].status, XyzStatus::Running);
+        assert_eq!(state.xyz_tab.results[1].status, XyzStatus::Queued);
+        assert!(state.xyz_queue.active);
+        assert_eq!(state.xyz_queue.total, 2);
+        assert_eq!(state.progress.label, "XYZ 1/2");
+        assert_eq!(
+            state.progress.batch.as_ref().map(|b| (b.current, b.total)),
+            Some((1, 2))
+        );
+
+        state.handle_gen_event(
+            &ctx,
+            GenEvent::Completed {
+                result: sample_result("p1"),
+            },
+            1.0,
+        );
+        assert_eq!(state.xyz_tab.results[0].status, XyzStatus::Success);
+        assert!(state.xyz_tab.results[0].result.is_some());
+        assert_eq!(state.xyz_tab.results[1].status, XyzStatus::Running);
+        assert_eq!(state.xyz_queue.done, 1);
+        assert_eq!(state.results.len(), 1);
+        assert_eq!(state.progress.label, "XYZ 2/2");
+
+        state.handle_gen_event(&ctx, GenEvent::Failed("boom".to_owned()), 2.0);
+        assert_eq!(state.xyz_tab.results[1].status, XyzStatus::Failed);
+        assert_eq!(state.xyz_tab.results[1].error.as_deref(), Some("boom"));
+        assert!(!state.xyz_queue.active);
+        assert_eq!(state.progress.label, "XYZ 完成");
+        assert!(!state.progress.running);
+        assert_eq!(state.results.len(), 1);
+    }
+
+    #[test]
+    fn xyz_queue_stop_marks_queued_and_current_cancelled() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.xyz_tab.axes = vec![XyzAxis::new(true, "cfg", "5,7,9")];
+        state.start_xyz_queue(&ctx);
+        assert_eq!(state.xyz_tab.results[0].status, XyzStatus::Running);
+        state.stop_xyz_queue(&ctx);
+        assert!(state.xyz_queue.cancel_requested);
+        assert_eq!(state.xyz_tab.results[1].status, XyzStatus::Cancelled);
+        assert_eq!(state.xyz_tab.results[2].status, XyzStatus::Cancelled);
+        assert_eq!(state.progress.label, "XYZ 已中断");
+        assert!(!state.progress.running);
+
+        state.handle_gen_event(&ctx, GenEvent::Interrupted, 3.0);
+        assert_eq!(state.xyz_tab.results[0].status, XyzStatus::Cancelled);
+        assert!(!state.xyz_queue.active);
+        assert!(!state.xyz_queue.cancel_requested);
+        assert_eq!(state.progress.label, "XYZ 已中断");
+    }
+
+    #[test]
+    fn xyz_retry_failed_and_rerun_item() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.xyz_tab.axes = vec![XyzAxis::new(true, "cfg", "5,7")];
+        state.start_xyz_queue(&ctx);
+        state.handle_gen_event(
+            &ctx,
+            GenEvent::Completed {
+                result: sample_result("p1"),
+            },
+            1.0,
+        );
+        state.handle_gen_event(&ctx, GenEvent::Failed("boom".to_owned()), 2.0);
+        assert_eq!(state.xyz_tab.results[1].status, XyzStatus::Failed);
+
+        state.retry_failed_xyz(&ctx);
+        assert_eq!(state.xyz_tab.results[1].status, XyzStatus::Running);
+        assert!(state.xyz_tab.results[1].error.is_none());
+        assert_eq!(state.xyz_queue.total, 1);
+        assert_eq!(state.xyz_queue.done, 0);
+        state.handle_gen_event(
+            &ctx,
+            GenEvent::Completed {
+                result: sample_result("p2"),
+            },
+            3.0,
+        );
+        assert_eq!(state.xyz_tab.results[1].status, XyzStatus::Success);
+
+        state.rerun_xyz_item(&ctx, 0);
+        assert_eq!(state.xyz_tab.results[0].status, XyzStatus::Running);
+        assert!(state.xyz_tab.results[0].result.is_none());
+        assert_eq!(state.xyz_tab.results[1].status, XyzStatus::Success);
+        assert_eq!(state.xyz_queue.total, 1);
+    }
+
+    #[test]
+    fn xyz_apply_combo_patches_target_and_switches_tab() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.xyz_tab.target = "default".to_owned();
+        let combo = XyzCombination {
+            label: "CFG=5".to_owned(),
+            patch: serde_json::from_value(json!({"cfg": 5})).unwrap(),
+            original_index: 0,
+        };
+        state.apply_xyz_combo(&ctx, &combo);
+        assert_eq!(state.default_tab.params.cfg, 5.0);
+        assert_eq!(state.active_tab, TabId::Default);
+        assert!(state.pending_writes.contains_key("comfyui_default_params"));
+
+        state.xyz_tab.target = "anima".to_owned();
+        let combo = XyzCombination {
+            label: "阶段：手部修复=off".to_owned(),
+            patch: serde_json::from_value(json!({"stages": {"handDetailer": false}})).unwrap(),
+            original_index: 0,
+        };
+        state.apply_xyz_combo(&ctx, &combo);
+        assert!(!state.anima_tab.params.stages.hand_detailer);
+        assert_eq!(state.active_tab, TabId::Anima);
+    }
+
+    #[test]
+    fn xyz_review_events_update_state() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.xyz_tab.review.reviewing = true;
+        state.handle_event(&ctx, AppEvent::XyzReviewProgress { done: 1, total: 3 }, 1.0);
+        assert_eq!(state.xyz_tab.review.progress, Some((1, 3)));
+        let outcome = XyzReviewOutcome {
+            scores_by_url: [("u1".to_owned(), 88.0)].into_iter().collect(),
+            best_urls: vec!["u1".to_owned()],
+            insights: Vec::new(),
+            samples: Vec::new(),
+        };
+        state.handle_event(&ctx, AppEvent::XyzReviewDone(Ok(outcome)), 2.0);
+        assert!(!state.xyz_tab.review.reviewing);
+        assert!(state.xyz_tab.review.progress.is_none());
+        assert_eq!(state.xyz_tab.review.scores_by_url.get("u1"), Some(&88.0));
+        assert_eq!(state.xyz_tab.review.best_urls, vec!["u1".to_owned()]);
+        assert!(state.xyz_tab.review.reviewed_at > 0);
     }
 }

@@ -133,6 +133,9 @@ impl XyzApp {
             Ok("handwriting") => {
                 self.state.text_tab.board = Some(crate::screens::text::HandwritingBoard::default());
             }
+            Ok("xyz-help") => {
+                self.state.xyz_tab.show_help = true;
+            }
             _ => {}
         }
         self.trim_at = Some(now + 4.0);

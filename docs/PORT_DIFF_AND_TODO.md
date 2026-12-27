@@ -143,6 +143,11 @@
 | P2-53 | 三视图高级区 | Anima 高级与 SDXL 修复在 TS 为 `<details>` 折叠区，Rust 改为常显卡片；Anima 档位预设/放大模型/放大①②百分比/阶段 pills（隐藏 img2img/wildcardNode/saveImage）；SDXL 6 个修复开关 + 放大方法/倍率/高修步数/CFG/重绘/同步 seed + 5 个修复面板（复用 Anima 的 detailer_panel，sam_* 等高级字段按默认值写入工作流） | 近似（记录） |
 | P2-54 | 三视图提示词预览 | 只读文本 + 复制按钮（`ctx.copy_text`）；未迁移 `CopyableTextarea` 自动高度、提示词侧栏/通配符助手/lint | 近似（记录） |
 | P2-55 | 三视图底部按钮 | 开始生成走 `build_sheet_prompt`（Anima → `build_anima_prompt`；SDXL 修复全关 → `build_default_prompt`，任一开启 → `build_highres_prompt`；loraRef 用 `resolve_sheet_lora` 结果）；添加 LoRA 向当前模式 `base.loras` 追加；无预设条（与前端一致） | 近似（记录） |
+| P2-56 | XYZ 轴与组合 | `xyz-core::xyz` 逐函数移植 `parseAxisValues`/`buildXyzCombinations`/`applyXyzPatch`/`applySpecialXyzPatch`/`fieldLabel`/`xyzPresets`/`buildXyzPrompt`；`comfyui_xyz_target`/`comfyui_xyz_axes` 持久化，排除索引不持久化（与前端 useState 一致）；`build_xyz_prompt` 不展开 `__wildcards__`（与前端一致） | 近似（记录） |
+| P2-57 | XYZ 队列 | 顺序执行/中断队列/重试失败/单条重跑；进度条复用 `progress.batch`（XYZ i/n + 组合标签）；中断走 `/comfy/api/interrupt`；队列执行中禁用再次开始（前端允许新批次抢占） | 近似（记录） |
+| P2-58 | XYZ 智能复盘 | 后台线程拉图 → 解码 → 160px 双线性降采样 → 四项指标 → 批内归一化评分 → 按轴聚合；热度层/最优组合/回填到面板；进度仅文字 `复盘中 done/total`（未迁移旋转图标动画） | 近似（记录） |
+| P2-59 | XYZ 导出 | 导出结果 JSON 与导出网格 PNG 改用 rfd 保存对话框（前端为浏览器自动下载）；网格用 SVG + resvg + 系统字体渲染，布局对齐 canvas 版（标题/副标题/列头/行头/单元格/标签/失败占位） | 近似（记录） |
+| P2-60 | XYZ LoRA 库 | 进入页签时 GET `/comfy/api/lm/loras/list?page=1&page_size=100&sort_by=name` 取文件名列表供模型轴库序号/通配符展开；失败时库为空（序号写法不展开，与前端 loraNames 为空一致） | 近似（记录） |
 
 ## 4. 工程备注
 

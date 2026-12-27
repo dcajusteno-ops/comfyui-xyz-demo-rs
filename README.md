@@ -22,7 +22,7 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
 
 - **Phase 0（基线/夹具/令牌/视觉 Gate）**：✅ 完成。
 - **Phase 1（Rust 后端 + WebView2 壳，S1.0–S1.12）**：✅ 完成。Go 后端全部路由/反代/NoobAI 服务/手机联动/图片管理器已用 Rust 重写并对拍（NoobAI 177/177、路由/媒体/手机等对拍全过）；Go 测试 125 条映射；54 条 Playwright E2E 全绿；release exe 约 98 MB；桌面空载宿主 16.9 MB WS / 9.3 MB Private。
-- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.9、S2.13、S2.14、S2.18、S2.20、S2.22、S2.23**：
+- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.10、S2.13、S2.14、S2.18、S2.20、S2.22、S2.23**：
   - S2.1 设计系统（`xyz-ui::{theme,glass,widgets}` + `xyz-media` 纹理 LRU/解码）；
   - S2.2 外壳（侧栏三组/折叠/数字键、顶栏、进度条、工作区 + 输出面板、连接遮罩、主题面板、toast、ui-state、壁纸与 DWM 跟随）；
   - S2.3 生成核心（`xyz-core::workflow` + `xyz-app::generation`：提交/WS 进度/预览/history 解析）；
@@ -36,6 +36,7 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
   - S2.7 Anima 生图页签（`build_anima_prompt` 模型栈/CFGZeroStar/精修/两级放大/修复链、阶段 pills 与档位预设、输出预览估算、图生图与 5 个修复面板）。
   - S2.8 三视图页签（`xyz-core::sheet` 提示词拼装与 LoRA 定位、Anima/SDXL 双模式、三视图 LoRA 卡、参考图上传、Anima 高级与 SDXL 修复卡、最终提示词预览与复制）。
   - S2.9 文字特效页签（启用/同步尺寸、手写图层与手写板弹窗、自绘预览拖拽定位、排版/特效/渐变表单、底部 4 个生图按钮）。
+  - S2.10 XYZ 控制器页签（`xyz-core::xyz` 轴解析/笛卡尔组合/patch 合并/四目标分发、组合预览与排除、顺序队列/中断/重试/重跑、智能复盘评分与回填、JSON 与网格 PNG 导出、帮助弹窗）。
   - S2.18 NoobAI 抽取页签（服务状态卡、系统浏览器打开带主题参数、复制地址、重新检测）。
   - S2.23 外置图片管理页（9124）与手机页（`#/mobile-tag`）验证通过（Rust 服务端继续发这两套网页）。
   - 桌面模式默认走 egui 原生界面（`DSH_UI=webview` 可回退 Phase 1 WebView2 壳）；`--web` 模式保留 React 前端。

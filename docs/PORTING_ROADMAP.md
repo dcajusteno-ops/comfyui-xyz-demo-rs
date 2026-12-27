@@ -397,7 +397,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`XyzController.tsx`、`XyzPreview.tsx`、`XyzReviewOverlay.tsx`、`XyzHelpModal.tsx`、`lib/xyz.ts`、`xyzReview.ts`、`useXyz.ts`、`useXyzReview.ts`。
 - **产出**：`xyz-app::screens::xyz` + `xyz-core::xyz`。
 - **验收**：页签 13 验收点全过；轴展开/网格导出/复盘夹具通过。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::xyz`（`XyzAxis`/`XyzCombination`/`XyzLoraRef`、`parse_axis_values`（枚举/数值范围/花括号展开/LoRA 库序号与通配符）、`build_xyz_combinations`（笛卡尔积 + 排除索引保留 originalIndex）、`apply_xyz_patch`/`apply_special_xyz_patch`（嵌套层按层合并 + LoRA 占位回填 + 追加 LoRA）、`field_label`/`axis_value_placeholder`/`xyz_fields`/`xyz_presets`、`build_xyz_prompt`（四目标分发 + 借用 drawText））+ `xyz-core::xyz_review`（`compute_metrics`/`normalize_batch`/`aggregate_insights`）+ `screens/xyz.rs`（目标模板 select/组合数/怎么用/预设条；X/Y/Z 轴行；组合预览（活跃计数/预计分钟/前 100 条点击排除）；顺序执行/中断队列/智能复盘/重试失败/导出结果/导出网格；复盘控制条（热度层/最优/回填到面板/insights chips）；结果网格（缩略图/灯箱/评分角标/错误/重跑）；帮助弹窗）+ `xyz_grid.rs`（SVG + resvg + 系统字体导出网格 PNG）+ `AppState` 队列状态机（`start_xyz_queue`/`advance_xyz_queue`/`stop_xyz_queue`/`rerun_xyz_item`/`retry_failed_xyz`/`start_xyz_review`/`export_xyz_results`/`export_xyz_grid`/`apply_xyz_combo`）与 `AppEvent::{XyzLibrary,XyzReviewProgress,XyzReviewDone}`；`comfyui_xyz_target`/`comfyui_xyz_axes` 持久化。
 
 ### S2.11 WD14 打标
 - **输入**：`TaggingPanel.tsx`、`FolderField.tsx`、`MobileConnectDialog.tsx`、`MobileQrBox.tsx`、`MobileSyncFeed.tsx`、`lib/wd14Workflow.ts`、`mobileSync.ts`、`lanAddress.ts`、`qrCode.ts`、`useTagging.ts`、`useMobileTasks.ts`。

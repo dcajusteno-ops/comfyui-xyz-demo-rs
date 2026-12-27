@@ -13,6 +13,7 @@ mod screens;
 mod state;
 mod tabs;
 mod theme_panel;
+mod xyz_grid;
 
 use std::path::PathBuf;
 use std::sync::Arc;
