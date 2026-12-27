@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::anima::{anima_upscale_target_size, AnimaGenerationParams};
 use crate::multi::MultiGenerationParams;
 
 pub const MAX_SEED: f64 = 9007199254740991.0; // 2^53 - 1
@@ -1376,6 +1377,591 @@ pub fn build_multi_prompt(
             }),
         ),
     );
+    prompt
+}
+
+/* ------------------------------------------------------------------ *
+ * Anima 工作流（对齐 buildAnimaPrompt）
+ * ------------------------------------------------------------------ */
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnimaCaps {
+    pub use_easy_hires_fix: bool,
+    pub use_image_resize_kjv2: bool,
+}
+
+impl Default for AnimaCaps {
+    fn default() -> Self {
+        Self {
+            use_easy_hires_fix: true,
+            use_image_resize_kjv2: true,
+        }
+    }
+}
+
+struct AnimaUpscaleSpec<'a> {
+    image: (String, i64),
+    vae: Value,
+    model_name: &'a str,
+    rescale_method: &'a str,
+    percent: f64,
+    input_width: i64,
+    input_height: i64,
+    target_width: i64,
+    target_height: i64,
+    title: &'a str,
+    use_easy_hires_fix: bool,
+}
+
+fn insert_anima_upscale(
+    prompt: &mut ComfyPrompt,
+    next_id: &mut i64,
+    upscale_loader_id: &mut Option<String>,
+    spec: AnimaUpscaleSpec<'_>,
+) -> (String, i64) {
+    let id = next_id.to_string();
+    *next_id += 1;
+    if spec.use_easy_hires_fix {
+        prompt.insert(
+            id.clone(),
+            node(
+                "easy hiresFix",
+                spec.title,
+                json!({
+                    "model_name": spec.model_name,
+                    "rescale_after_model": true,
+                    "rescale_method": spec.rescale_method,
+                    "rescale": "by percentage",
+                    "percent": spec.percent,
+                    "width": spec.input_width,
+                    "height": spec.input_height,
+                    "longer_side": spec.input_width.max(spec.input_height),
+                    "crop": "disabled",
+                    "image_output": "Hide",
+                    "link_id": 0,
+                    "save_prefix": "ComfyUI",
+                    "image": link(&spec.image.0, spec.image.1),
+                    "vae": spec.vae,
+                }),
+            ),
+        );
+        return (id, 1);
+    }
+    let loader_id = match upscale_loader_id {
+        Some(existing) => existing.clone(),
+        None => {
+            let loader_id = next_id.to_string();
+            *next_id += 1;
+            prompt.insert(
+                loader_id.clone(),
+                node(
+                    "UpscaleModelLoader",
+                    "放大模型加载器",
+                    json!({ "model_name": spec.model_name }),
+                ),
+            );
+            *upscale_loader_id = Some(loader_id.clone());
+            loader_id
+        }
+    };
+    let upscale_id = next_id.to_string();
+    *next_id += 1;
+    prompt.insert(
+        upscale_id.clone(),
+        node(
+            "ImageUpscaleWithModel",
+            &format!("{}（模型放大）", spec.title),
+            json!({
+                "upscale_model": link(&loader_id, 0),
+                "image": link(&spec.image.0, spec.image.1),
+            }),
+        ),
+    );
+    let scale_id = next_id.to_string();
+    *next_id += 1;
+    prompt.insert(
+        scale_id.clone(),
+        node(
+            "ImageScale",
+            spec.title,
+            json!({
+                "image": link(&upscale_id, 0),
+                "upscale_method": spec.rescale_method,
+                "width": spec.target_width,
+                "height": spec.target_height,
+                "crop": "disabled",
+            }),
+        ),
+    );
+    (scale_id, 0)
+}
+
+/// Anima 工作流（对齐 `buildAnimaPrompt`）：UNET/CLIP/VAE 模型栈 + LoRA → CFGZeroStar →
+/// 提示词 → 图生图/空 latent → 基础采样 → 二次精修 → VAE 解码 → 放大① → 修复链 → 放大② →
+/// 对比 → 文字/手写/水印 → 保存/预览。
+pub fn build_anima_prompt(
+    params: &AnimaGenerationParams,
+    wildcards: &BTreeMap<String, Vec<String>>,
+    caps: AnimaCaps,
+) -> ComfyPrompt {
+    let stages = &params.stages;
+    let base = &params.base;
+    let resolved_seed = resolve_seed(base.seed, base.randomize_seed);
+    let refine_seed = if params.refine.sync_seed_with_base {
+        resolved_seed
+    } else {
+        resolve_seed(0.0, true)
+    };
+    let positive_prompt = resolve_dynamic_prompt(&base.positive_prompt, resolved_seed, wildcards);
+    let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, resolved_seed, wildcards);
+
+    let mut prompt: ComfyPrompt = BTreeMap::new();
+    prompt.insert(
+        "1".to_owned(),
+        node(
+            "UNETLoader",
+            "UNet加载器",
+            json!({
+                "unet_name": params.model_stack.unet_name,
+                "weight_dtype": params.model_stack.weight_dtype,
+            }),
+        ),
+    );
+    prompt.insert(
+        "17".to_owned(),
+        node(
+            "CLIPLoader",
+            "加载CLIP",
+            json!({
+                "clip_name": params.model_stack.clip_name,
+                "type": params.model_stack.clip_type,
+                "device": "default",
+            }),
+        ),
+    );
+    prompt.insert(
+        "22".to_owned(),
+        node(
+            "VAELoader",
+            "加载VAE",
+            json!({ "vae_name": params.model_stack.vae_name }),
+        ),
+    );
+    prompt.insert(
+        "54".to_owned(),
+        node(
+            "Lora Loader (LoraManager)",
+            "Lora Loader (LoraManager)",
+            json!({
+                "model": link("1", 0),
+                "clip": link("17", 0),
+                "text": build_lora_syntax(&base.loras, false),
+                "loras": build_lora_list(&base.loras),
+                "__lm_autocomplete_meta_text": { "version": 1, "textWidgetName": "text" },
+            }),
+        ),
+    );
+
+    let clip_ref = link("54", 1);
+    let vae_ref = link("22", 0);
+    let mut model_ref = link("54", 0);
+    if stages.cfg_zero_star {
+        prompt.insert(
+            "49".to_owned(),
+            node(
+                "CFGZeroStar",
+                "CFGZeroStar",
+                json!({ "model": link("54", 0) }),
+            ),
+        );
+        model_ref = link("49", 0);
+    }
+
+    if stages.wildcard_node {
+        let wildcard_inputs = |text: &str| {
+            json!({
+                "wildcard_text": text,
+                "populated_text": text,
+                "mode": "populate",
+                "seed": resolved_seed,
+                "Select to add LoRA": "Select the LoRA to add to the text",
+                "Select to add Wildcard": "Select the Wildcard to add to the text",
+            })
+        };
+        prompt.insert(
+            "3".to_owned(),
+            node(
+                "ImpactWildcardProcessor",
+                "POSITIVE",
+                wildcard_inputs(&positive_prompt),
+            ),
+        );
+        prompt.insert(
+            "4".to_owned(),
+            node(
+                "ImpactWildcardProcessor",
+                "NEGATIVE",
+                wildcard_inputs(&negative_prompt),
+            ),
+        );
+    }
+    prompt.insert(
+        "42".to_owned(),
+        node(
+            "CLIPTextEncode",
+            "CLIP Text Encode (Positive Prompt)",
+            json!({
+                "text": if stages.wildcard_node { link("3", 0) } else { json!(positive_prompt) },
+                "clip": clip_ref,
+            }),
+        ),
+    );
+    prompt.insert(
+        "45".to_owned(),
+        node(
+            "CLIPTextEncode",
+            "CLIP Text Encode (Negative Prompt)",
+            json!({
+                "text": if stages.wildcard_node { link("4", 0) } else { json!(negative_prompt) },
+                "clip": clip_ref,
+            }),
+        ),
+    );
+
+    let mut nominal_width = base.width as f64;
+    let mut nominal_height = base.height as f64;
+    let use_img2img = stages.img2img && !params.img2img.image_name.is_empty();
+    let latent_ref: (String, i64) = if use_img2img {
+        prompt.insert(
+            "0".to_owned(),
+            node(
+                "LoadImage",
+                "加载图像",
+                json!({ "image": params.img2img.image_name }),
+            ),
+        );
+        if caps.use_image_resize_kjv2 {
+            let mut inputs = serde_json::Map::new();
+            inputs.insert("image".to_owned(), link("0", 0));
+            inputs.insert("width".to_owned(), json!(base.width));
+            inputs.insert("height".to_owned(), json!(base.height));
+            inputs.insert(
+                "upscale_method".to_owned(),
+                json!(params.img2img.upscale_method),
+            );
+            if let Some(keep) = &params.img2img.keep_proportion {
+                inputs.insert("keep_proportion".to_owned(), json!(keep));
+            }
+            inputs.insert("pad_color".to_owned(), json!("0, 0, 0"));
+            if let Some(crop) = &params.img2img.crop_position {
+                inputs.insert("crop_position".to_owned(), json!(crop));
+            }
+            inputs.insert("divisible_by".to_owned(), json!(8));
+            inputs.insert("device".to_owned(), json!("cpu"));
+            prompt.insert(
+                "32".to_owned(),
+                node("ImageResizeKJv2", "Resize Image v2", Value::Object(inputs)),
+            );
+        } else {
+            prompt.insert(
+                "32".to_owned(),
+                node(
+                    "ImageScale",
+                    "缩放参考图",
+                    json!({
+                        "image": link("0", 0),
+                        "upscale_method": params.img2img.upscale_method,
+                        "width": base.width,
+                        "height": base.height,
+                        "crop": "disabled",
+                    }),
+                ),
+            );
+        }
+        prompt.insert(
+            "34".to_owned(),
+            node(
+                "VAEEncode",
+                "VAE编码",
+                json!({ "pixels": link("32", 0), "vae": vae_ref }),
+            ),
+        );
+        ("34".to_owned(), 0)
+    } else {
+        prompt.insert(
+            "46".to_owned(),
+            node(
+                "EmptyLatentImage",
+                "空Latent图像",
+                json!({
+                    "width": base.width,
+                    "height": base.height,
+                    "batch_size": base.batch_size,
+                }),
+            ),
+        );
+        ("46".to_owned(), 0)
+    };
+
+    prompt.insert(
+        "5".to_owned(),
+        node(
+            "KSampler",
+            "K采样器（基础生成）",
+            json!({
+                "seed": resolved_seed,
+                "steps": base.steps,
+                "cfg": base.cfg,
+                "sampler_name": base.sampler_name,
+                "scheduler": base.scheduler,
+                "denoise": base.denoise,
+                "model": model_ref,
+                "positive": link("42", 0),
+                "negative": link("45", 0),
+                "latent_image": link(&latent_ref.0, latent_ref.1),
+            }),
+        ),
+    );
+
+    let mut last_latent = ("5".to_owned(), 0);
+    if stages.refine_pass {
+        prompt.insert(
+            "25".to_owned(),
+            node(
+                "KSampler",
+                "K采样器（二次精修）",
+                json!({
+                    "seed": refine_seed,
+                    "steps": params.refine.steps,
+                    "cfg": params.refine.cfg,
+                    "sampler_name": params.refine.sampler_name,
+                    "scheduler": params.refine.scheduler,
+                    "denoise": params.refine.denoise,
+                    "model": model_ref,
+                    "positive": link("42", 0),
+                    "negative": link("45", 0),
+                    "latent_image": link("5", 0),
+                }),
+            ),
+        );
+        last_latent = ("25".to_owned(), 0);
+    }
+
+    prompt.insert(
+        "48".to_owned(),
+        node(
+            "VAEDecode",
+            "VAE解码",
+            json!({ "samples": link(&last_latent.0, last_latent.1), "vae": vae_ref }),
+        ),
+    );
+
+    let decoded_image = ("48".to_owned(), 0);
+    let mut current_image = decoded_image.clone();
+    let mut next_id = 60i64;
+    let mut upscale_loader_id: Option<String> = None;
+
+    if stages.hires_fix_pre {
+        let (target_w, target_h) =
+            anima_upscale_target_size(nominal_width, nominal_height, params.hires.pre_percent);
+        let target_w = target_w as i64;
+        let target_h = target_h as i64;
+        current_image = insert_anima_upscale(
+            &mut prompt,
+            &mut next_id,
+            &mut upscale_loader_id,
+            AnimaUpscaleSpec {
+                image: current_image.clone(),
+                vae: vae_ref.clone(),
+                model_name: &params.hires.model_name,
+                rescale_method: &params.hires.rescale_method,
+                percent: params.hires.pre_percent,
+                input_width: nominal_width as i64,
+                input_height: nominal_height as i64,
+                target_width: target_w,
+                target_height: target_h,
+                title: "高清放大①",
+                use_easy_hires_fix: caps.use_easy_hires_fix,
+            },
+        );
+        nominal_width = target_w as f64;
+        nominal_height = target_h as f64;
+    }
+
+    let mut detailer_stages: Vec<DetailerStage<'_>> = Vec::new();
+    if stages.segs_detailer {
+        detailer_stages.push(DetailerStage {
+            key: "segs",
+            detector: &params.face_detector,
+            params: &params.segs_detailer,
+            detailer_title: "全图修复 (SEGS)",
+            detector_title: "全图检测器",
+        });
+    }
+    if stages.hand_detailer {
+        detailer_stages.push(DetailerStage {
+            key: "hand",
+            detector: &params.hand_detector,
+            params: &params.hand_detailer,
+            detailer_title: "手部修复",
+            detector_title: "手部检测器",
+        });
+    }
+    if stages.nsfw_detailer {
+        detailer_stages.push(DetailerStage {
+            key: "nsfw",
+            detector: &params.nsfw_detector,
+            params: &params.nsfw_detailer,
+            detailer_title: "NSFW修复",
+            detector_title: "NSFW检测器",
+        });
+    }
+    if stages.face_detailer {
+        detailer_stages.push(DetailerStage {
+            key: "face",
+            detector: &params.face_detector,
+            params: &params.face_detailer,
+            detailer_title: "脸部修复",
+            detector_title: "脸部检测器",
+        });
+    }
+    if stages.eyes_detailer {
+        detailer_stages.push(DetailerStage {
+            key: "eyes",
+            detector: &params.eyes_detector,
+            params: &params.eyes_detailer,
+            detailer_title: "眼部修复",
+            detector_title: "眼部检测器",
+        });
+    }
+    if !detailer_stages.is_empty() {
+        let chain_input = current_image.clone();
+        let diff_id = next_id.to_string();
+        next_id += 1;
+        prompt.insert(
+            diff_id.clone(),
+            node(
+                "DifferentialDiffusion",
+                "差异扩散DifferentialDiffusion",
+                json!({ "strength": 1, "model": model_ref }),
+            ),
+        );
+        let detailer_model = link(&diff_id, 0);
+        let (image, next) = append_detailer_chain(
+            &mut prompt,
+            &detailer_stages,
+            chain_input.clone(),
+            detailer_model.clone(),
+            detailer_model,
+            clip_ref.clone(),
+            vae_ref.clone(),
+            link("42", 0),
+            link("45", 0),
+            next_id,
+            nominal_width as i64,
+            nominal_height as i64,
+            true,
+            Some(if stages.hires_fix_pre {
+                "高清放大图像"
+            } else {
+                "基础生成图像"
+            }),
+            &[chain_input],
+        );
+        current_image = image;
+        next_id = next;
+    }
+
+    if stages.hires_fix_post {
+        let (target_w, target_h) =
+            anima_upscale_target_size(nominal_width, nominal_height, params.hires.post_percent);
+        current_image = insert_anima_upscale(
+            &mut prompt,
+            &mut next_id,
+            &mut upscale_loader_id,
+            AnimaUpscaleSpec {
+                image: current_image.clone(),
+                vae: vae_ref.clone(),
+                model_name: &params.hires.model_name,
+                rescale_method: &params.hires.rescale_method,
+                percent: params.hires.post_percent,
+                input_width: nominal_width as i64,
+                input_height: nominal_height as i64,
+                target_width: target_w as i64,
+                target_height: target_h as i64,
+                title: "高清放大②",
+                use_easy_hires_fix: caps.use_easy_hires_fix,
+            },
+        );
+    }
+
+    if current_image.0 != decoded_image.0 {
+        let compare_id = next_id.to_string();
+        next_id += 1;
+        prompt.insert(
+            compare_id,
+            node(
+                "Image Comparer (rgthree)",
+                "生成结果 对比",
+                json!({
+                    "image_a": link(&decoded_image.0, decoded_image.1),
+                    "image_b": link(&current_image.0, current_image.1),
+                }),
+            ),
+        );
+    }
+
+    let (final_width, final_height) = if stages.hires_fix_post {
+        let (w, h) =
+            anima_upscale_target_size(nominal_width, nominal_height, params.hires.post_percent);
+        (w as i64, h as i64)
+    } else {
+        (nominal_width as i64, nominal_height as i64)
+    };
+
+    let mut final_image = insert_draw_text_node(&mut prompt, base, current_image, next_id);
+    final_image = insert_handwriting_node_sized(
+        &mut prompt,
+        base,
+        final_image,
+        json!(final_width),
+        json!(final_height),
+    );
+    final_image = insert_watermark_node_sized(
+        &mut prompt,
+        base,
+        final_image,
+        json!(final_width),
+        json!(final_height),
+    );
+
+    let prefix = output_prefix(
+        &base.filename_prefix,
+        "Anima/%date:yyyy-MM-dd%/ComfyUI",
+        base.filename_suffix.as_deref(),
+    );
+    if stages.save_image {
+        prompt.insert(
+            "999_save".to_owned(),
+            node(
+                "SaveImage",
+                "保存图像",
+                json!({
+                    "images": link(&final_image.0, final_image.1),
+                    "filename_prefix": prefix,
+                }),
+            ),
+        );
+    } else {
+        prompt.insert(
+            "998_preview".to_owned(),
+            node(
+                "PreviewImage",
+                "预览图像",
+                json!({ "images": link(&final_image.0, final_image.1) }),
+            ),
+        );
+    }
     prompt
 }
 
@@ -2810,5 +3396,284 @@ mod multi_tests {
         let character_prompt = config["characters"][2]["prompt"].as_str().unwrap();
         assert!(character_prompt.ends_with(" red"), "{character_prompt:?}");
         assert!(character_prompt.starts_with('x') || character_prompt.starts_with('y'));
+    }
+}
+
+#[cfg(test)]
+mod anima_tests {
+    use super::*;
+    use crate::anima::{anima_stage_preset, AnimaGenerationParams};
+
+    fn params() -> AnimaGenerationParams {
+        let mut p = AnimaGenerationParams::default();
+        p.base.seed = 123.0;
+        p.base.randomize_seed = false;
+        p.base.positive_prompt = "1girl".to_owned();
+        p.base.negative_prompt = "lowres".to_owned();
+        p.model_stack.unet_name = "anima-turbo.safetensors".to_owned();
+        p.model_stack.clip_name = "qwen_3_06b.safetensors".to_owned();
+        p.model_stack.vae_name = "qwen_image_vae.safetensors".to_owned();
+        p.hires.model_name = "4x-UltraSharp.pth".to_owned();
+        p
+    }
+
+    #[test]
+    fn anima_prompt_full_chain() {
+        let mut p = params();
+        p.base.loras = vec![LoraSelection::new("style", 0.8)];
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());
+
+        assert_eq!(prompt["1"].class_type, "UNETLoader");
+        assert_eq!(prompt["1"].inputs["unet_name"], "anima-turbo.safetensors");
+        assert_eq!(prompt["1"].inputs["weight_dtype"], "default");
+        assert_eq!(prompt["17"].class_type, "CLIPLoader");
+        assert_eq!(prompt["17"].inputs["clip_name"], "qwen_3_06b.safetensors");
+        assert_eq!(prompt["17"].inputs["type"], "stable_diffusion");
+        assert_eq!(prompt["17"].inputs["device"], "default");
+        assert_eq!(prompt["22"].class_type, "VAELoader");
+        assert_eq!(
+            prompt["22"].inputs["vae_name"],
+            "qwen_image_vae.safetensors"
+        );
+        assert_eq!(prompt["54"].class_type, "Lora Loader (LoraManager)");
+        assert_eq!(prompt["54"].inputs["model"], json!(["1", 0]));
+        assert_eq!(prompt["54"].inputs["clip"], json!(["17", 0]));
+        assert_eq!(prompt["54"].inputs["text"], "<lora:style:0.8>");
+        assert_eq!(prompt["49"].class_type, "CFGZeroStar");
+        assert_eq!(prompt["49"].inputs["model"], json!(["54", 0]));
+        assert_eq!(prompt["42"].class_type, "CLIPTextEncode");
+        assert_eq!(prompt["42"].inputs["text"], "1girl");
+        assert_eq!(prompt["42"].inputs["clip"], json!(["54", 1]));
+        assert_eq!(prompt["45"].inputs["text"], "lowres");
+        assert_eq!(prompt["46"].class_type, "EmptyLatentImage");
+        assert_eq!(prompt["46"].inputs["width"], 1024);
+        assert_eq!(prompt["46"].inputs["height"], 1536);
+        assert_eq!(prompt["46"].inputs["batch_size"], 1);
+        assert_eq!(prompt["5"].class_type, "KSampler");
+        assert_eq!(prompt["5"].inputs["seed"], 123);
+        assert_eq!(prompt["5"].inputs["steps"], 8);
+        assert_eq!(prompt["5"].inputs["cfg"], 1.0);
+        assert_eq!(prompt["5"].inputs["sampler_name"], "er_sde");
+        assert_eq!(prompt["5"].inputs["scheduler"], "simple");
+        assert_eq!(prompt["5"].inputs["denoise"], 1.0);
+        assert_eq!(prompt["5"].inputs["model"], json!(["49", 0]));
+        assert_eq!(prompt["5"].inputs["positive"], json!(["42", 0]));
+        assert_eq!(prompt["5"].inputs["negative"], json!(["45", 0]));
+        assert_eq!(prompt["5"].inputs["latent_image"], json!(["46", 0]));
+        assert_eq!(prompt["25"].class_type, "KSampler");
+        assert_eq!(prompt["25"].inputs["seed"], 123);
+        assert_eq!(prompt["25"].inputs["steps"], 16);
+        assert_eq!(prompt["25"].inputs["cfg"], 1.0);
+        assert_eq!(prompt["25"].inputs["denoise"], 0.2);
+        assert_eq!(prompt["25"].inputs["latent_image"], json!(["5", 0]));
+        assert_eq!(prompt["48"].class_type, "VAEDecode");
+        assert_eq!(prompt["48"].inputs["samples"], json!(["25", 0]));
+        assert_eq!(prompt["48"].inputs["vae"], json!(["22", 0]));
+
+        assert_eq!(prompt["60"].class_type, "easy hiresFix");
+        assert_eq!(prompt["60"].inputs["model_name"], "4x-UltraSharp.pth");
+        assert_eq!(prompt["60"].inputs["percent"], 50.0);
+        assert_eq!(prompt["60"].inputs["width"], 1024);
+        assert_eq!(prompt["60"].inputs["height"], 1536);
+        assert_eq!(prompt["60"].inputs["longer_side"], 1536);
+        assert_eq!(prompt["60"].inputs["image"], json!(["48", 0]));
+        assert_eq!(prompt["60"].inputs["vae"], json!(["22", 0]));
+        assert_eq!(prompt["60"].inputs["rescale"], "by percentage");
+        assert_eq!(prompt["60"].inputs["image_output"], "Hide");
+        assert_eq!(prompt["61"].class_type, "DifferentialDiffusion");
+        assert_eq!(prompt["61"].inputs["model"], json!(["49", 0]));
+        assert_eq!(prompt["62"].class_type, "PreviewImage");
+        assert_eq!(prompt["62"].meta.as_ref().unwrap().title, "高清放大图像");
+        assert_eq!(prompt["63"].class_type, "SolidMask");
+        assert_eq!(prompt["63"].inputs["width"], 2048);
+        assert_eq!(prompt["63"].inputs["height"], 3072);
+        assert_eq!(prompt["64"].class_type, "MaskToSEGS");
+        assert_eq!(prompt["65"].class_type, "DetailerForEach");
+        assert_eq!(prompt["65"].inputs["image"], json!(["60", 1]));
+        assert_eq!(prompt["65"].inputs["model"], json!(["61", 0]));
+        assert_eq!(prompt["65"].inputs["segs"], json!(["64", 0]));
+        assert_eq!(prompt["65"].inputs["wildcard"], "");
+        assert_eq!(prompt["66"].class_type, "PreviewImage");
+        assert_eq!(prompt["66"].meta.as_ref().unwrap().title, "进入手部修复前");
+        assert_eq!(prompt["67"].class_type, "UltralyticsDetectorProvider");
+        assert_eq!(prompt["67"].inputs["model_name"], "bbox/hand_yolov9c.pt");
+        assert_eq!(prompt["68"].class_type, "FaceDetailer");
+        assert_eq!(prompt["68"].inputs["image"], json!(["65", 0]));
+        assert_eq!(prompt["68"].inputs["wildcard"], "hand, perfect hands");
+        assert_eq!(prompt["68"].inputs["bbox_threshold"], 0.5);
+        assert_eq!(prompt["68"].inputs["sam_model_opt"], json!(["69", 0]));
+        assert_eq!(prompt["69"].class_type, "SAMLoader");
+        assert_eq!(prompt["70"].meta.as_ref().unwrap().title, "进入NSFW修复前");
+        assert_eq!(
+            prompt["71"].inputs["model_name"],
+            "segm/ntd11_anime_nsfw_segm_v5-variant1.pt"
+        );
+        assert_eq!(prompt["72"].class_type, "FaceDetailer");
+        assert_eq!(prompt["72"].inputs["wildcard"], "nsfw");
+        assert_eq!(prompt["72"].inputs["bbox_threshold"], 0.44);
+        assert_eq!(prompt["73"].meta.as_ref().unwrap().title, "进入脸部修复前");
+        assert_eq!(prompt["74"].inputs["model_name"], "bbox/face_yolov9c.pt");
+        assert_eq!(
+            prompt["75"].inputs["wildcard"],
+            "{face|face, detailed face}"
+        );
+        assert_eq!(prompt["75"].inputs["bbox_threshold"], 0.4);
+        assert_eq!(prompt["75"].inputs["sam_model_opt"], json!(["69", 0]));
+        assert_eq!(prompt["76"].class_type, "PreviewImage");
+        assert_eq!(prompt["76"].meta.as_ref().unwrap().title, "进入眼部修复前");
+        assert_eq!(
+            prompt["77"].inputs["model_name"],
+            "bbox/Eyeful_v2-Individual.pt"
+        );
+        assert_eq!(
+            prompt["78"].inputs["wildcard"],
+            "{eyes|eyes, detailed eyes}"
+        );
+        assert_eq!(prompt["78"].inputs["bbox_threshold"], 0.38);
+        assert_eq!(prompt["78"].inputs["sam_model_opt"], json!(["69", 0]));
+
+        assert_eq!(prompt["79"].class_type, "easy hiresFix");
+        assert_eq!(prompt["79"].inputs["percent"], 50.0);
+        assert_eq!(prompt["79"].inputs["width"], 2048);
+        assert_eq!(prompt["79"].inputs["height"], 3072);
+        assert_eq!(prompt["79"].inputs["longer_side"], 3072);
+        assert_eq!(prompt["79"].inputs["image"], json!(["78", 0]));
+        assert_eq!(prompt["80"].class_type, "Image Comparer (rgthree)");
+        assert_eq!(prompt["80"].inputs["image_a"], json!(["48", 0]));
+        assert_eq!(prompt["80"].inputs["image_b"], json!(["79", 1]));
+        assert_eq!(prompt["999_save"].class_type, "SaveImage");
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["79", 1]));
+        assert!(prompt["999_save"].inputs["filename_prefix"]
+            .as_str()
+            .unwrap()
+            .starts_with("Anima/"));
+        assert_eq!(prompt.len(), 33);
+    }
+
+    #[test]
+    fn anima_prompt_turbo_preset_skips_stages() {
+        let mut p = params();
+        p.stages = anima_stage_preset("turbo");
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());
+        assert!(!prompt.contains_key("25"));
+        assert_eq!(prompt["48"].inputs["samples"], json!(["5", 0]));
+        assert_eq!(prompt["60"].class_type, "easy hiresFix");
+        assert_eq!(prompt["60"].inputs["image"], json!(["48", 0]));
+        assert_eq!(prompt["60"].inputs["width"], 1024);
+        assert_eq!(prompt["60"].inputs["height"], 1536);
+        assert_eq!(prompt["61"].class_type, "Image Comparer (rgthree)");
+        assert_eq!(prompt["61"].inputs["image_b"], json!(["60", 1]));
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["60", 1]));
+        assert_eq!(prompt.len(), 13);
+    }
+
+    #[test]
+    fn anima_prompt_img2img_uses_resize_node() {
+        let mut p = params();
+        p.stages = anima_stage_preset("turbo");
+        p.stages.img2img = true;
+        p.img2img.image_name = "ref.png".to_owned();
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());
+        assert_eq!(prompt["0"].class_type, "LoadImage");
+        assert_eq!(prompt["0"].inputs["image"], "ref.png");
+        assert_eq!(prompt["32"].class_type, "ImageResizeKJv2");
+        assert_eq!(prompt["32"].inputs["image"], json!(["0", 0]));
+        assert_eq!(prompt["32"].inputs["width"], 1024);
+        assert_eq!(prompt["32"].inputs["height"], 1536);
+        assert_eq!(prompt["32"].inputs["upscale_method"], "nearest-exact");
+        assert_eq!(prompt["32"].inputs["keep_proportion"], "pad_edge");
+        assert_eq!(prompt["32"].inputs["pad_color"], "0, 0, 0");
+        assert_eq!(prompt["32"].inputs["crop_position"], "center");
+        assert_eq!(prompt["32"].inputs["divisible_by"], 8);
+        assert_eq!(prompt["32"].inputs["device"], "cpu");
+        assert_eq!(prompt["34"].class_type, "VAEEncode");
+        assert_eq!(prompt["34"].inputs["pixels"], json!(["32", 0]));
+        assert_eq!(prompt["34"].inputs["vae"], json!(["22", 0]));
+        assert_eq!(prompt["5"].inputs["latent_image"], json!(["34", 0]));
+        assert!(!prompt.contains_key("46"));
+    }
+
+    #[test]
+    fn anima_prompt_caps_fallback_uses_core_nodes() {
+        let mut p = params();
+        p.stages = anima_stage_preset("turbo");
+        p.stages.img2img = true;
+        p.img2img.image_name = "ref.png".to_owned();
+        let caps = AnimaCaps {
+            use_easy_hires_fix: false,
+            use_image_resize_kjv2: false,
+        };
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), caps);
+        assert_eq!(prompt["32"].class_type, "ImageScale");
+        assert_eq!(prompt["32"].inputs["crop"], "disabled");
+        assert_eq!(prompt["61"].class_type, "UpscaleModelLoader");
+        assert_eq!(prompt["61"].inputs["model_name"], "4x-UltraSharp.pth");
+        assert_eq!(prompt["62"].class_type, "ImageUpscaleWithModel");
+        assert_eq!(prompt["62"].inputs["upscale_model"], json!(["61", 0]));
+        assert_eq!(prompt["62"].inputs["image"], json!(["48", 0]));
+        assert_eq!(prompt["63"].class_type, "ImageScale");
+        assert_eq!(prompt["63"].inputs["width"], 2048);
+        assert_eq!(prompt["63"].inputs["height"], 3072);
+        assert_eq!(prompt["63"].inputs["upscale_method"], "lanczos");
+        assert_eq!(prompt["64"].class_type, "Image Comparer (rgthree)");
+        assert_eq!(prompt["64"].inputs["image_b"], json!(["63", 0]));
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["63", 0]));
+    }
+
+    #[test]
+    fn anima_prompt_wildcard_node_and_preview() {
+        let mut p = params();
+        p.stages = anima_stage_preset("turbo");
+        p.stages.wildcard_node = true;
+        p.stages.save_image = false;
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());
+        assert_eq!(prompt["3"].class_type, "ImpactWildcardProcessor");
+        assert_eq!(prompt["3"].inputs["wildcard_text"], "1girl");
+        assert_eq!(prompt["3"].inputs["populated_text"], "1girl");
+        assert_eq!(prompt["3"].inputs["mode"], "populate");
+        assert_eq!(prompt["3"].inputs["seed"], 123);
+        assert_eq!(prompt["4"].inputs["wildcard_text"], "lowres");
+        assert_eq!(prompt["42"].inputs["text"], json!(["3", 0]));
+        assert_eq!(prompt["45"].inputs["text"], json!(["4", 0]));
+        assert_eq!(prompt["998_preview"].class_type, "PreviewImage");
+        assert_eq!(prompt["998_preview"].inputs["images"], json!(["60", 1]));
+        assert!(!prompt.contains_key("999_save"));
+    }
+
+    #[test]
+    fn anima_prompt_layers_use_final_size() {
+        let mut p = params();
+        p.stages = anima_stage_preset("turbo");
+        let mut draw = DrawTextParams {
+            enabled: true,
+            text: "hi".to_owned(),
+            ..DrawTextParams::default()
+        };
+        draw.handwriting = Some(HandwritingParams {
+            enabled: true,
+            image_name: "hw.png".to_owned(),
+            mask_name: "hw_mask.png".to_owned(),
+            drawn_width: None,
+            drawn_height: None,
+        });
+        draw.watermark = Some(WatermarkBakeConfig {
+            enabled: true,
+            text: "wm".to_owned(),
+            image_name: "wm.png".to_owned(),
+            mask_name: "wm_mask.png".to_owned(),
+        });
+        p.base.draw_text = Some(draw);
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());
+        assert_eq!(prompt["62"].class_type, "DrawTextAdvanced");
+        assert_eq!(prompt["62"].inputs["img_composite"], json!(["60", 1]));
+        assert_eq!(prompt["62"].inputs["width"], 1024);
+        assert_eq!(prompt["62"].inputs["height"], 1536);
+        assert_eq!(prompt["hw_scale"].inputs["width"], 2048);
+        assert_eq!(prompt["hw_scale"].inputs["height"], 3072);
+        assert_eq!(prompt["hw_mix"].inputs["destination"], json!(["62", 0]));
+        assert_eq!(prompt["wm_scale"].inputs["width"], 2048);
+        assert_eq!(prompt["wm_scale"].inputs["height"], 3072);
+        assert_eq!(prompt["wm_mix"].inputs["destination"], json!(["hw_mix", 0]));
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["wm_mix", 0]));
     }
 }

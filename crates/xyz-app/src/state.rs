@@ -19,6 +19,7 @@ use crate::generation::{self, GenEvent, JobResult, Options};
 use crate::modals::{
     self, LauncherForm, LauncherTool, ModalsState, NotifierSettings, NOTIFIER_KEY, WELCOME_KEY,
 };
+use crate::screens::anima::{self as anima_screen, AnimaTabState, ANIMA_PARAMS_KEY};
 use crate::screens::default::DefaultTabState;
 use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_PARAMS_KEY};
 use crate::screens::multi::{self as multi_screen, MultiTabState, MULTI_PARAMS_KEY};
@@ -215,6 +216,7 @@ pub struct AppState {
     pub theme_panel: ThemePanelState,
     pub highres_tab: HighresTabState,
     pub multi_tab: MultiTabState,
+    pub anima_tab: AnimaTabState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -267,6 +269,7 @@ impl AppState {
             theme_panel: ThemePanelState::default(),
             highres_tab: HighresTabState::default(),
             multi_tab: MultiTabState::default(),
+            anima_tab: AnimaTabState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -335,6 +338,13 @@ impl AppState {
                     serde_json::from_value::<xyz_core::multi::MultiGenerationParams>(params.clone())
                 {
                     self.multi_tab.params = parsed;
+                }
+            }
+            if let Some(params) = data.get(ANIMA_PARAMS_KEY) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<xyz_core::anima::AnimaGenerationParams>(params.clone())
+                {
+                    self.anima_tab.params = parsed;
                 }
             }
             if let Some(wheel) = data.get(WHEEL_STATE_KEY) {
@@ -432,6 +442,43 @@ impl AppState {
         if let Ok(value) = serde_json::to_value(&self.multi_tab.params) {
             self.persist(MULTI_PARAMS_KEY, value);
         }
+    }
+
+    pub fn persist_anima_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.anima_tab.params) {
+            self.persist(ANIMA_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn start_anima_generation(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let params = self.anima_tab.params.clone();
+        let prompt = xyz_core::workflow::build_anima_prompt(
+            &params,
+            &BTreeMap::new(),
+            self.default_tab.options.anima_caps,
+        );
+        let meta = anima_screen::anima_job_meta(&params);
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "已进入队列".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
     }
 
     pub fn start_multi_generation(&mut self, ctx: &Context) {

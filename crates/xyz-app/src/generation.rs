@@ -61,6 +61,13 @@ pub struct Options {
     pub image_scale_methods: Vec<String>,
     pub detectors: Vec<String>,
     pub fonts: Vec<String>,
+    pub unets: Vec<String>,
+    pub clips: Vec<String>,
+    pub clip_types: Vec<String>,
+    pub vaes: Vec<String>,
+    pub upscale_models: Vec<String>,
+    pub anima_caps: xyz_core::workflow::AnimaCaps,
+    pub anima_missing_nodes: Vec<String>,
 }
 
 impl Default for Options {
@@ -94,6 +101,13 @@ impl Default for Options {
                 "bbox/face_yolov8m.pt".to_owned(),
             ],
             fonts: vec!["default".to_owned()],
+            unets: Vec::new(),
+            clips: Vec::new(),
+            clip_types: vec!["stable_diffusion".to_owned()],
+            vaes: Vec::new(),
+            upscale_models: Vec::new(),
+            anima_caps: xyz_core::workflow::AnimaCaps::default(),
+            anima_missing_nodes: Vec::new(),
         }
     }
 }
@@ -136,6 +150,12 @@ fn read_combo(data: &Value, node: &str, input: &str, fallback: Vec<String>) -> V
     fallback
 }
 
+fn has_node_input(data: &Value, class: &str) -> bool {
+    data.get(class)
+        .and_then(|node| node.get("input"))
+        .is_some_and(|input| !input.is_null())
+}
+
 /// 拉取下拉选项（`/comfy/api/object_info/<Class>`，与 `useOptions` 同源；阻塞版供后台线程调用）。
 pub fn fetch_options_blocking(base: &str) -> Options {
     let Ok(client) = reqwest::blocking::Client::builder()
@@ -160,6 +180,19 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let latent_upscale = get("LatentUpscaleBy");
     let detector = get("UltralyticsDetectorProvider");
     let draw_text = get("DrawTextAdvanced");
+    let unet = get("UNETLoader");
+    let clip = get("CLIPLoader");
+    let vae = get("VAELoader");
+    let easy_hires = get("easy hiresFix");
+    let upscale_loader = get("UpscaleModelLoader");
+    let resize = get("ImageResizeKJv2");
+    let cfg_zero = get("CFGZeroStar");
+    let diff_diff = get("DifferentialDiffusion");
+    let face_detailer = get("FaceDetailer");
+    let detailer_each = get("DetailerForEach");
+    let mask_to_segs = get("MaskToSEGS");
+    let solid_mask = get("SolidMask");
+    let sam_loader = get("SAMLoader");
     let fallback = Options::default();
     let mut options = Options {
         checkpoints: checkpoint
@@ -218,6 +251,70 @@ pub fn fetch_options_blocking(base: &str) -> Options {
             .as_ref()
             .map(|v| read_combo(v, "DrawTextAdvanced", "font", fallback.fonts.clone()))
             .unwrap_or_else(|| fallback.fonts.clone()),
+        unets: unet
+            .as_ref()
+            .map(|v| read_combo(v, "UNETLoader", "unet_name", fallback.unets.clone()))
+            .unwrap_or_else(|| fallback.unets.clone()),
+        clips: clip
+            .as_ref()
+            .map(|v| read_combo(v, "CLIPLoader", "clip_name", fallback.clips.clone()))
+            .unwrap_or_else(|| fallback.clips.clone()),
+        clip_types: clip
+            .as_ref()
+            .map(|v| read_combo(v, "CLIPLoader", "type", fallback.clip_types.clone()))
+            .unwrap_or_else(|| fallback.clip_types.clone()),
+        vaes: vae
+            .as_ref()
+            .map(|v| read_combo(v, "VAELoader", "vae_name", fallback.vaes.clone()))
+            .unwrap_or_else(|| fallback.vaes.clone()),
+        upscale_models: {
+            let mut models: Vec<String> = Vec::new();
+            for (info, class) in [
+                (easy_hires.as_ref(), "easy hiresFix"),
+                (upscale_loader.as_ref(), "UpscaleModelLoader"),
+            ] {
+                if let Some(v) = info {
+                    for model in read_combo(v, class, "model_name", Vec::new()) {
+                        if !models.contains(&model) {
+                            models.push(model);
+                        }
+                    }
+                }
+            }
+            models
+        },
+        anima_caps: xyz_core::workflow::AnimaCaps {
+            use_easy_hires_fix: easy_hires
+                .as_ref()
+                .map(|v| has_node_input(v, "easy hiresFix"))
+                .unwrap_or(true),
+            use_image_resize_kjv2: resize
+                .as_ref()
+                .map(|v| has_node_input(v, "ImageResizeKJv2"))
+                .unwrap_or(true),
+        },
+        anima_missing_nodes: {
+            let required: [(&str, Option<&Value>); 13] = [
+                ("UNETLoader", unet.as_ref()),
+                ("CLIPLoader", clip.as_ref()),
+                ("VAELoader", vae.as_ref()),
+                ("CFGZeroStar", cfg_zero.as_ref()),
+                ("DifferentialDiffusion", diff_diff.as_ref()),
+                ("FaceDetailer", face_detailer.as_ref()),
+                ("DetailerForEach", detailer_each.as_ref()),
+                ("MaskToSEGS", mask_to_segs.as_ref()),
+                ("SolidMask", solid_mask.as_ref()),
+                ("UltralyticsDetectorProvider", detector.as_ref()),
+                ("SAMLoader", sam_loader.as_ref()),
+                ("easy hiresFix", easy_hires.as_ref()),
+                ("ImageResizeKJv2", resize.as_ref()),
+            ];
+            required
+                .iter()
+                .filter(|(name, info)| info.is_some_and(|v| !has_node_input(v, name)))
+                .map(|(name, _)| (*name).to_owned())
+                .collect()
+        },
     };
     if options.checkpoints.is_empty() {
         options.checkpoints = fallback.checkpoints;
@@ -230,6 +327,9 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     }
     if options.fonts.is_empty() {
         options.fonts = fallback.fonts;
+    }
+    if options.clip_types.is_empty() {
+        options.clip_types = fallback.clip_types;
     }
     options
 }

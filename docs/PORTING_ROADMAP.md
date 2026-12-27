@@ -377,9 +377,9 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 
 ### S2.7 Anima 生图
 - **输入**：`AnimaGenerationPanel.tsx`、`lib/animaWorkflow.ts`、`useOptions` Anima 分支。
-- **产出**：`xyz-app::screens::generation::anima`。
+- **产出**：`xyz-app::screens::anima` + `xyz-core::anima`（+ `xyz-core::workflow::build_anima_prompt`）。
 - **验收**：页签 4 验收点全过。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::anima`（参数/阶段预设/预览估算）+ `build_anima_prompt`（模型栈/CFGZeroStar/精修/两级放大（easy hiresFix 与核心节点降级）/修复链/文字手写水印/保存预览）+ `Options` Anima 字段与缺失节点探测 + `screens/anima.rs`；词库/造型台按钮待 S2.15/S2.16（见 PORT_DIFF P2-48）。
 
 ### S2.8 三视图
 - **输入**：`SheetGenerationPanel.tsx`、`lib/characterSheet.ts`、`useSheetLora.ts`。

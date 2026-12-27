@@ -8,6 +8,7 @@ use xyz_ui::widgets::{rounded_rect, UiCtx};
 use crate::state::AppState;
 use crate::tabs::TabId;
 
+pub mod anima;
 pub mod default;
 pub mod highres;
 pub mod multi;
@@ -20,6 +21,7 @@ pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: T
     let theme = state.theme.clone();
     let mut cx = UiCtx::new(&theme, icons);
     match tab {
+        TabId::Anima => anima::show(ui, &mut cx, state),
         TabId::Default => default::show(ui, &mut cx, state),
         TabId::Highres => highres::show(ui, &mut cx, state),
         TabId::Multi => multi::show(ui, &mut cx, state),
