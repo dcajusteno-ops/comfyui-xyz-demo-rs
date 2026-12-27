@@ -62,7 +62,7 @@ pub fn anima_job_meta(params: &AnimaGenerationParams) -> JobMeta {
     }
 }
 
-fn grid_row(
+pub(crate) fn grid_row(
     ui: &mut Ui,
     gap: f32,
     col_w: f32,
@@ -98,7 +98,7 @@ fn row2(ui: &mut Ui, gap: f32, col_w: f32, mut add: impl FnMut(&mut Ui, usize, f
     });
 }
 
-fn f64_slider(
+pub(crate) fn f64_slider(
     ui: &mut Ui,
     theme: &Theme,
     value: &mut f64,
@@ -121,7 +121,7 @@ fn f64_slider(
     changed
 }
 
-fn select_or_input(
+pub(crate) fn select_or_input(
     ui: &mut Ui,
     theme: &Theme,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -146,7 +146,7 @@ fn select_or_input(
     }
 }
 
-fn select_list(
+pub(crate) fn select_list(
     ui: &mut Ui,
     theme: &Theme,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -1066,7 +1066,7 @@ fn hires_refine_grid(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn detailer_panel(
+pub(crate) fn detailer_panel(
     ui: &mut Ui,
     theme: &Theme,
     id: &str,

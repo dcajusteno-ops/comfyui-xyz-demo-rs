@@ -25,10 +25,12 @@ use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_P
 use crate::screens::multi::{self as multi_screen, MultiTabState, MULTI_PARAMS_KEY};
 use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
+use crate::screens::sheet::{self as sheet_screen, SheetTabState, SHEET_PARAMS_KEY};
 use crate::screens::text::{self as text_screen, HwStroke, TextTabState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
 use crate::tabs::TabId;
 use crate::theme_panel::ThemePanelState;
+use xyz_core::sheet::SheetLoraItem;
 use xyz_core::wheel::PromptRecord;
 
 pub const KEY_ACTIVE_TAB: &str = "comfyui_active_tab";
@@ -170,6 +172,8 @@ pub enum AppEvent {
         result: Result<(String, String), String>,
         drawn: (i64, i64),
     },
+    SheetLoras(Result<Vec<SheetLoraItem>, String>),
+    SheetReferenceUploaded(Result<String, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -217,6 +221,7 @@ pub struct AppState {
     pub highres_tab: HighresTabState,
     pub multi_tab: MultiTabState,
     pub anima_tab: AnimaTabState,
+    pub sheet_tab: SheetTabState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -270,6 +275,7 @@ impl AppState {
             highres_tab: HighresTabState::default(),
             multi_tab: MultiTabState::default(),
             anima_tab: AnimaTabState::default(),
+            sheet_tab: SheetTabState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -345,6 +351,13 @@ impl AppState {
                     serde_json::from_value::<xyz_core::anima::AnimaGenerationParams>(params.clone())
                 {
                     self.anima_tab.params = parsed;
+                }
+            }
+            if let Some(params) = data.get(SHEET_PARAMS_KEY) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<xyz_core::sheet::SheetParams>(params.clone())
+                {
+                    self.sheet_tab.params = parsed;
                 }
             }
             if let Some(wheel) = data.get(WHEEL_STATE_KEY) {
@@ -448,6 +461,70 @@ impl AppState {
         if let Ok(value) = serde_json::to_value(&self.anima_tab.params) {
             self.persist(ANIMA_PARAMS_KEY, value);
         }
+    }
+
+    pub fn persist_sheet_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.sheet_tab.params) {
+            self.persist(SHEET_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn load_sheet_loras(&mut self, ctx: &Context) {
+        if self.sheet_tab.lora_loading {
+            return;
+        }
+        self.sheet_tab.lora_loading = true;
+        self.sheet_tab.lora_error = None;
+        sheet_screen::spawn_load_sheet_loras(ctx, self);
+    }
+
+    pub fn upload_sheet_reference(&mut self, ctx: &Context, path: std::path::PathBuf) {
+        self.sheet_tab.upload_busy = true;
+        self.sheet_tab.upload_error.clear();
+        sheet_screen::spawn_upload_sheet_reference(ctx, self, path);
+    }
+
+    pub fn start_sheet_generation(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let params = self.sheet_tab.params.clone();
+        let override_name = params
+            .lora
+            .override_map
+            .get(&params.mode)
+            .map(String::as_str);
+        let resolved = xyz_core::sheet::resolve_sheet_lora(
+            &params.mode,
+            &self.sheet_tab.lora_items,
+            override_name,
+        );
+        let prompt = xyz_core::sheet::build_sheet_prompt(
+            &params,
+            Some(&resolved.reference),
+            self.default_tab.params.draw_text.clone(),
+            &self.wildcards,
+            self.default_tab.options.anima_caps,
+        );
+        let meta = sheet_screen::sheet_job_meta(&params);
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "已进入队列".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
     }
 
     pub fn start_anima_generation(&mut self, ctx: &Context) {
@@ -1389,6 +1466,36 @@ impl AppState {
             }
             AppEvent::ReferenceUploaded(Err(err)) => {
                 self.push_toast(ToastKind::Error, "参考图上传失败", err, now)
+            }
+            AppEvent::SheetLoras(result) => {
+                self.sheet_tab.lora_loading = false;
+                self.sheet_tab.lora_loaded = true;
+                match result {
+                    Ok(items) => {
+                        self.sheet_tab.lora_items = items;
+                        self.sheet_tab.lora_error = None;
+                    }
+                    Err(err) => {
+                        self.sheet_tab.lora_items.clear();
+                        self.sheet_tab.lora_error = Some(err);
+                    }
+                }
+            }
+            AppEvent::SheetReferenceUploaded(result) => {
+                self.sheet_tab.upload_busy = false;
+                match result {
+                    Ok(name) => {
+                        self.sheet_tab.params.reference.enabled = true;
+                        self.sheet_tab.params.reference.image_name = name.clone();
+                        self.sheet_tab.upload_error.clear();
+                        self.persist_sheet_params();
+                        self.push_toast(ToastKind::Success, "参考图已上传", name, now);
+                    }
+                    Err(err) => {
+                        self.sheet_tab.upload_error = err.clone();
+                        self.push_toast(ToastKind::Error, "参考图上传失败", err, now);
+                    }
+                }
             }
             AppEvent::Wildcards(map) => self.wildcards = map,
             AppEvent::NotesLoaded(result) => self.handle_notes_loaded(result, now),

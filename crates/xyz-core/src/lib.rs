@@ -10,6 +10,7 @@ pub mod lora;
 pub mod mobile;
 pub mod multi;
 pub mod noobai;
+pub mod sheet;
 pub mod wheel;
 pub mod window_appearance;
 pub mod workflow;

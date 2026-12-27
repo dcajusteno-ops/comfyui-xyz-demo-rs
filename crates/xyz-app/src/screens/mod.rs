@@ -14,6 +14,7 @@ pub mod highres;
 pub mod multi;
 pub mod noobai;
 pub mod notes;
+pub mod sheet;
 pub mod text;
 pub mod wheel;
 
@@ -27,6 +28,7 @@ pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: T
         TabId::Multi => multi::show(ui, &mut cx, state),
         TabId::Notes => notes::show(ui, &mut cx, state),
         TabId::Noobai => noobai::show(ui, &mut cx, state),
+        TabId::Sheet => sheet::show(ui, &mut cx, state),
         TabId::Slots => wheel::show(ui, &mut cx, state),
         TabId::Text => text::show(ui, &mut cx, state),
         _ => placeholder_panel(ui, &mut cx, tab, "原生界面迁移中（Phase 2）"),

@@ -138,6 +138,11 @@
 | P2-48 | Anima 词库/造型台按钮 | 底部「词库」「造型台」按钮在 S2.15/S2.16 迁移前点击提示 toast | 待迁移（记录） |
 | P2-49 | Anima 通配符 | 与前端一致：Anima 工作流只展开 `{a|b}` 动态提示词，不展开 `__wildcards__`（前端 `buildAnimaPrompt` 不传 registry）；开启「通配符节点」阶段时生成 `ImpactWildcardProcessor` | 近似（记录） |
 | P2-50 | Anima 预设条 | 应用/保存/删除（target=anima，存 `comfyui_presets`）；改名/导出/导入在默认生图页签预设条操作 | 近似（记录） |
+| P2-51 | 三视图 LoRA 检索 | 进入页签时 GET `/comfy/api/lm/loras/list?page=1&page_size=100&sort_by=name&search=sheet&fuzzy_search=true&fuzzy=true`，空结果再按 `folder=AnimaLora/三视图` 兜底；失败降级为按相对路径挂载；「重新检索」手动重试（与 `useSheetLora` 一致） | 近似（记录） |
+| P2-52 | 三视图参考图 | rfd 选图上传 `/comfy/api/upload/image`（type=input overwrite=true）；启用参考图且当前模式重绘 >0.95 时自动下调到 0.6 并 toast；未迁移拖放上传与参考图缩略图预览 | 近似（记录） |
+| P2-53 | 三视图高级区 | Anima 高级与 SDXL 修复在 TS 为 `<details>` 折叠区，Rust 改为常显卡片；Anima 档位预设/放大模型/放大①②百分比/阶段 pills（隐藏 img2img/wildcardNode/saveImage）；SDXL 6 个修复开关 + 放大方法/倍率/高修步数/CFG/重绘/同步 seed + 5 个修复面板（复用 Anima 的 detailer_panel，sam_* 等高级字段按默认值写入工作流） | 近似（记录） |
+| P2-54 | 三视图提示词预览 | 只读文本 + 复制按钮（`ctx.copy_text`）；未迁移 `CopyableTextarea` 自动高度、提示词侧栏/通配符助手/lint | 近似（记录） |
+| P2-55 | 三视图底部按钮 | 开始生成走 `build_sheet_prompt`（Anima → `build_anima_prompt`；SDXL 修复全关 → `build_default_prompt`，任一开启 → `build_highres_prompt`；loraRef 用 `resolve_sheet_lora` 结果）；添加 LoRA 向当前模式 `base.loras` 追加；无预设条（与前端一致） | 近似（记录） |
 
 ## 4. 工程备注
 

@@ -385,7 +385,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`SheetGenerationPanel.tsx`、`lib/characterSheet.ts`、`useSheetLora.ts`。
 - **产出**：`xyz-app::screens::generation::sheet` + `xyz-core::sheet`。
 - **验收**：页签 5 验收点全过。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::sheet`（`SheetParams`/`SheetLoraConfig`/`SheetReference` 与前端同 JSON（`override` 键）、`default_sheet_params` 复刻 `makeSheetParams`、`sheet_lora_spec`/`sheet_anima_stages`、`compose_sheet_prompt` 去重拼装、`resolve_sheet_lora`/`sheet_lora_candidates`/`upsert_sheet_lora`、`to_sheet_anima_params`/`to_sheet_sdxl_params`、`build_sheet_prompt` 按模式分发既有 builder）+ `screens/sheet.rs`（模式 segmented、模型未就绪警告、三视图 LoRA 卡（自动挂载/权重/补触发词/补背景词/重新检索/改用其它 LoRA/状态行）、主体 + 固定视角 chips、角色描述/画风附加词、最终正向提示词预览与复制、参考图卡（上传/清除/提示/自动下调重绘）、Anima 模型栈 + 基础表单 + LoRA 列表、Anima 高级卡（档位预设/放大模型/百分比/阶段 pills）、SDXL 修复卡（6 开关 + 高修参数 + 5 个修复面板）、底部 开始生成/添加 LoRA）+ `AppState::{persist_sheet_params,start_sheet_generation,load_sheet_loras,upload_sheet_reference}` 与 `AppEvent::{SheetLoras,SheetReferenceUploaded}`；`comfyui_sheet_params` 持久化。
 
 ### S2.9 文字特效
 - **输入**：`TextGenerationPanel.tsx`、`DrawTextControls.tsx`、`DrawTextCanvas.tsx`、`HandwritingBoardModal.tsx`、`WatermarkModal.tsx`、`lib/handwriting.ts`、`watermark.ts`、`watermark-bake.test.ts`。
