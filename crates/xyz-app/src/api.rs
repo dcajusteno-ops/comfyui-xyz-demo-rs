@@ -116,7 +116,6 @@ impl LocalApi {
         serde_json::from_str(&text).map_err(|err| err.to_string())
     }
 
-    #[allow(dead_code)]
     pub fn delete_json(&self, path: &str, body: &Value) -> Result<Value, String> {
         let resp = self
             .client

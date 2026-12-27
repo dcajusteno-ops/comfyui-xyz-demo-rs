@@ -148,6 +148,14 @@
 | P2-58 | XYZ 智能复盘 | 后台线程拉图 → 解码 → 160px 双线性降采样 → 四项指标 → 批内归一化评分 → 按轴聚合；热度层/最优组合/回填到面板；进度仅文字 `复盘中 done/total`（未迁移旋转图标动画） | 近似（记录） |
 | P2-59 | XYZ 导出 | 导出结果 JSON 与导出网格 PNG 改用 rfd 保存对话框（前端为浏览器自动下载）；网格用 SVG + resvg + 系统字体渲染，布局对齐 canvas 版（标题/副标题/列头/行头/单元格/标签/失败占位） | 近似（记录） |
 | P2-60 | XYZ LoRA 库 | 进入页签时 GET `/comfy/api/lm/loras/list?page=1&page_size=100&sort_by=name` 取文件名列表供模型轴库序号/通配符展开；失败时库为空（序号写法不展开，与前端 loraNames 为空一致） | 近似（记录） |
+| P2-61 | 手机同步实时更新 | 前端用 EventSource 订阅 SSE `/api/mobile/events`（`task-updated` 增量 + 重连全量对账）；原生端在图片识别页签激活时每 1s 轮询 GET `/api/mobile/tasks`（进入页签/切到手机同步立即刷新，删除/清空失败后触发重拉）；服务端 SSE 接口保持不变 | 近似（记录） |
+| P2-62 | 手机连接二维码 | 新增 `qrcode` 0.15（纯 Rust，仅 `std` feature）生成模块矩阵，用 egui painter 自绘 190×190 二维码（4 模块静区、白底圆角框）；地址文本 + 复制地址按钮与前端一致；获取 `/api/mobile/info` 失败显示错误条（重开弹窗/切页签重试） | 近似（记录） |
+| P2-63 | 图片识别图片选择 | rfd 文件对话框 + 拖放图片文件（png/jpg/jpeg/webp/bmp/gif）；虚线框显示本地文件名或「已选：{imageName}」+ 提示；未迁移浏览器 File 对象语义 | 近似（记录） |
+| P2-64 | 单图识别上传与结果 | 本地文件先 POST `/comfy/api/upload/image`（type=input overwrite=true）再提交工作流；无本地文件时用 `imageName`（来自输出面板「作为输入图」）；结果 `texts.join("\n")` 写入 `comfyui_wd_tags` 并追加到输出画廊（meta 仅 label，`JobResult::title` 对 steps=0 省略步数/seed）；成功 toast「WD1.4 识别完成 / CL 单图识别完成」+ 提示音 | 近似（记录） |
+| P2-65 | 批量打标 | 顺序队列（`runCount` 张逐张提交，进度条显示 `CL/WD 批量打标 i/n`）；中断 toast「批量打标完成 成功处理 N 张」，失败 toast「批量打标失败」并停止；批量结果不追加输出画廊（与前端一致） | 近似（记录） |
+| P2-66 | 文件夹浏览 | FolderField 浏览按钮 GET `/xyz/fs/folders?path=`，子目录 chips 点选追加 `\name\` 并继续浏览，上一级回填父目录；错误显示在字段下方；未迁移 `<datalist>` 输入联想 | 近似（记录） |
+| P2-67 | 手机任务缩略图 | `/api/mobile/tasks/{id}/image` 走 `ensure_image` 纹理缓存（LRU）；截图种子任务（`XYZ_SHOTS_MOBILE_TASKS`）跳过缩略图加载避免 404 toast | 近似（记录） |
+| P2-68 | 图片识别页签布局 | 单图/批量表单为 2 列网格（对齐 `.form-grid.two`），批量目录行按子目录 chips 动态增高；输出框为只读文本 + 复制按钮（未迁移 textarea 选中复制，可用复制按钮）；任务卡 tags 折叠时按 40px 裁剪 | 近似（记录） |
 
 ## 4. 工程备注
 

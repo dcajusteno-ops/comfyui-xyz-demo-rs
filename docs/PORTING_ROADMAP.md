@@ -403,7 +403,8 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`TaggingPanel.tsx`、`FolderField.tsx`、`MobileConnectDialog.tsx`、`MobileQrBox.tsx`、`MobileSyncFeed.tsx`、`lib/wd14Workflow.ts`、`mobileSync.ts`、`lanAddress.ts`、`qrCode.ts`、`useTagging.ts`、`useMobileTasks.ts`。
 - **产出**：`xyz-app::screens::tagging` + `xyz-core::mobile`。
 - **验收**：页签 11 验收点全过；手机联动可用。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::tagging`（4 组参数与 `useTagging` 默认值同 JSON；WD14/CL 单图/CL 批量/WD 批量工作流逐节点对齐；`append_prompt_text` 去重追加；`time_ago`）+ `screens/tagging.rs`（5 tab：WD 单图/CL 单图/CL 批量/WD 批量/手机同步；虚线图片框 rfd+拖放；FolderField 浏览 `/xyz/fs/folders` 子目录 chips + 上一级；手机同步任务卡/复制/删除/清空确认/应用目标/展开全文；二维码（`qrcode` 0.15 自绘）+ 手机连接弹窗）+ `AppState` 单图上传→提交、批量顺序队列、`apply_mobile_tags`、手机任务 1s 轮询（替代 SSE，见 PORT_DIFF P2-61）、`Options` 新增 `wd_models/wd_devices/cl_models`；6 个持久化键。
+
 
 ### S2.12 LoRA 管理
 - **输入**：`LoraManagerPanel.tsx`、`LoraCard.tsx`、`LoraChips.tsx`、`FolderSidebar.tsx`、`LoraModals.tsx`、`LoraModalsPanes.tsx`、`LoraExampleParts.tsx`、`LoraMedia.tsx`、`LoraRecipesPanel.tsx`、`lib/lora-helper.ts`、`lora-media.ts`、`folderTree.ts`、`useLoras.ts`（771）。

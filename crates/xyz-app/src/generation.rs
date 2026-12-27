@@ -46,8 +46,10 @@ impl JobResult {
         if meta.width > 0 && meta.height > 0 {
             parts.push(format!("{}×{}", meta.width, meta.height));
         }
-        parts.push(format!("{} 步", meta.steps));
-        parts.push(format!("seed {}", meta.seed));
+        if meta.steps > 0 {
+            parts.push(format!("{} 步", meta.steps));
+            parts.push(format!("seed {}", meta.seed));
+        }
         parts.join(" · ")
     }
 }
@@ -66,6 +68,9 @@ pub struct Options {
     pub clip_types: Vec<String>,
     pub vaes: Vec<String>,
     pub upscale_models: Vec<String>,
+    pub wd_models: Vec<String>,
+    pub wd_devices: Vec<String>,
+    pub cl_models: Vec<String>,
     pub anima_caps: xyz_core::workflow::AnimaCaps,
     pub anima_missing_nodes: Vec<String>,
 }
@@ -106,6 +111,9 @@ impl Default for Options {
             clip_types: vec!["stable_diffusion".to_owned()],
             vaes: Vec::new(),
             upscale_models: Vec::new(),
+            wd_models: vec!["wd-v1-4-moat-tagger-v2".to_owned()],
+            wd_devices: vec!["GPU".to_owned(), "CPU".to_owned()],
+            cl_models: vec!["cl_tagger/cl_tagger_1_02.onnx".to_owned()],
             anima_caps: xyz_core::workflow::AnimaCaps::default(),
             anima_missing_nodes: Vec::new(),
         }
@@ -193,6 +201,8 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let mask_to_segs = get("MaskToSEGS");
     let solid_mask = get("SolidMask");
     let sam_loader = get("SAMLoader");
+    let wd14 = get("WD14Tagger|pysssss");
+    let cl_tagger = get("cl_tagger_mira");
     let fallback = Options::default();
     let mut options = Options {
         checkpoints: checkpoint
@@ -283,6 +293,32 @@ pub fn fetch_options_blocking(base: &str) -> Options {
             }
             models
         },
+        wd_models: wd14
+            .as_ref()
+            .map(|v| read_combo(v, "WD14Tagger|pysssss", "model", fallback.wd_models.clone()))
+            .unwrap_or_else(|| fallback.wd_models.clone()),
+        wd_devices: wd14
+            .as_ref()
+            .map(|v| {
+                read_combo(
+                    v,
+                    "WD14Tagger|pysssss",
+                    "device",
+                    fallback.wd_devices.clone(),
+                )
+            })
+            .unwrap_or_else(|| fallback.wd_devices.clone()),
+        cl_models: cl_tagger
+            .as_ref()
+            .map(|v| {
+                read_combo(
+                    v,
+                    "cl_tagger_mira",
+                    "model_name",
+                    fallback.cl_models.clone(),
+                )
+            })
+            .unwrap_or_else(|| fallback.cl_models.clone()),
         anima_caps: xyz_core::workflow::AnimaCaps {
             use_easy_hires_fix: easy_hires
                 .as_ref()
@@ -330,6 +366,15 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     }
     if options.clip_types.is_empty() {
         options.clip_types = fallback.clip_types;
+    }
+    if options.wd_models.is_empty() {
+        options.wd_models = fallback.wd_models;
+    }
+    if options.wd_devices.is_empty() {
+        options.wd_devices = fallback.wd_devices;
+    }
+    if options.cl_models.is_empty() {
+        options.cl_models = fallback.cl_models;
     }
     options
 }

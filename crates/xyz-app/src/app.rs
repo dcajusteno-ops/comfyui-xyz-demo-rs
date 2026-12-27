@@ -136,7 +136,16 @@ impl XyzApp {
             Ok("xyz-help") => {
                 self.state.xyz_tab.show_help = true;
             }
+            Ok("mobile-connect") => {
+                self.state.tagging_tab.show_connect = true;
+            }
             _ => {}
+        }
+        if std::env::var("XYZ_SHOTS_MOBILE_TASKS").is_ok() {
+            self.state.seed_mobile_tasks_for_shots();
+        }
+        if std::env::var("XYZ_SHOTS_FOLDER_BROWSE").is_ok() {
+            self.state.seed_folder_browse_for_shots();
         }
         self.trim_at = Some(now + 4.0);
         ctx.request_repaint_after(Duration::from_millis(500));
@@ -1443,6 +1452,7 @@ impl XyzApp {
         self.state.tick_notes(&ctx, now);
         self.state.tick_wheel(&ctx, now);
         self.state.tick_noobai(&ctx);
+        self.state.tick_tagging(&ctx, now);
         self.handle_shortcuts(&ctx);
         if self.state.ui_state_loaded
             && !self.state.welcome_seen

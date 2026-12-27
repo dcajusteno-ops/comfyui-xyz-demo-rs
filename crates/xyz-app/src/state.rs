@@ -26,6 +26,11 @@ use crate::screens::multi::{self as multi_screen, MultiTabState, MULTI_PARAMS_KE
 use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::sheet::{self as sheet_screen, SheetTabState, SHEET_PARAMS_KEY};
+use crate::screens::tagging::{
+    self as tagging_screen, FolderBrowseData, MobileInfo, MobileTask, QrMatrix, TaggingJob,
+    TaggingJobKind, TaggingTabState, CL_BATCH_PARAMS_KEY, CL_SINGLE_PARAMS_KEY, WD14_PARAMS_KEY,
+    WD14_TAB_KEY, WD_BATCH_PARAMS_KEY, WD_TAGS_KEY,
+};
 use crate::screens::text::{self as text_screen, HwStroke, TextTabState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
 use crate::screens::xyz::{
@@ -35,6 +40,7 @@ use crate::screens::xyz::{
 use crate::tabs::TabId;
 use crate::theme_panel::ThemePanelState;
 use xyz_core::sheet::SheetLoraItem;
+use xyz_core::tagging::{append_prompt_text, split_tags};
 use xyz_core::wheel::PromptRecord;
 use xyz_core::xyz::{build_xyz_combinations, template_label, XyzAxis, XyzCombination, XyzLoraRef};
 
@@ -148,7 +154,7 @@ pub enum AppEvent {
     },
     Toast(ToastKind, String, String),
     Gen(GenEvent),
-    Options(Options),
+    Options(Box<Options>),
     Image {
         key: String,
         result: Result<ColorImage, String>,
@@ -185,6 +191,18 @@ pub enum AppEvent {
         total: usize,
     },
     XyzReviewDone(Result<XyzReviewOutcome, String>),
+    TaggingUploaded {
+        kind: TaggingJobKind,
+        result: Result<String, String>,
+    },
+    MobileTasks(Result<Vec<MobileTask>, String>),
+    MobileInfo(Result<MobileInfo, String>),
+    MobileTaskDeleted(Result<(), String>),
+    MobileTasksCleared(Result<(), String>),
+    FolderBrowse {
+        key: String,
+        result: Result<FolderBrowseData, String>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -235,6 +253,7 @@ pub struct AppState {
     pub sheet_tab: SheetTabState,
     pub xyz_tab: XyzTabState,
     pub xyz_queue: XyzQueueState,
+    pub tagging_tab: TaggingTabState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -291,6 +310,7 @@ impl AppState {
             sheet_tab: SheetTabState::default(),
             xyz_tab: XyzTabState::default(),
             xyz_queue: XyzQueueState::default(),
+            tagging_tab: TaggingTabState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -375,6 +395,42 @@ impl AppState {
                     self.sheet_tab.params = parsed;
                 }
             }
+            if let Some(params) = data.get(WD14_PARAMS_KEY) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<xyz_core::tagging::Wd14Params>(params.clone())
+                {
+                    self.tagging_tab.wd14 = parsed;
+                }
+            }
+            if let Some(tags) = data.get(WD_TAGS_KEY).and_then(Value::as_str) {
+                self.tagging_tab.wd_tags = tags.to_owned();
+            }
+            if let Some(tab) = data.get(WD14_TAB_KEY).and_then(Value::as_str) {
+                if xyz_core::tagging::is_tagging_tab(tab) {
+                    self.tagging_tab.tab = tab.to_owned();
+                }
+            }
+            if let Some(params) = data.get(CL_SINGLE_PARAMS_KEY) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<xyz_core::tagging::ClSingleParams>(params.clone())
+                {
+                    self.tagging_tab.cl_single = parsed;
+                }
+            }
+            if let Some(params) = data.get(CL_BATCH_PARAMS_KEY) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<xyz_core::tagging::ClBatchParams>(params.clone())
+                {
+                    self.tagging_tab.cl_batch = parsed;
+                }
+            }
+            if let Some(params) = data.get(WD_BATCH_PARAMS_KEY) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<xyz_core::tagging::WdBatchParams>(params.clone())
+                {
+                    self.tagging_tab.wd_batch = parsed;
+                }
+            }
             if let Some(target) = data.get(XYZ_TARGET_KEY).and_then(Value::as_str) {
                 if xyz_core::xyz::XYZ_TARGETS
                     .iter()
@@ -401,7 +457,7 @@ impl AppState {
         let api = self.api.clone();
         let tx = self.tx.clone();
         spawn_task(ctx, &tx, move || {
-            AppEvent::Options(generation::fetch_options_blocking(api.base()))
+            AppEvent::Options(Box::new(generation::fetch_options_blocking(api.base())))
         });
         let api = self.api.clone();
         let tx = self.tx.clone();
@@ -496,6 +552,38 @@ impl AppState {
     pub fn persist_sheet_params(&mut self) {
         if let Ok(value) = serde_json::to_value(&self.sheet_tab.params) {
             self.persist(SHEET_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn persist_wd14_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.tagging_tab.wd14) {
+            self.persist(WD14_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn persist_wd_tags(&mut self) {
+        self.persist(WD_TAGS_KEY, Value::String(self.tagging_tab.wd_tags.clone()));
+    }
+
+    pub fn persist_wd14_tab(&mut self) {
+        self.persist(WD14_TAB_KEY, Value::String(self.tagging_tab.tab.clone()));
+    }
+
+    pub fn persist_cl_single_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.tagging_tab.cl_single) {
+            self.persist(CL_SINGLE_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn persist_cl_batch_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.tagging_tab.cl_batch) {
+            self.persist(CL_BATCH_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn persist_wd_batch_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.tagging_tab.wd_batch) {
+            self.persist(WD_BATCH_PARAMS_KEY, value);
         }
     }
 
@@ -645,6 +733,399 @@ impl AppState {
     pub fn upload_handwriting(&mut self, ctx: &Context, drawn: (i64, i64), strokes: Vec<HwStroke>) {
         self.text_tab.uploading = true;
         text_screen::spawn_upload_handwriting(ctx, self, drawn, strokes);
+    }
+
+    pub fn start_wd14(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let params = self.tagging_tab.wd14.clone();
+        let file = self.tagging_tab.wd_file.clone();
+        if file.is_none() && params.image_name.is_empty() {
+            let now = ctx.input(|i| i.time);
+            self.push_toast(ToastKind::Error, "WD1.4 识别失败", "请先选择一张图片", now);
+            return;
+        }
+        self.tagging_tab.wd_tags.clear();
+        self.persist_wd_tags();
+        self.tagging_tab.job = Some(TaggingJob {
+            kind: TaggingJobKind::Wd14,
+            total: 1,
+            index: 0,
+            success: 0,
+        });
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "上传图片中…".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        if let Some(path) = file {
+            tagging_screen::spawn_upload_tagging_image(ctx, self, TaggingJobKind::Wd14, path);
+        } else {
+            self.submit_wd14(ctx, params.image_name);
+        }
+    }
+
+    fn submit_wd14(&mut self, ctx: &Context, image_name: String) {
+        let mut params = self.tagging_tab.wd14.clone();
+        params.image_name = image_name;
+        let prompt = xyz_core::tagging::build_wd14_prompt(&params);
+        self.progress.running = true;
+        self.progress.value = 0.0;
+        self.progress.max = 1.0;
+        self.progress.node = None;
+        self.progress.prompt_id = None;
+        self.progress.label = "已进入队列".to_owned();
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            tagging_screen::job_meta("WD1.4 识别"),
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    pub fn start_cl_single(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let params = self.tagging_tab.cl_single.clone();
+        let file = self.tagging_tab.cl_file.clone();
+        if file.is_none() && params.image_name.is_empty() {
+            let now = ctx.input(|i| i.time);
+            self.push_toast(ToastKind::Error, "CL 单图识别失败", "请先选择一张图片", now);
+            return;
+        }
+        self.tagging_tab.wd_tags.clear();
+        self.persist_wd_tags();
+        self.tagging_tab.job = Some(TaggingJob {
+            kind: TaggingJobKind::ClSingle,
+            total: 1,
+            index: 0,
+            success: 0,
+        });
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "上传图片中…".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        if let Some(path) = file {
+            tagging_screen::spawn_upload_tagging_image(ctx, self, TaggingJobKind::ClSingle, path);
+        } else {
+            self.submit_cl_single(ctx, params.image_name);
+        }
+    }
+
+    fn submit_cl_single(&mut self, ctx: &Context, image_name: String) {
+        let mut params = self.tagging_tab.cl_single.clone();
+        params.image_name = image_name;
+        let prompt = xyz_core::tagging::build_cl_single_prompt(&params);
+        self.progress.running = true;
+        self.progress.value = 0.0;
+        self.progress.max = 1.0;
+        self.progress.node = None;
+        self.progress.prompt_id = None;
+        self.progress.label = "已进入队列".to_owned();
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            tagging_screen::job_meta("CL 单图识别"),
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    pub fn start_batch_tagger(&mut self, ctx: &Context, kind: TaggingJobKind) {
+        if self.progress.running || !kind.is_batch() {
+            return;
+        }
+        let (total, label) = match kind {
+            TaggingJobKind::BatchCl => (
+                self.tagging_tab.cl_batch.run_count.max(1) as usize,
+                "CL 批量打标",
+            ),
+            TaggingJobKind::BatchWd => (
+                self.tagging_tab.wd_batch.run_count.max(1) as usize,
+                "WD 批量打标",
+            ),
+            _ => return,
+        };
+        let now = ctx.input(|i| i.time);
+        self.push_toast(
+            ToastKind::Info,
+            "批量打标已启动",
+            format!("计划处理 {total} 张"),
+            now,
+        );
+        self.tagging_tab.job = Some(TaggingJob {
+            kind,
+            total,
+            index: 0,
+            success: 0,
+        });
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: format!("{label} 1/{total}"),
+            prompt_id: None,
+            batch: Some(BatchProgress {
+                label: label.to_owned(),
+                current: 1,
+                total,
+                item_label: String::new(),
+            }),
+        };
+        self.preview = None;
+        self.submit_batch_item(ctx, 0);
+    }
+
+    fn submit_batch_item(&mut self, ctx: &Context, index: usize) {
+        let Some(job) = self.tagging_tab.job.clone() else {
+            return;
+        };
+        let (prompt, label) = match job.kind {
+            TaggingJobKind::BatchCl => (
+                xyz_core::tagging::build_cl_batch_prompt(&self.tagging_tab.cl_batch, index as i64),
+                "CL 批量打标",
+            ),
+            TaggingJobKind::BatchWd => (
+                xyz_core::tagging::build_wd_batch_prompt(&self.tagging_tab.wd_batch, index as i64),
+                "WD 批量打标",
+            ),
+            _ => return,
+        };
+        self.progress.running = true;
+        self.progress.label = format!("{label} {}/{}", index + 1, job.total);
+        self.progress.value = 0.0;
+        self.progress.max = 1.0;
+        self.progress.node = None;
+        self.progress.prompt_id = None;
+        if let Some(batch) = self.progress.batch.as_mut() {
+            batch.current = index + 1;
+            batch.total = job.total;
+        }
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            tagging_screen::job_meta(label),
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    pub fn apply_mobile_tags(&mut self, ctx: &Context, tags_text: &str, target: &str) {
+        let clean = split_tags(tags_text);
+        if clean.is_empty() {
+            return;
+        }
+        let text = clean.join(", ");
+        match target {
+            "multi" => {
+                if let Some(next) =
+                    append_prompt_text(&self.multi_tab.params.global_prompt, &text, true)
+                {
+                    self.multi_tab.params.global_prompt = next;
+                    self.persist_multi_params();
+                }
+            }
+            "highres" => {
+                if let Some(next) =
+                    append_prompt_text(&self.highres_tab.params.base.positive_prompt, &text, true)
+                {
+                    self.highres_tab.params.base.positive_prompt = next;
+                    self.persist_highres_params();
+                }
+            }
+            "anima" => {
+                if let Some(next) =
+                    append_prompt_text(&self.anima_tab.params.base.positive_prompt, &text, true)
+                {
+                    self.anima_tab.params.base.positive_prompt = next;
+                    self.persist_anima_params();
+                }
+            }
+            _ => {
+                if let Some(next) =
+                    append_prompt_text(&self.default_tab.params.positive_prompt, &text, true)
+                {
+                    self.default_tab.params.positive_prompt = next;
+                    self.persist_default_params();
+                }
+            }
+        }
+        let now = ctx.input(|i| i.time);
+        self.push_toast(
+            ToastKind::Success,
+            "标签已应用",
+            format!(
+                "已追加 {} 个标签到 {} 正向提示词",
+                clean.len(),
+                template_label(target)
+            ),
+            now,
+        );
+    }
+
+    pub fn refresh_mobile_tasks(&mut self, ctx: &Context) {
+        if self.tagging_tab.mobile_loading {
+            return;
+        }
+        self.tagging_tab.mobile_loading = true;
+        tagging_screen::spawn_fetch_mobile_tasks(ctx, self);
+    }
+
+    pub fn fetch_mobile_info(&mut self, ctx: &Context) {
+        if self.tagging_tab.mobile_info_loading {
+            return;
+        }
+        self.tagging_tab.mobile_info_loading = true;
+        tagging_screen::spawn_fetch_mobile_info(ctx, self);
+    }
+
+    pub fn remove_mobile_task(&mut self, ctx: &Context, id: &str) {
+        self.tagging_tab.mobile_tasks.retain(|task| task.id != id);
+        tagging_screen::spawn_delete_mobile_task(ctx, self, id.to_owned());
+    }
+
+    pub fn clear_mobile_tasks(&mut self, ctx: &Context) {
+        self.tagging_tab.mobile_tasks.clear();
+        tagging_screen::spawn_clear_mobile_tasks(ctx, self);
+    }
+
+    pub fn browse_folder(&mut self, ctx: &Context, key: &str, path: &str) {
+        {
+            let entry = self
+                .tagging_tab
+                .folder_browse
+                .entry(key.to_owned())
+                .or_default();
+            if entry.loading {
+                return;
+            }
+            entry.loading = true;
+            entry.error.clear();
+        }
+        tagging_screen::spawn_browse_folder(ctx, self, key.to_owned(), path.to_owned());
+    }
+
+    pub fn tick_tagging(&mut self, ctx: &Context, now: f64) {
+        if self.active_tab != TabId::Wd14 {
+            return;
+        }
+        if !self.tagging_tab.mobile_seeded
+            && (!self.tagging_tab.mobile_loaded || now - self.tagging_tab.mobile_last_poll >= 1.0)
+            && !self.tagging_tab.mobile_loading
+        {
+            self.tagging_tab.mobile_last_poll = now;
+            self.refresh_mobile_tasks(ctx);
+        }
+        if (self.tagging_tab.tab == "mobile_sync" || self.tagging_tab.show_connect)
+            && self.tagging_tab.mobile_info.is_none()
+            && self.tagging_tab.mobile_info_error.is_empty()
+            && !self.tagging_tab.mobile_info_loading
+        {
+            self.fetch_mobile_info(ctx);
+        }
+    }
+
+    pub fn seed_folder_browse_for_shots(&mut self) {
+        use crate::screens::tagging::FolderBrowse;
+        self.tagging_tab.folder_browse.insert(
+            "cl_image".to_owned(),
+            FolderBrowse {
+                path: Some(r"F:\AI_lora\lora-data-img\tag-cs".to_owned()),
+                parent: Some(r"F:\AI_lora\lora-data-img".to_owned()),
+                folders: vec!["2026-12".to_owned(), "anime".to_owned(), "real".to_owned()],
+                error: String::new(),
+                loading: false,
+            },
+        );
+        self.tagging_tab.folder_browse.insert(
+            "cl_output".to_owned(),
+            FolderBrowse {
+                path: Some(r".\ComfyUI-tag\cs".to_owned()),
+                parent: Some(r".\ComfyUI-tag".to_owned()),
+                folders: Vec::new(),
+                error: String::new(),
+                loading: false,
+            },
+        );
+    }
+
+    pub fn seed_mobile_tasks_for_shots(&mut self) {
+        let now_iso = xyz_core::mobile::now_iso();
+        let mut done = MobileTask {
+            id: "demo-done".to_owned(),
+            image_name: "2026-12-27_101530_00001_.png".to_owned(),
+            mime: "image/png".to_owned(),
+            size: 1_234_567,
+            status: "done".to_owned(),
+            tags: "1girl, solo, long hair, smile, looking at viewer, school uniform, outdoors, cherry blossoms, blue sky".to_owned(),
+            created_at: now_iso.clone(),
+            ..Default::default()
+        };
+        done.params.insert(
+            "model".to_owned(),
+            Value::String("wd-v1-4-moat-tagger-v2".to_owned()),
+        );
+        let mut running = MobileTask {
+            id: "demo-running".to_owned(),
+            image_name: "2026-12-27_101545_00002_.png".to_owned(),
+            mime: "image/png".to_owned(),
+            size: 987_654,
+            status: "running".to_owned(),
+            created_at: now_iso.clone(),
+            ..Default::default()
+        };
+        running.params.insert(
+            "model".to_owned(),
+            Value::String("wd-v1-4-moat-tagger-v2".to_owned()),
+        );
+        let mut queued = MobileTask {
+            id: "demo-queued".to_owned(),
+            image_name: "IMG_20261227_101600.jpg".to_owned(),
+            mime: "image/jpeg".to_owned(),
+            size: 2_345_678,
+            status: "queued".to_owned(),
+            created_at: now_iso.clone(),
+            ..Default::default()
+        };
+        queued.params.insert(
+            "model".to_owned(),
+            Value::String("wd-v1-4-moat-tagger-v2".to_owned()),
+        );
+        let mut error = MobileTask {
+            id: "demo-error".to_owned(),
+            image_name: "broken.png".to_owned(),
+            mime: "image/png".to_owned(),
+            size: 1024,
+            status: "error".to_owned(),
+            error: Some("ComfyUI 执行失败：WD14 模型未安装".to_owned()),
+            created_at: now_iso,
+            ..Default::default()
+        };
+        error.params.insert(
+            "model".to_owned(),
+            Value::String("wd-v1-4-moat-tagger-v2".to_owned()),
+        );
+        self.tagging_tab.mobile_tasks = vec![done, running, queued, error];
+        self.tagging_tab.mobile_loaded = true;
+        self.tagging_tab.mobile_seeded = true;
     }
 
     pub fn persist_xyz_target(&mut self) {
@@ -1521,6 +2002,95 @@ impl AppState {
         });
     }
 
+    fn handle_tagging_completed(&mut self, ctx: &Context, result: JobResult, now: f64) {
+        let Some(job) = self.tagging_tab.job.clone() else {
+            return;
+        };
+        match job.kind {
+            TaggingJobKind::Wd14 | TaggingJobKind::ClSingle => {
+                let title = if job.kind == TaggingJobKind::Wd14 {
+                    "WD1.4 识别完成"
+                } else {
+                    "CL 单图识别完成"
+                };
+                let message = if result.texts.is_empty() {
+                    "任务已完成"
+                } else {
+                    "标签已写入输出框"
+                };
+                self.tagging_tab.wd_tags = result.texts.join("\n");
+                self.persist_wd_tags();
+                self.results.insert(0, result);
+                self.tagging_tab.job = None;
+                self.progress.running = false;
+                self.progress.value = 1.0;
+                self.progress.max = 1.0;
+                self.progress.label = "完成".to_owned();
+                self.progress.node = None;
+                self.preview = None;
+                if self.modals.notifier.sound {
+                    xyz_platform::shell::beep();
+                }
+                self.push_toast(ToastKind::Success, title, message, now);
+            }
+            TaggingJobKind::BatchCl | TaggingJobKind::BatchWd => {
+                let mut job = job;
+                job.success += 1;
+                job.index += 1;
+                if job.index < job.total {
+                    self.tagging_tab.job = Some(job.clone());
+                    self.submit_batch_item(ctx, job.index);
+                } else {
+                    self.tagging_tab.job = None;
+                    self.progress.running = false;
+                    self.progress.value = 1.0;
+                    self.progress.max = 1.0;
+                    self.progress.label = "完成".to_owned();
+                    self.progress.node = None;
+                    self.progress.batch = None;
+                    self.preview = None;
+                    self.push_toast(
+                        ToastKind::Success,
+                        "批量打标完成",
+                        format!("成功处理 {} 张", job.success),
+                        now,
+                    );
+                }
+            }
+        }
+    }
+
+    fn handle_tagging_failed(&mut self, err: String, now: f64) {
+        let Some(job) = self.tagging_tab.job.take() else {
+            return;
+        };
+        self.progress.running = false;
+        self.progress.label = "失败".to_owned();
+        self.progress.batch = None;
+        self.preview = None;
+        self.push_toast(ToastKind::Error, job.kind.fail_title(), err, now);
+    }
+
+    fn handle_tagging_interrupted(&mut self, now: f64) {
+        let Some(job) = self.tagging_tab.job.take() else {
+            return;
+        };
+        self.progress.running = false;
+        self.progress.label = "已中断".to_owned();
+        self.progress.batch = None;
+        self.preview = None;
+        if job.kind.is_batch() {
+            self.push_toast(
+                ToastKind::Success,
+                "批量打标完成",
+                format!("成功处理 {} 张", job.success),
+                now,
+            );
+        } else {
+            self.push_toast(ToastKind::Error, job.kind.fail_title(), "已中断", now);
+        }
+    }
+
     fn handle_gen_event(&mut self, ctx: &Context, event: GenEvent, now: f64) {
         match event {
             GenEvent::Submitted { prompt_id } => {
@@ -1547,6 +2117,10 @@ impl AppState {
                     Some(ctx.load_texture("gen-preview", image, egui::TextureOptions::LINEAR));
             }
             GenEvent::Completed { result } => {
+                if self.tagging_tab.job.is_some() {
+                    self.handle_tagging_completed(ctx, result, now);
+                    return;
+                }
                 if self.xyz_queue.active {
                     if let Some(id) = self.xyz_queue.current_id.clone() {
                         let cancelled = self.xyz_queue.cancel_requested;
@@ -1582,6 +2156,10 @@ impl AppState {
                 self.push_toast(ToastKind::Success, "生成完成", "", now);
             }
             GenEvent::Interrupted => {
+                if self.tagging_tab.job.is_some() {
+                    self.handle_tagging_interrupted(now);
+                    return;
+                }
                 if self.xyz_queue.active {
                     if let Some(id) = self.xyz_queue.current_id.clone() {
                         if let Some(index) =
@@ -1599,6 +2177,10 @@ impl AppState {
                 self.preview = None;
             }
             GenEvent::Failed(err) => {
+                if self.tagging_tab.job.is_some() {
+                    self.handle_tagging_failed(err, now);
+                    return;
+                }
                 if self.xyz_queue.active {
                     if let Some(id) = self.xyz_queue.current_id.clone() {
                         let cancelled = self.xyz_queue.cancel_requested;
@@ -2007,7 +2589,7 @@ impl AppState {
             AppEvent::Toast(kind, title, message) => self.push_toast(kind, title, message, now),
             AppEvent::Gen(event) => self.handle_gen_event(ctx, event, now),
             AppEvent::Options(options) => {
-                self.default_tab.options = options;
+                self.default_tab.options = *options;
                 self.default_tab.options_loaded = true;
                 if !self
                     .default_tab
@@ -2087,6 +2669,77 @@ impl AppState {
                     Err(err) => {
                         self.sheet_tab.upload_error = err.clone();
                         self.push_toast(ToastKind::Error, "参考图上传失败", err, now);
+                    }
+                }
+            }
+            AppEvent::TaggingUploaded { kind, result } => match result {
+                Ok(name) => match kind {
+                    TaggingJobKind::Wd14 => self.submit_wd14(ctx, name),
+                    TaggingJobKind::ClSingle => self.submit_cl_single(ctx, name),
+                    _ => {}
+                },
+                Err(err) => {
+                    self.tagging_tab.job = None;
+                    self.progress.running = false;
+                    self.progress.label = "失败".to_owned();
+                    self.progress.batch = None;
+                    self.preview = None;
+                    self.push_toast(ToastKind::Error, kind.fail_title(), err, now);
+                }
+            },
+            AppEvent::MobileTasks(result) => {
+                self.tagging_tab.mobile_loading = false;
+                self.tagging_tab.mobile_loaded = true;
+                if let Ok(tasks) = result {
+                    self.tagging_tab.mobile_tasks = tasks;
+                }
+            }
+            AppEvent::MobileInfo(result) => {
+                self.tagging_tab.mobile_info_loading = false;
+                match result {
+                    Ok(info) => {
+                        self.tagging_tab.qr = if info.mobile_url.is_empty() {
+                            None
+                        } else {
+                            QrMatrix::encode(&info.mobile_url)
+                        };
+                        self.tagging_tab.mobile_info = Some(info);
+                        self.tagging_tab.mobile_info_error.clear();
+                    }
+                    Err(err) => {
+                        self.tagging_tab.mobile_info = None;
+                        self.tagging_tab.qr = None;
+                        self.tagging_tab.mobile_info_error = err;
+                    }
+                }
+            }
+            AppEvent::MobileTaskDeleted(result) => {
+                if let Err(err) = result {
+                    self.push_toast(ToastKind::Error, "删除手机任务失败", err, now);
+                    self.tagging_tab.mobile_last_poll = 0.0;
+                }
+            }
+            AppEvent::MobileTasksCleared(result) => {
+                if let Err(err) = result {
+                    self.push_toast(ToastKind::Error, "清空手机任务失败", err, now);
+                    self.tagging_tab.mobile_last_poll = 0.0;
+                }
+            }
+            AppEvent::FolderBrowse { key, result } => {
+                let entry = self.tagging_tab.folder_browse.entry(key).or_default();
+                entry.loading = false;
+                match result {
+                    Ok(data) => {
+                        entry.path = data.path;
+                        entry.parent = data.parent;
+                        entry.folders = data.folders;
+                        entry.error.clear();
+                    }
+                    Err(err) => {
+                        entry.path = None;
+                        entry.parent = None;
+                        entry.folders.clear();
+                        entry.error = err;
                     }
                 }
             }
@@ -2738,5 +3391,343 @@ mod xyz_tests {
         assert_eq!(state.xyz_tab.review.scores_by_url.get("u1"), Some(&88.0));
         assert_eq!(state.xyz_tab.review.best_urls, vec!["u1".to_owned()]);
         assert!(state.xyz_tab.review.reviewed_at > 0);
+    }
+
+    #[test]
+    fn apply_ui_state_reads_tagging_keys() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let value = json!({
+            "data": {
+                "comfyui_wd14_params": {
+                    "imageName": "a.png",
+                    "model": "m1",
+                    "threshold": 0.5,
+                    "characterThreshold": 0.9,
+                    "replaceUnderscore": false,
+                    "trailingComma": false,
+                    "excludeTags": "bad",
+                    "device": "CPU"
+                },
+                "comfyui_wd_tags": "1girl, solo",
+                "comfyui_wd14_tab": "mobile_sync",
+                "comfyui_cl_single_params": {
+                    "imageName": "b.png",
+                    "modelName": "cl2.onnx",
+                    "general": 0.4,
+                    "character": 0.7,
+                    "replaceSpace": false,
+                    "categories": "general",
+                    "excludeTags": "x",
+                    "sessionMethod": "CPU"
+                },
+                "comfyui_cl_batch_params": {
+                    "imageFolder": "F:\\imgs",
+                    "outputFolder": "./out",
+                    "prependText": "pre",
+                    "runCount": 5,
+                    "modelName": "cl2.onnx",
+                    "general": 0.4,
+                    "character": 0.7,
+                    "replaceSpace": false,
+                    "categories": "general",
+                    "excludeTags": "x",
+                    "sessionMethod": "CPU"
+                },
+                "comfyui_wd_batch_params": {
+                    "imageFolder": "F:\\imgs",
+                    "outputFolder": "./out",
+                    "prependText": "pre",
+                    "runCount": 7,
+                    "model": "m2",
+                    "threshold": 0.3,
+                    "characterThreshold": 0.8,
+                    "replaceUnderscore": true,
+                    "trailingComma": true,
+                    "excludeTags": "y",
+                    "device": "CPU"
+                }
+            }
+        });
+        state.apply_ui_state(&ctx, &value);
+        assert_eq!(state.tagging_tab.wd14.image_name, "a.png");
+        assert_eq!(state.tagging_tab.wd14.model, "m1");
+        assert_eq!(state.tagging_tab.wd14.threshold, 0.5);
+        assert!(!state.tagging_tab.wd14.replace_underscore);
+        assert_eq!(state.tagging_tab.wd14.device, "CPU");
+        assert_eq!(state.tagging_tab.wd_tags, "1girl, solo");
+        assert_eq!(state.tagging_tab.tab, "mobile_sync");
+        assert_eq!(state.tagging_tab.cl_single.model_name, "cl2.onnx");
+        assert_eq!(state.tagging_tab.cl_single.general, 0.4);
+        assert!(!state.tagging_tab.cl_single.replace_space);
+        assert_eq!(state.tagging_tab.cl_batch.image_folder, "F:\\imgs");
+        assert_eq!(state.tagging_tab.cl_batch.run_count, 5);
+        assert_eq!(state.tagging_tab.wd_batch.run_count, 7);
+        assert_eq!(state.tagging_tab.wd_batch.model, "m2");
+        assert!(state.tagging_tab.wd_batch.replace_underscore);
+        assert!(state.tagging_tab.wd_batch.trailing_comma);
+
+        let invalid = json!({"data": {"comfyui_wd14_tab": "bogus"}});
+        state.apply_ui_state(&ctx, &invalid);
+        assert_eq!(state.tagging_tab.tab, "mobile_sync");
+    }
+
+    #[test]
+    fn tagging_single_completion_writes_tags_and_persists() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.tagging_tab.wd14.image_name = "a.png".to_owned();
+        state.tagging_tab.wd_tags = "old".to_owned();
+        state.start_wd14(&ctx);
+        assert!(state.tagging_tab.job.is_some());
+        assert!(state.progress.running);
+        assert!(state.tagging_tab.wd_tags.is_empty());
+        assert_eq!(
+            state.pending_writes.get("comfyui_wd_tags"),
+            Some(&json!(""))
+        );
+
+        let mut result = sample_result("p1");
+        result.texts = vec!["1girl, solo".to_owned(), "smile".to_owned()];
+        state.handle_gen_event(&ctx, GenEvent::Completed { result }, 1.0);
+        assert!(state.tagging_tab.job.is_none());
+        assert!(!state.progress.running);
+        assert_eq!(state.tagging_tab.wd_tags, "1girl, solo\nsmile");
+        assert_eq!(
+            state.pending_writes.get("comfyui_wd_tags"),
+            Some(&json!("1girl, solo\nsmile"))
+        );
+        assert_eq!(state.results.len(), 1);
+        assert_eq!(
+            state.notification_log.first().map(|t| t.title.as_str()),
+            Some("WD1.4 识别完成")
+        );
+    }
+
+    #[test]
+    fn tagging_single_requires_image() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.start_wd14(&ctx);
+        assert!(state.tagging_tab.job.is_none());
+        assert!(!state.progress.running);
+        assert_eq!(
+            state.notification_log.first().map(|t| t.message.as_str()),
+            Some("请先选择一张图片")
+        );
+    }
+
+    #[test]
+    fn tagging_batch_advances_and_finishes() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.tagging_tab.cl_batch.run_count = 2;
+        state.start_batch_tagger(&ctx, TaggingJobKind::BatchCl);
+        assert_eq!(
+            state.tagging_tab.job.as_ref().map(|j| (j.index, j.total)),
+            Some((0, 2))
+        );
+        assert_eq!(
+            state.progress.batch.as_ref().map(|b| (b.current, b.total)),
+            Some((1, 2))
+        );
+        assert_eq!(state.progress.label, "CL 批量打标 1/2");
+        assert_eq!(
+            state.notification_log.first().map(|t| t.title.as_str()),
+            Some("批量打标已启动")
+        );
+
+        state.handle_gen_event(
+            &ctx,
+            GenEvent::Completed {
+                result: sample_result("p1"),
+            },
+            1.0,
+        );
+        assert_eq!(
+            state.tagging_tab.job.as_ref().map(|j| (j.index, j.success)),
+            Some((1, 1))
+        );
+        assert_eq!(state.progress.batch.as_ref().map(|b| b.current), Some(2));
+        assert!(state.results.is_empty());
+
+        state.handle_gen_event(
+            &ctx,
+            GenEvent::Completed {
+                result: sample_result("p2"),
+            },
+            2.0,
+        );
+        assert!(state.tagging_tab.job.is_none());
+        assert!(!state.progress.running);
+        assert!(state.progress.batch.is_none());
+        assert_eq!(
+            state
+                .notification_log
+                .first()
+                .map(|t| (t.title.as_str(), t.message.as_str())),
+            Some(("批量打标完成", "成功处理 2 张"))
+        );
+    }
+
+    #[test]
+    fn tagging_batch_failure_and_interrupt() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.tagging_tab.wd_batch.run_count = 3;
+        state.start_batch_tagger(&ctx, TaggingJobKind::BatchWd);
+        state.handle_gen_event(&ctx, GenEvent::Failed("boom".to_owned()), 1.0);
+        assert!(state.tagging_tab.job.is_none());
+        assert!(!state.progress.running);
+        assert_eq!(
+            state
+                .notification_log
+                .first()
+                .map(|t| (t.title.as_str(), t.message.as_str())),
+            Some(("批量打标失败", "boom"))
+        );
+
+        state.start_batch_tagger(&ctx, TaggingJobKind::BatchWd);
+        state.handle_gen_event(
+            &ctx,
+            GenEvent::Completed {
+                result: sample_result("p1"),
+            },
+            2.0,
+        );
+        state.handle_gen_event(&ctx, GenEvent::Interrupted, 3.0);
+        assert!(state.tagging_tab.job.is_none());
+        assert_eq!(
+            state
+                .notification_log
+                .first()
+                .map(|t| (t.title.as_str(), t.message.as_str())),
+            Some(("批量打标完成", "成功处理 1 张"))
+        );
+    }
+
+    #[test]
+    fn apply_mobile_tags_appends_to_target() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.default_tab.params.positive_prompt = "1girl, solo".to_owned();
+        state.apply_mobile_tags(&ctx, "solo, smile", "default");
+        assert_eq!(
+            state.default_tab.params.positive_prompt,
+            "1girl, solo, smile"
+        );
+        assert!(state.pending_writes.contains_key("comfyui_default_params"));
+        assert_eq!(
+            state
+                .notification_log
+                .first()
+                .map(|t| (t.title.as_str(), t.message.as_str())),
+            Some(("标签已应用", "已追加 2 个标签到 默认生图 正向提示词"))
+        );
+
+        state.multi_tab.params.global_prompt = "global".to_owned();
+        state.apply_mobile_tags(&ctx, "a, b", "multi");
+        assert_eq!(state.multi_tab.params.global_prompt, "global, a, b");
+        assert!(state.pending_writes.contains_key("comfyui_multi_params"));
+
+        state.highres_tab.params.base.positive_prompt = String::new();
+        state.apply_mobile_tags(&ctx, "h1", "highres");
+        assert_eq!(state.highres_tab.params.base.positive_prompt, "h1");
+        assert!(state.pending_writes.contains_key("comfyui_highres_params"));
+
+        state.anima_tab.params.base.positive_prompt = "anima".to_owned();
+        state.apply_mobile_tags(&ctx, "ANIMA, x", "anima");
+        assert_eq!(state.anima_tab.params.base.positive_prompt, "anima, x");
+        assert!(state.pending_writes.contains_key("comfyui_anima_params"));
+
+        let before = state.notification_log.len();
+        state.apply_mobile_tags(&ctx, " , ", "default");
+        assert_eq!(state.notification_log.len(), before);
+    }
+
+    #[test]
+    fn mobile_events_update_state() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.tagging_tab.mobile_loading = true;
+        let task = MobileTask {
+            id: "t1".to_owned(),
+            image_name: "a.png".to_owned(),
+            status: "done".to_owned(),
+            tags: "1girl".to_owned(),
+            created_at: "2026-12-27T10:00:00.000Z".to_owned(),
+            ..Default::default()
+        };
+        state.handle_event(&ctx, AppEvent::MobileTasks(Ok(vec![task.clone()])), 1.0);
+        assert!(!state.tagging_tab.mobile_loading);
+        assert!(state.tagging_tab.mobile_loaded);
+        assert_eq!(state.tagging_tab.mobile_tasks, vec![task]);
+
+        state.tagging_tab.mobile_info_loading = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::MobileInfo(Ok(MobileInfo {
+                mobile_url: "http://192.168.1.5:9999/#/mobile-tag".to_owned(),
+                lan_ip: "192.168.1.5".to_owned(),
+            })),
+            2.0,
+        );
+        assert!(!state.tagging_tab.mobile_info_loading);
+        assert!(state.tagging_tab.qr.is_some());
+        assert!(state.tagging_tab.mobile_info_error.is_empty());
+
+        state.handle_event(&ctx, AppEvent::MobileInfo(Err("无网络".to_owned())), 3.0);
+        assert!(state.tagging_tab.qr.is_none());
+        assert_eq!(state.tagging_tab.mobile_info_error, "无网络");
+
+        state.handle_event(
+            &ctx,
+            AppEvent::MobileTaskDeleted(Err("404".to_owned())),
+            4.0,
+        );
+        assert_eq!(state.tagging_tab.mobile_last_poll, 0.0);
+        assert_eq!(
+            state.notification_log.first().map(|t| t.title.as_str()),
+            Some("删除手机任务失败")
+        );
+    }
+
+    #[test]
+    fn folder_browse_event_updates_entry() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.browse_folder(&ctx, "cl_image", "F:\\imgs");
+        assert!(state.tagging_tab.folder_browse["cl_image"].loading);
+        state.handle_event(
+            &ctx,
+            AppEvent::FolderBrowse {
+                key: "cl_image".to_owned(),
+                result: Ok(FolderBrowseData {
+                    path: Some("F:\\imgs".to_owned()),
+                    parent: Some("F:\\".to_owned()),
+                    folders: vec!["a".to_owned(), "b".to_owned()],
+                }),
+            },
+            1.0,
+        );
+        let entry = &state.tagging_tab.folder_browse["cl_image"];
+        assert!(!entry.loading);
+        assert_eq!(entry.path.as_deref(), Some("F:\\imgs"));
+        assert_eq!(entry.parent.as_deref(), Some("F:\\"));
+        assert_eq!(entry.folders, vec!["a".to_owned(), "b".to_owned()]);
+        assert!(entry.error.is_empty());
+
+        state.handle_event(
+            &ctx,
+            AppEvent::FolderBrowse {
+                key: "cl_image".to_owned(),
+                result: Err("open x: 找不到".to_owned()),
+            },
+            2.0,
+        );
+        let entry = &state.tagging_tab.folder_browse["cl_image"];
+        assert_eq!(entry.error, "open x: 找不到");
+        assert!(entry.path.is_none());
+        assert!(entry.folders.is_empty());
     }
 }
