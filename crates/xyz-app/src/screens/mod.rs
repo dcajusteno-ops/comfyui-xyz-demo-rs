@@ -12,6 +12,7 @@ pub mod default;
 pub mod highres;
 pub mod noobai;
 pub mod notes;
+pub mod text;
 pub mod wheel;
 
 pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: TabId) {
@@ -23,6 +24,7 @@ pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: T
         TabId::Notes => notes::show(ui, &mut cx, state),
         TabId::Noobai => noobai::show(ui, &mut cx, state),
         TabId::Slots => wheel::show(ui, &mut cx, state),
+        TabId::Text => text::show(ui, &mut cx, state),
         _ => placeholder_panel(ui, &mut cx, tab, "原生界面迁移中（Phase 2）"),
     }
 }

@@ -123,6 +123,11 @@
 | P2-33 | 高清修复基础表单 | 无宽高预设下拉/翻转按钮/通配符助手；LoRA 列表为紧凑行（启用/名称/强度/CLIP/移除） | 近似（记录） |
 | P2-34 | 高清修复修复面板 | 5 个修复面板按开关显示，字段与前端一致（检测器/guide/max/steps/cfg/denoise/阈值/扩张/羽化/裁剪系数/采样器/调度器/独立提示词）；未做折叠 | 近似（记录） |
 | P2-35 | NoobAI 抽取入口 | 前端在页签内用 `<iframe>` 嵌入 NoobAI 服务页面并 postMessage 同步主题；原生端不内嵌 WebView（避免重新引入 WebView2 内存），改为状态卡 + 系统浏览器打开 `?theme=dark|light` + 复制地址；NoobAI 服务页面与接口本身不变 | 近似（记录） |
+| P2-36 | 文字特效预览画布 | 原生自绘近似（棋盘格/背景色/文字颜色/对齐/旋转/阴影/准星拖拽定位）；渐变、描边、发光与 60 项装饰图形在预览中不渲染，仅作为参数传给 ComfyUI 的 DrawTextAdvanced 节点；空文本时预览显示占位「文字预览位置」 | 近似（记录） |
+| P2-37 | 手写板 | 画笔/橡皮/粗细/不透明度/颜色/撤销（上一笔）/清空 + 指针绘制；未迁移移动/缩放工具、多步历史撤销、已上传手写层回显（打开为空白画板）；导出 PNG 与前端同规则（彩图黑底彩字 / mask 白字黑底，固定名 `xyz_handwriting.png`/`xyz_handwriting_mask.png`，overwrite=true） | 近似（记录） |
+| P2-38 | 自动水印 | `drawText.watermark` 字段原样保留并随 `comfyui_default_params` 往返；水印弹窗（输出灯箱里的 WatermarkModal：前端叠加 + 烙入双图上传）随输出灯箱切片迁移 | 待迁移（记录） |
+| P2-39 | 文字页签底部按钮 | 默认生图/高清直接走对应页签当前参数（与前端 onRunDefault/onRunHighres 一致）；多人/Anima 模板未迁移（S2.5/S2.7），点击提示 toast | 近似（记录） |
+| P2-40 | 字体下拉 | `Options.fonts` 来自 `/comfy/api/object_info/DrawTextAdvanced` 的 `font` 枚举，离线回落 `["default"]`；列表为空时退化为文本输入 | 近似（记录） |
 
 ## 4. 工程备注
 

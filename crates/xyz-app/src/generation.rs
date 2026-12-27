@@ -60,6 +60,7 @@ pub struct Options {
     pub upscale_methods: Vec<String>,
     pub image_scale_methods: Vec<String>,
     pub detectors: Vec<String>,
+    pub fonts: Vec<String>,
 }
 
 impl Default for Options {
@@ -92,6 +93,7 @@ impl Default for Options {
                 "bbox/hand_yolov8s.pt".to_owned(),
                 "bbox/face_yolov8m.pt".to_owned(),
             ],
+            fonts: vec!["default".to_owned()],
         }
     }
 }
@@ -157,6 +159,7 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let image_scale = get("ImageScale");
     let latent_upscale = get("LatentUpscaleBy");
     let detector = get("UltralyticsDetectorProvider");
+    let draw_text = get("DrawTextAdvanced");
     let fallback = Options::default();
     let mut options = Options {
         checkpoints: checkpoint
@@ -211,6 +214,10 @@ pub fn fetch_options_blocking(base: &str) -> Options {
                 )
             })
             .unwrap_or_else(|| fallback.detectors.clone()),
+        fonts: draw_text
+            .as_ref()
+            .map(|v| read_combo(v, "DrawTextAdvanced", "font", fallback.fonts.clone()))
+            .unwrap_or_else(|| fallback.fonts.clone()),
     };
     if options.checkpoints.is_empty() {
         options.checkpoints = fallback.checkpoints;
@@ -220,6 +227,9 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     }
     if options.schedulers.is_empty() {
         options.schedulers = fallback.schedulers;
+    }
+    if options.fonts.is_empty() {
+        options.fonts = fallback.fonts;
     }
     options
 }

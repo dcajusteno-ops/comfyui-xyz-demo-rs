@@ -130,6 +130,9 @@ impl XyzApp {
             Ok("welcome") => {
                 self.modal = Some(ModalKind::Welcome);
             }
+            Ok("handwriting") => {
+                self.state.text_tab.board = Some(crate::screens::text::HandwritingBoard::default());
+            }
             _ => {}
         }
         self.trim_at = Some(now + 4.0);
@@ -865,12 +868,20 @@ impl XyzApp {
                 .layout(Layout::top_down(Align::LEFT)),
         );
         let tab = self.state.active_tab;
-        egui::ScrollArea::vertical()
+        let mut area = egui::ScrollArea::vertical()
             .id_salt(("workspace-scroll", tab.id()))
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                screens::show_tab(ui, &mut self.state, &mut self.icons, tab);
-            });
+            .auto_shrink([false, false]);
+        if self.capture.is_some() {
+            if let Some(offset) = std::env::var("XYZ_SHOTS_SCROLL")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                area = area.vertical_scroll_offset(offset);
+            }
+        }
+        area.show(&mut child, |ui| {
+            screens::show_tab(ui, &mut self.state, &mut self.icons, tab);
+        });
     }
 
     fn output_card(&mut self, ui: &mut Ui, card: Rect) {

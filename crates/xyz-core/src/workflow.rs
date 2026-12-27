@@ -98,6 +98,10 @@ pub struct HandwritingParams {
     pub image_name: String,
     #[serde(default)]
     pub mask_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn_height: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -2121,6 +2125,8 @@ mod tests {
                 enabled: true,
                 image_name: "hw.png".to_owned(),
                 mask_name: "hw_mask.png".to_owned(),
+                drawn_width: None,
+                drawn_height: None,
             }),
             watermark: Some(WatermarkBakeConfig {
                 enabled: true,
@@ -2346,6 +2352,8 @@ mod highres_tests {
                 enabled: true,
                 image_name: "hw.png".to_owned(),
                 mask_name: "hw_mask.png".to_owned(),
+                drawn_width: None,
+                drawn_height: None,
             }),
             watermark: Some(WatermarkBakeConfig {
                 enabled: true,

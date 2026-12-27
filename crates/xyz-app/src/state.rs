@@ -23,6 +23,7 @@ use crate::screens::default::DefaultTabState;
 use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_PARAMS_KEY};
 use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
+use crate::screens::text::{self as text_screen, HwStroke, TextTabState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
 use crate::tabs::TabId;
 use crate::theme_panel::ThemePanelState;
@@ -163,6 +164,10 @@ pub enum AppEvent {
     },
     LauncherIcon(Result<String, String>),
     NoobaiService(Result<String, String>),
+    HandwritingUploaded {
+        result: Result<(String, String), String>,
+        drawn: (i64, i64),
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -209,6 +214,7 @@ pub struct AppState {
     pub theme_panel: ThemePanelState,
     pub highres_tab: HighresTabState,
     pub noobai: NoobaiState,
+    pub text_tab: TextTabState,
     pub modals: ModalsState,
     pub notification_log: Vec<NotificationRecord>,
     pub pending_welcome: bool,
@@ -259,6 +265,7 @@ impl AppState {
             theme_panel: ThemePanelState::default(),
             highres_tab: HighresTabState::default(),
             noobai: NoobaiState::default(),
+            text_tab: TextTabState::default(),
             modals: ModalsState::default(),
             notification_log: Vec::new(),
             pending_welcome: false,
@@ -436,6 +443,11 @@ impl AppState {
             self.tx.clone(),
             ctx.clone(),
         );
+    }
+
+    pub fn upload_handwriting(&mut self, ctx: &Context, drawn: (i64, i64), strokes: Vec<HwStroke>) {
+        self.text_tab.uploading = true;
+        text_screen::spawn_upload_handwriting(ctx, self, drawn, strokes);
     }
 
     pub fn upload_reference_image(&mut self, ctx: &Context, path: std::path::PathBuf) {
@@ -1295,6 +1307,33 @@ impl AppState {
                 edit_seq,
                 outcome,
             } => self.handle_notes_saved(silent, edit_seq, outcome, now),
+            AppEvent::HandwritingUploaded { result, drawn } => {
+                self.text_tab.uploading = false;
+                match result {
+                    Ok((image_name, mask_name)) => {
+                        let dt = self
+                            .default_tab
+                            .params
+                            .draw_text
+                            .get_or_insert_with(Default::default);
+                        let hw = dt.handwriting.get_or_insert_with(Default::default);
+                        hw.enabled = true;
+                        hw.image_name = image_name.clone();
+                        hw.mask_name = mask_name;
+                        hw.drawn_width = Some(drawn.0 as f64);
+                        hw.drawn_height = Some(drawn.1 as f64);
+                        self.text_tab.board = None;
+                        self.persist_default_params();
+                        self.push_toast(ToastKind::Success, "手写层已上传", image_name, now);
+                    }
+                    Err(err) => {
+                        if let Some(board) = self.text_tab.board.as_mut() {
+                            board.error = err.clone();
+                        }
+                        self.push_toast(ToastKind::Error, "手写层上传失败", err, now);
+                    }
+                }
+            }
             AppEvent::NoobaiService(result) => {
                 self.noobai.loading = false;
                 self.noobai.loaded = true;

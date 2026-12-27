@@ -389,9 +389,9 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 
 ### S2.9 文字特效
 - **输入**：`TextGenerationPanel.tsx`、`DrawTextControls.tsx`、`DrawTextCanvas.tsx`、`HandwritingBoardModal.tsx`、`WatermarkModal.tsx`、`lib/handwriting.ts`、`watermark.ts`、`watermark-bake.test.ts`。
-- **产出**：`xyz-app::screens::generation::text` + `xyz-core::canvas`。
+- **产出**：`xyz-app::screens::text`（+ `xyz-core::workflow::{DrawTextParams,HandwritingParams}` 已有；`Options.fonts` 来自 `DrawTextAdvanced`）。
 - **验收**：页签 12 验收点全过；手写板/水印/自动水印烙入工作流。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：文字特效页签（启用/同步尺寸/手写图层/自绘预览与拖拽定位/排版/特效/渐变/底部 4 按钮）+ 手写板弹窗（画笔/橡皮/撤销/清空，导出彩图+mask 双 PNG 上传）；自动水印弹窗随输出灯箱切片迁移（`drawText.watermark` 字段原样往返，见 PORT_DIFF P2-38）。
 
 ### S2.10 XYZ 控制器
 - **输入**：`XyzController.tsx`、`XyzPreview.tsx`、`XyzReviewOverlay.tsx`、`XyzHelpModal.tsx`、`lib/xyz.ts`、`xyzReview.ts`、`useXyz.ts`、`useXyzReview.ts`。
