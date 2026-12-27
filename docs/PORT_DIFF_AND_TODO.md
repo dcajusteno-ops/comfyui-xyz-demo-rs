@@ -171,6 +171,9 @@
 | P2-81 | Danbooru 请求 | 原生端用 reqwest 直连 `danbooru.donmai.us/posts.json`（`Accept: application/json` + `User-Agent: reqwest/0.12.28`，Cloudflare 对其它 UA 回 403）；429/5xx/网络错误重试 3 次（600ms×attempt），422 立即失败；图片经本地 `/xyz/anima/image` 代理加载，失败按候选档位回退 | 近似（记录） |
 | P2-82 | Anima 拼接台/抽卡布局 | 宽屏两列（拼接台右栏 340px、抽卡左栏 430px、Danbooru 左栏 380px），<1180px 堆叠；右侧预览不吸顶（随页面滚动）；「送入工作台」写入 `comfyui_workbench` 并切到工作台页签（S2.17 落地界面） | 近似（记录） |
 | P2-83 | Anima 词库截图钩子 | 新增 `XYZ_SHOTS_ANIMA_VIEW/SECTION/SEARCH/COMPOSER/GACHA/DANBOORU` 环境变量用于截图种子；`TabId::AnimaLibrary` 截图等待帧上限 600（等待远程缩略图/代理图） | 近似（记录） |
+| P2-84 | 工作台「← 造型台上一轮」数据源 | 读 `comfyui_wardrobe_state.lastResult.slots`（S2.16 落地前由 ui-state 原样保存到 `AppState::wardrobe_state`；S2.16 落地后改为类型化造型台状态，字段语义不变）；`slots` 缺失/非对象/空对象时 toast info「造型台还没有结果」 | 近似（记录） |
+| P2-85 | 工作台拼接台复用 | 词库拼接台与工作台共用 `composer_sections_for`/`composer_preview_for`（`ComposerTarget::{Library,Workbench}`）；工作台无「送入工作台」按钮，清空/覆盖走工作台自己的确认弹窗；分区卡片「词库」按钮在工作台只切到 Anima 词库页签（与 `openAnimaLibrary` 一致，不改分区/视图） | 近似（记录） |
+| P2-86 | 工作台画师快取 | 工作台页签按需加载画师库（`tick_workbench` + `AnimaData` 事件在工作台页签接受 Artists）；离开词库页签释放画师库时重置 `artist_started/artist_loading`，回到工作台/词库时重新解析 | 近似（记录） |
 
 ## 4. 工程备注
 

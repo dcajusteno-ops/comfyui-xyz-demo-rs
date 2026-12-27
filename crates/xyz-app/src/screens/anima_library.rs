@@ -624,6 +624,8 @@ impl AppState {
             self.anima_library.artists_sorted = None;
             self.anima_library.artist_results.clear();
             self.anima_library.artist_results_query.clear();
+            self.anima_library.artist_started = false;
+            self.anima_library.artist_loading = false;
         }
         self.anima_library.index = None;
     }
@@ -948,7 +950,7 @@ impl AppState {
         self.anima_library_ensure(ctx, AnimaDataKind::Artists);
     }
 
-    fn anima_library_refresh_artist_results(&mut self) {
+    pub(crate) fn anima_library_refresh_artist_results(&mut self) {
         let lib = &mut self.anima_library;
         if lib.artist_results_query == lib.artist_query {
             return;
@@ -1090,6 +1092,9 @@ impl AppState {
                 let kind = self.anima_library.gallery.section.data_kind();
                 self.anima_library_ensure(ctx, kind);
             }
+            if self.anima_library.artist_open {
+                self.anima_library_artist_ensure(ctx);
+            }
             self.anima_library_shots(ctx, now);
             self.anima_library_refresh_artist_results();
         } else if self.anima_library.entered {
@@ -1151,7 +1156,9 @@ impl AppState {
         match event {
             AppEvent::AnimaData { kind, result } => {
                 self.anima_library.loading.remove(&kind);
-                if !self.anima_library.entered {
+                let accept = self.anima_library.entered
+                    || (self.active_tab == TabId::Workbench && kind == AnimaDataKind::Artists);
+                if !accept {
                     return;
                 }
                 match result {
@@ -2483,6 +2490,49 @@ fn selection_bar(
 
 /* ---------------------------- 拼接台 ---------------------------- */
 
+/// 拼接台 UI 的宿主：Anima 词库的「拼接台」与独立的「Anima 工作台」共用同一套
+/// 分区卡片 / 画师快取 / 预览面板，只是读写的持久化状态与按钮去向不同。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ComposerTarget {
+    Library,
+    Workbench,
+}
+
+fn composer_values(state: &AppState, target: ComposerTarget) -> &AnimaComposerValues {
+    match target {
+        ComposerTarget::Library => &state.anima_library.composer.values,
+        ComposerTarget::Workbench => &state.workbench.values,
+    }
+}
+
+fn composer_values_mut(state: &mut AppState, target: ComposerTarget) -> &mut AnimaComposerValues {
+    match target {
+        ComposerTarget::Library => &mut state.anima_library.composer.values,
+        ComposerTarget::Workbench => &mut state.workbench.values,
+    }
+}
+
+fn composer_dedupe(state: &AppState, target: ComposerTarget) -> bool {
+    match target {
+        ComposerTarget::Library => state.anima_library.composer.dedupe,
+        ComposerTarget::Workbench => state.workbench.dedupe,
+    }
+}
+
+fn composer_set_dedupe(state: &mut AppState, target: ComposerTarget, value: bool) {
+    match target {
+        ComposerTarget::Library => state.anima_library.composer.dedupe = value,
+        ComposerTarget::Workbench => state.workbench.dedupe = value,
+    }
+}
+
+fn composer_persist(state: &mut AppState, target: ComposerTarget) {
+    match target {
+        ComposerTarget::Library => state.persist_anima_composer(),
+        ComposerTarget::Workbench => state.persist_workbench(),
+    }
+}
+
 fn composer_view(
     ui: &mut Ui,
     cx: &mut UiCtx,
@@ -2494,26 +2544,63 @@ fn composer_view(
     let width = ui.available_width();
     let stacked = width < 1180.0;
     if stacked {
-        composer_sections(ui, cx, state, theme, ctx, now, width);
+        composer_sections_for(
+            ui,
+            cx,
+            state,
+            theme,
+            ctx,
+            now,
+            width,
+            ComposerTarget::Library,
+        );
         ui.add_space(12.0);
-        composer_preview(ui, cx, state, theme, ctx, now, width);
+        composer_preview_for(
+            ui,
+            cx,
+            state,
+            theme,
+            ctx,
+            now,
+            width,
+            ComposerTarget::Library,
+        );
     } else {
         let left_w = width - 340.0 - 16.0;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.vertical(|ui| {
                 ui.set_width(left_w);
-                composer_sections(ui, cx, state, theme, ctx, now, left_w);
+                composer_sections_for(
+                    ui,
+                    cx,
+                    state,
+                    theme,
+                    ctx,
+                    now,
+                    left_w,
+                    ComposerTarget::Library,
+                );
             });
             ui.vertical(|ui| {
                 ui.set_width(340.0);
-                composer_preview(ui, cx, state, theme, ctx, now, 340.0);
+                composer_preview_for(
+                    ui,
+                    cx,
+                    state,
+                    theme,
+                    ctx,
+                    now,
+                    340.0,
+                    ComposerTarget::Library,
+                );
             });
         });
     }
 }
 
-fn composer_sections(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn composer_sections_for(
     ui: &mut Ui,
     cx: &mut UiCtx,
     state: &mut AppState,
@@ -2521,6 +2608,7 @@ fn composer_sections(
     ctx: &Context,
     now: f64,
     width: f32,
+    target: ComposerTarget,
 ) {
     let _ = now;
     ui.label(
@@ -2531,10 +2619,10 @@ fn composer_sections(
         .color(theme.muted()),
     );
     ui.add_space(6.0);
-    let counts = xyz_core::anima_library::composer_tokens(&state.anima_library.composer.values);
+    let counts = xyz_core::anima_library::composer_tokens(composer_values(state, target));
     let mut changed = false;
     for slot in ComposerSlot::ORDER {
-        let value = state.anima_library.composer.values.get(slot).to_owned();
+        let value = composer_values(state, target).get(slot).to_owned();
         let count = counts.get(&slot).map(|list| list.len()).unwrap_or(0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
         let _ = rect;
@@ -2576,7 +2664,7 @@ fn composer_sections(
                             if toggle_action(ui, cx, "", Some("Eraser"), false, !value.is_empty())
                                 .clicked()
                             {
-                                state.anima_library.composer.values.set(slot, String::new());
+                                composer_values_mut(state, target).set(slot, String::new());
                                 changed = true;
                             }
                             if let Some(section) = slot.section() {
@@ -2591,13 +2679,20 @@ fn composer_sections(
                                 )
                                 .clicked()
                                 {
-                                    state.anima_library.gallery.section = section;
-                                    state.anima_library.gallery.active_view =
-                                        AnimaLibraryView::Gallery;
-                                    state.anima_library_reset_gallery_filters();
-                                    state.persist_anima_gallery();
-                                    state.anima_library_retain(&[section.data_kind()]);
-                                    state.anima_library_ensure(ctx, section.data_kind());
+                                    match target {
+                                        ComposerTarget::Library => {
+                                            state.anima_library.gallery.section = section;
+                                            state.anima_library.gallery.active_view =
+                                                AnimaLibraryView::Gallery;
+                                            state.anima_library_reset_gallery_filters();
+                                            state.persist_anima_gallery();
+                                            state.anima_library_retain(&[section.data_kind()]);
+                                            state.anima_library_ensure(ctx, section.data_kind());
+                                        }
+                                        ComposerTarget::Workbench => {
+                                            state.workbench_open_gallery(ctx);
+                                        }
+                                    }
                                 }
                             }
                             ui.label(
@@ -2612,29 +2707,30 @@ fn composer_sections(
                     if text_area(ui, theme, &mut buffer, slot.placeholder(), 3, width - 24.0)
                         .changed()
                     {
-                        state.anima_library.composer.values.set(slot, buffer);
+                        composer_values_mut(state, target).set(slot, buffer);
                         changed = true;
                     }
                     if slot == ComposerSlot::Artist {
                         ui.add_space(6.0);
-                        artist_picker(ui, cx, state, theme, ctx, width - 24.0);
+                        artist_picker_for(ui, cx, state, theme, ctx, width - 24.0, target);
                     }
                 });
         });
         ui.add_space(10.0);
     }
     if changed {
-        state.persist_anima_composer();
+        composer_persist(state, target);
     }
 }
 
-fn artist_picker(
+fn artist_picker_for(
     ui: &mut Ui,
     cx: &mut UiCtx,
     state: &mut AppState,
     theme: &Theme,
     ctx: &Context,
     width: f32,
+    target: ComposerTarget,
 ) {
     let mut query = state.anima_library.artist_query.clone();
     let total = state
@@ -2798,10 +2894,10 @@ fn artist_picker(
             if let Some(artist) = clicked {
                 let token = xyz_core::anima_library::artist_token(&artist.name);
                 if !token.is_empty() {
-                    let current = state.anima_library.composer.values.artist.clone();
-                    state.anima_library.composer.values.artist =
+                    let current = composer_values(state, target).artist.clone();
+                    composer_values_mut(state, target).artist =
                         append_tokens_to_slot(&current, &[token]);
-                    state.persist_anima_composer();
+                    composer_persist(state, target);
                 }
                 state.anima_library.artist_query.clear();
                 state.anima_library.artist_results_query.clear();
@@ -2816,7 +2912,8 @@ fn artist_picker(
     );
 }
 
-fn composer_preview(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn composer_preview_for(
     ui: &mut Ui,
     cx: &mut UiCtx,
     state: &mut AppState,
@@ -2824,10 +2921,11 @@ fn composer_preview(
     ctx: &Context,
     now: f64,
     width: f32,
+    target: ComposerTarget,
 ) {
     let _ = ctx;
-    let values = state.anima_library.composer.values.clone();
-    let dedupe = state.anima_library.composer.dedupe;
+    let values = composer_values(state, target).clone();
+    let dedupe = composer_dedupe(state, target);
     let preview = build_composer_preview(&values, dedupe);
     let current_prompt = state.anima_tab.params.base.positive_prompt.clone();
     egui::Frame::new()
@@ -2856,8 +2954,8 @@ fn composer_preview(
             ui.add_space(4.0);
             let mut dedupe_value = dedupe;
             if checkbox(ui, theme, &mut dedupe_value, "去重（忽略大小写）").changed() {
-                state.anima_library.composer.dedupe = dedupe_value;
-                state.persist_anima_composer();
+                composer_set_dedupe(state, target, dedupe_value);
+                composer_persist(state, target);
             }
             ui.add_space(6.0);
             let has_preview = !preview.is_empty();
@@ -2874,7 +2972,10 @@ fn composer_preview(
             )
             .clicked()
             {
-                state.anima_library_apply(&preview, false, now);
+                match target {
+                    ComposerTarget::Library => state.anima_library_apply(&preview, false, now),
+                    ComposerTarget::Workbench => state.workbench_apply(&preview, false, now),
+                }
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -2890,7 +2991,14 @@ fn composer_preview(
                 )
                 .clicked()
                 {
-                    state.anima_library_apply_confirm(&preview, true, now);
+                    match target {
+                        ComposerTarget::Library => {
+                            state.anima_library_apply_confirm(&preview, true, now)
+                        }
+                        ComposerTarget::Workbench => {
+                            state.workbench_apply_confirm(&preview, true, now)
+                        }
+                    }
                 }
                 if button_sized(
                     ui,
@@ -2926,18 +3034,27 @@ fn composer_preview(
                 )
                 .clicked()
                 {
-                    state.anima_library.confirm = Some(AnimaConfirm::ClearComposer);
+                    match target {
+                        ComposerTarget::Library => {
+                            state.anima_library.confirm = Some(AnimaConfirm::ClearComposer);
+                        }
+                        ComposerTarget::Workbench => {
+                            state.workbench_confirm =
+                                Some(crate::screens::workbench::WorkbenchConfirm::ClearAll);
+                        }
+                    }
                 }
-                if button_sized(
-                    ui,
-                    cx,
-                    ButtonKind::Secondary,
-                    ButtonSize::Md,
-                    "送入工作台",
-                    Some("Blocks"),
-                    has_any,
-                )
-                .clicked()
+                if target == ComposerTarget::Library
+                    && button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Md,
+                        "送入工作台",
+                        Some("Blocks"),
+                        has_any,
+                    )
+                    .clicked()
                 {
                     state.anima_library_send_to_workbench(ui.ctx(), now);
                 }

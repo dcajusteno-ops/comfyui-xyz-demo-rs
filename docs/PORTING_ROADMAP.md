@@ -440,7 +440,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`WorkbenchPanel.tsx`、`lib/wardrobe/workbench.ts`、`useAnimaComposer.ts`。
 - **产出**：`xyz-app::screens::workbench`。
 - **验收**：页签 9 验收点全过。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::wardrobe_workbench` + `screens/workbench.rs`；复用拼接台 UI（`ComposerTarget::Workbench`）；「← 词库拼接台」整份追加去重、「← 造型台上一轮」读 `comfyui_wardrobe_state.lastResult.slots`（内容五区 replace、extra 追加、画师保留）；追加/覆盖/清空/复制/词库跳转；见 PORT_DIFF P2-84–P2-86。
 
 ### S2.18 NoobAI 抽取
 - **输入**：`NoobaiPanel.tsx`、`internal/noobai/assets/*`（31 MB）、`internal/noobai/*.go` 引擎。

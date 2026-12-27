@@ -1324,6 +1324,7 @@ impl XyzApp {
             TabId::Notes => self.state.notes.loaded,
             TabId::Slots => self.state.wheel.loaded || self.state.wheel.error.is_some(),
             TabId::AnimaLibrary => self.state.anima_library_ready(),
+            TabId::Workbench => self.state.workbench_ready(),
             _ => true,
         } && !(matches!(self.modal, Some(ModalKind::Launcher))
             && self.state.modals.launcher.loading)
@@ -1475,6 +1476,7 @@ impl XyzApp {
         self.state.tick_tagging(&ctx, now);
         self.state.tick_lora(&ctx, now);
         self.state.tick_anima_library(&ctx, now);
+        self.state.tick_workbench(&ctx, now);
         self.handle_shortcuts(&ctx);
         if self.state.ui_state_loaded
             && !self.state.welcome_seen

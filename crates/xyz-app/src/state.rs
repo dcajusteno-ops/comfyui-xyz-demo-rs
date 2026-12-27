@@ -40,6 +40,7 @@ use crate::screens::tagging::{
 };
 use crate::screens::text::{self as text_screen, HwStroke, TextTabState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
+use crate::screens::workbench::{WorkbenchConfirm, WARDROBE_STATE_KEY};
 use crate::screens::xyz::{
     self as xyz_screen, XyzQueueState, XyzReviewOutcome, XyzRunItem, XyzStatus, XyzTabState,
     XYZ_AXES_KEY, XYZ_TARGET_KEY,
@@ -334,6 +335,8 @@ pub struct AppState {
     pub lora_tab: LoraTabState,
     pub anima_library: AnimaLibraryState,
     pub workbench: xyz_core::anima_library::AnimaComposerState,
+    pub workbench_confirm: Option<WorkbenchConfirm>,
+    pub wardrobe_state: Option<Value>,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -395,6 +398,8 @@ impl AppState {
             lora_tab: LoraTabState::default(),
             anima_library: AnimaLibraryState::default(),
             workbench: xyz_core::anima_library::AnimaComposerState::default(),
+            workbench_confirm: None,
+            wardrobe_state: None,
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -566,6 +571,9 @@ impl AppState {
             }
             if let Some(value) = data.get(WORKBENCH_KEY) {
                 self.workbench = xyz_core::anima_library::normalize_composer_state(value);
+            }
+            if let Some(value) = data.get(WARDROBE_STATE_KEY) {
+                self.wardrobe_state = Some(value.clone());
             }
         }
         self.ui_state_loaded = true;
