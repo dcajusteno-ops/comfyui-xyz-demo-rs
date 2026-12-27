@@ -20,6 +20,7 @@ use crate::screens::default::DefaultTabState;
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
 use crate::tabs::TabId;
+use crate::theme_panel::ThemePanelState;
 use xyz_core::wheel::PromptRecord;
 
 pub const KEY_ACTIVE_TAB: &str = "comfyui_active_tab";
@@ -147,6 +148,7 @@ pub enum AppEvent {
     },
     NoteImage(Result<String, String>),
     WheelLibrary(Result<Vec<PromptRecord>, String>),
+    WallpaperUploaded(Result<String, String>),
 }
 
 pub struct AppState {
@@ -183,6 +185,7 @@ pub struct AppState {
     pub wildcards: BTreeMap<String, Vec<String>>,
     pub notes: NotesState,
     pub wheel: WheelState,
+    pub theme_panel: ThemePanelState,
 }
 
 impl AppState {
@@ -227,6 +230,7 @@ impl AppState {
             wildcards: BTreeMap::new(),
             notes: NotesState::default(),
             wheel: WheelState::default(),
+            theme_panel: ThemePanelState::default(),
         }
     }
 
@@ -855,6 +859,135 @@ impl AppState {
         }
     }
 
+    pub fn theme_panel_open(&mut self) {
+        self.theme_panel.open(&self.theme_library);
+    }
+
+    pub fn theme_panel_patch_active(
+        &mut self,
+        ctx: &Context,
+        patch: impl FnOnce(&mut ThemeDefinition),
+    ) {
+        let mut library = self.theme_library.clone();
+        let active_id = library.active_theme_id.clone();
+        let Some(theme_def) = library.themes.iter_mut().find(|t| t.id == active_id) else {
+            return;
+        };
+        patch(theme_def);
+        theme_def.updated_at = notes::now_ms();
+        self.set_theme_library(ctx, library, true);
+    }
+
+    pub fn theme_panel_upsert(&mut self, ctx: &Context, theme_def: ThemeDefinition, apply: bool) {
+        let mut library = self.theme_library.clone();
+        if let Some(existing) = library.themes.iter_mut().find(|t| t.id == theme_def.id) {
+            *existing = theme_def.clone();
+        } else {
+            library.themes.push(theme_def.clone());
+        }
+        if apply {
+            library.active_theme_id = theme_def.id.clone();
+        }
+        self.set_theme_library(ctx, library, true);
+    }
+
+    pub fn theme_panel_remove(&mut self, ctx: &Context, id: &str) {
+        let mut library = self.theme_library.clone();
+        if !library
+            .themes
+            .iter()
+            .any(|t| t.id == id && theme::is_theme_editable(t))
+        {
+            return;
+        }
+        library.themes.retain(|t| t.id != id);
+        if library.active_theme_id == id {
+            library.active_theme_id = theme::BUILTIN_LIGHT_ID.to_owned();
+        }
+        self.set_theme_library(ctx, library, true);
+    }
+
+    pub fn theme_panel_duplicate(&mut self, ctx: &Context, id: &str) {
+        let Some(source) = self
+            .theme_library
+            .themes
+            .iter()
+            .find(|t| t.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let now = notes::now_ms();
+        let copy = theme::duplicate_theme(
+            &source,
+            &format!("{} 副本", source.name),
+            theme::new_theme_id(now),
+            now,
+        );
+        self.theme_panel_upsert(ctx, copy, true);
+    }
+
+    pub fn theme_panel_create(&mut self, ctx: &Context) {
+        let active = theme::get_active_theme(&self.theme_library).clone();
+        let now = notes::now_ms();
+        let name = theme::next_theme_name(&self.theme_library.themes);
+        let fresh = theme::duplicate_theme(&active, &name, theme::new_theme_id(now), now);
+        self.theme_panel_upsert(ctx, fresh, true);
+    }
+
+    pub fn theme_panel_restore(&mut self, ctx: &Context) {
+        if let Some(snapshot) = self.theme_panel.snapshot.clone() {
+            self.set_theme_library(ctx, snapshot, true);
+        }
+    }
+
+    pub fn theme_panel_set_base(&mut self, ctx: &Context, base: xyz_ui::tokens::ThemeBase) {
+        let active = theme::get_active_theme(&self.theme_library).clone();
+        if theme::is_theme_editable(&active) {
+            self.theme_panel_patch_active(ctx, |t| t.base = base);
+        } else if active.builtin {
+            let id = if base == xyz_ui::tokens::ThemeBase::Dark {
+                theme::BUILTIN_DARK_ID
+            } else {
+                theme::BUILTIN_LIGHT_ID
+            };
+            self.set_active_theme(ctx, id);
+        }
+    }
+
+    pub fn theme_panel_set_window_chrome(&mut self, ctx: &Context, on: bool) {
+        let mut library = self.theme_library.clone();
+        library.window_chrome = on;
+        self.set_theme_library(ctx, library, true);
+    }
+
+    pub fn theme_panel_set_caption(
+        &mut self,
+        ctx: &Context,
+        mode: CaptionMode,
+        color: Option<String>,
+    ) {
+        let mut library = self.theme_library.clone();
+        library.caption_mode = mode;
+        if let Some(color) = color {
+            library.caption_color = Some(color);
+        }
+        self.set_theme_library(ctx, library, true);
+    }
+
+    pub fn theme_panel_upload_wallpaper(&mut self, ctx: &Context, path: std::path::PathBuf) {
+        self.theme_panel.wallpaper_busy = true;
+        self.theme_panel.wallpaper_error = None;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = crate::theme_panel::upload_wallpaper(&api, &path);
+            let _ = tx.send(AppEvent::WallpaperUploaded(result));
+            ctx.request_repaint();
+        });
+    }
+
     pub fn load_wallpaper(&mut self, ctx: &Context) {
         let active = theme::get_active_theme(&self.theme_library).clone();
         let url = theme::wallpaper_url(&active.wallpaper);
@@ -994,6 +1127,20 @@ impl AppState {
                 edit_seq,
                 outcome,
             } => self.handle_notes_saved(silent, edit_seq, outcome, now),
+            AppEvent::WallpaperUploaded(result) => {
+                self.theme_panel.wallpaper_busy = false;
+                match result {
+                    Ok(reference) => {
+                        self.theme_panel.wallpaper_error = None;
+                        self.theme_panel_patch_active(ctx, |t| {
+                            t.wallpaper.kind = theme::WallpaperKind::File;
+                            t.wallpaper.reference = Some(reference);
+                            t.wallpaper.url = None;
+                        });
+                    }
+                    Err(err) => self.theme_panel.wallpaper_error = Some(err),
+                }
+            }
             AppEvent::WheelLibrary(result) => {
                 self.wheel.loading = false;
                 match result {

@@ -22,13 +22,14 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
 
 - **Phase 0（基线/夹具/令牌/视觉 Gate）**：✅ 完成。
 - **Phase 1（Rust 后端 + WebView2 壳，S1.0–S1.12）**：✅ 完成。Go 后端全部路由/反代/NoobAI 服务/手机联动/图片管理器已用 Rust 重写并对拍（NoobAI 177/177、路由/媒体/手机等对拍全过）；Go 测试 125 条映射；54 条 Playwright E2E 全绿；release exe 约 98 MB；桌面空载宿主 16.9 MB WS / 9.3 MB Private。
-- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.4、S2.13、S2.14**：
+- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.4、S2.13、S2.14、S2.20**：
   - S2.1 设计系统（`xyz-ui::{theme,glass,widgets}` + `xyz-media` 纹理 LRU/解码）；
   - S2.2 外壳（侧栏三组/折叠/数字键、顶栏、进度条、工作区 + 输出面板、连接遮罩、主题面板、toast、ui-state、壁纸与 DWM 跟随）；
   - S2.3 生成核心（`xyz-core::workflow` + `xyz-app::generation`：提交/WS 进度/预览/history 解析）；
   - S2.4 默认生图页签（预设条、图生图、表单、提示词、LoRA、开始生成/Ctrl+Enter、输出画廊/预览/灯箱）。
   - S2.13 记事本页签（列表/搜索/标签筛选、标签 chips、附件图压缩上传、2s 防抖自动保存与 409 冲突重试、宽屏编辑）。
   - S2.14 幸运大转盘页签（自绘盘面与径向标签、单转/连转/停止、锁定/移除、历史回填、扇区编辑、空格快捷转动、`comfyui_xyz_wheel` 持久化）。
+  - S2.20 主题面板完整版（主题库复制/重命名/删除、调色板基础+高级令牌取色与还原、壁纸上传/URL/填充/压暗/不透明度/毛玻璃、明暗基底与标题栏取色、实时生效与放弃修改）。
   - 桌面模式默认走 egui 原生界面（`DSH_UI=webview` 可回退 Phase 1 WebView2 壳）；`--web` 模式保留 React 前端。
   - 原生 UI 空载 **15.9 MB WS / 70.8 MB Private**（≤ 80 MB 目标）。
 - **Phase 3（全量回归/发布/回滚）**：⏳ 待开始。

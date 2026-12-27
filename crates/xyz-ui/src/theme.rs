@@ -762,6 +762,59 @@ pub fn normalize_theme_library(
     }
 }
 
+/// 能否就地编辑：内置与预置只读，需先「复制」生成可编辑副本。
+pub fn is_theme_editable(theme: &ThemeDefinition) -> bool {
+    !theme.builtin && !theme.locked
+}
+
+/// 给新主题起个不重名的名字：「自定义主题」「自定义主题 2」…
+pub fn next_theme_name(existing: &[ThemeDefinition]) -> String {
+    let base = "自定义主题";
+    if !existing.iter().any(|t| t.name == base) {
+        return base.to_owned();
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{base} {n}");
+        if !existing.iter().any(|t| t.name == candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+fn to_base36(mut value: u64) -> String {
+    if value == 0 {
+        return "0".to_owned();
+    }
+    const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    while value > 0 {
+        out.push(ALPHABET[(value % 36) as usize]);
+        value /= 36;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// 新主题 id：`theme-<base36 时间>-<6 位随机 base36>`（对齐 `newThemeId`）。
+pub fn new_theme_id(now_ms: i64) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let mut x = (nanos as u64) ^ ((now_ms as u64) << 13) ^ 0x9e37_79b9_7f4a_7c15;
+    const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut suffix = String::with_capacity(6);
+    for _ in 0..6 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        suffix.push(ALPHABET[(x % 36) as usize] as char);
+    }
+    format!("theme-{}-{suffix}", to_base36(now_ms.max(0) as u64))
+}
+
 /// 复制一份主题（新 id、新名字、清除只读标记）。
 pub fn duplicate_theme(
     source: &ThemeDefinition,
@@ -928,5 +981,43 @@ mod tests {
         let black = parse_hex("#000000").unwrap();
         assert!((contrast_ratio(white, black) - 21.0).abs() < 0.01);
         assert!((contrast_ratio(white, white) - 1.0).abs() < 0.001);
+    }
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::*;
+
+    #[test]
+    fn editable_only_for_custom_themes() {
+        let lib = create_default_library();
+        assert!(!is_theme_editable(&lib.themes[0]));
+        assert!(!is_theme_editable(&lib.themes[2]));
+        let custom = duplicate_theme(&lib.themes[0], "自定义主题", new_theme_id(1), 1);
+        assert!(is_theme_editable(&custom));
+        assert!(!custom.builtin && !custom.locked);
+    }
+
+    #[test]
+    fn next_theme_name_avoids_collisions() {
+        let mut themes = create_default_library().themes;
+        assert_eq!(next_theme_name(&themes), "自定义主题");
+        let custom = duplicate_theme(&themes[0], "自定义主题", new_theme_id(1), 1);
+        themes.push(custom);
+        assert_eq!(next_theme_name(&themes), "自定义主题 2");
+        let custom2 = duplicate_theme(&themes[0], "自定义主题 2", new_theme_id(2), 2);
+        themes.push(custom2);
+        assert_eq!(next_theme_name(&themes), "自定义主题 3");
+    }
+
+    #[test]
+    fn theme_ids_are_unique_and_prefixed() {
+        let a = new_theme_id(1_798_300_000_000);
+        let b = new_theme_id(1_798_300_000_000);
+        assert!(a.starts_with("theme-"));
+        assert_ne!(a, b);
+        assert_eq!(to_base36(0), "0");
+        assert_eq!(to_base36(35), "z");
+        assert_eq!(to_base36(36), "10");
     }
 }

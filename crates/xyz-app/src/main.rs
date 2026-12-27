@@ -11,6 +11,7 @@ mod generation;
 mod screens;
 mod state;
 mod tabs;
+mod theme_panel;
 
 use std::path::PathBuf;
 use std::sync::Arc;

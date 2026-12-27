@@ -113,6 +113,10 @@ impl XyzApp {
             self.state.sync_window_appearance();
             window::watch_window_size(hwnd, self.window_state_file.clone(), self.initial_size);
         }
+        if std::env::var("XYZ_SHOTS_MODAL").as_deref() == Ok("theme") {
+            self.state.theme_panel_open();
+            self.modal = Some(ModalKind::ThemePanel);
+        }
         self.trim_at = Some(now + 4.0);
         ctx.request_repaint_after(Duration::from_millis(500));
     }
@@ -401,6 +405,7 @@ impl XyzApp {
                 }
                 let theme_resp = theme_resp.on_hover_text("主题（配色 / 壁纸 / 明暗）");
                 if theme_resp.clicked() {
+                    self.state.theme_panel_open();
                     self.modal = Some(ModalKind::ThemePanel);
                 }
                 let (collapse_row, collapse_resp) = footer
@@ -1186,133 +1191,7 @@ impl XyzApp {
         let cx = &mut cx;
         match kind {
             ModalKind::ThemePanel => {
-                let (outcome, _) = modal(
-                    ctx,
-                    cx,
-                    Id::unique("theme-panel-modal"),
-                    "主题",
-                    520.0,
-                    |ui, cx: &mut UiCtx| {
-                        let mut close = false;
-                        ui.horizontal(|ui| {
-                            let dark = self.state.theme.is_dark();
-                            if button(
-                                ui,
-                                cx,
-                                if dark {
-                                    ButtonKind::Secondary
-                                } else {
-                                    ButtonKind::Primary
-                                },
-                                "浅色",
-                                Some("Sun"),
-                                true,
-                            )
-                            .clicked()
-                                && dark
-                            {
-                                self.state.toggle_theme(ctx);
-                            }
-                            if button(
-                                ui,
-                                cx,
-                                if dark {
-                                    ButtonKind::Primary
-                                } else {
-                                    ButtonKind::Secondary
-                                },
-                                "深色",
-                                Some("Moon"),
-                                true,
-                            )
-                            .clicked()
-                                && !dark
-                            {
-                                self.state.toggle_theme(ctx);
-                            }
-                        });
-                        ui.add_space(10.0);
-                        widgets::divider(ui, &theme);
-                        ui.add_space(6.0);
-                        widgets::muted_label(ui, &theme, "主题库（点击切换）");
-                        ui.add_space(4.0);
-                        let themes = self.state.theme_library.themes.clone();
-                        let active_id = self.state.theme_library.active_theme_id.clone();
-                        let mut chosen: Option<String> = None;
-                        egui::ScrollArea::vertical()
-                            .id_salt("theme-list")
-                            .max_height(300.0)
-                            .show(ui, |ui| {
-                                for item in &themes {
-                                    let active = item.id == active_id;
-                                    let (row, resp) = ui.allocate_exact_size(
-                                        Vec2::new(ui.available_width(), 40.0),
-                                        Sense::click(),
-                                    );
-                                    let p = ui.painter();
-                                    if active {
-                                        rounded_rect(
-                                            p,
-                                            row,
-                                            8,
-                                            theme.accent_soft(),
-                                            Some(Stroke::new(1.0, theme.accent())),
-                                        );
-                                    } else if resp.hovered() {
-                                        rounded_rect(p, row, 8, theme.surface_hover(), None);
-                                    }
-                                    p.text(
-                                        row.left_center() + Vec2::new(12.0, 0.0),
-                                        Align2::LEFT_CENTER,
-                                        &item.name,
-                                        fonts::regular(14.0),
-                                        theme.text(),
-                                    );
-                                    let tag = if item.builtin {
-                                        "内置"
-                                    } else if item.locked {
-                                        "预置"
-                                    } else {
-                                        "自定义"
-                                    };
-                                    p.text(
-                                        row.right_center() - Vec2::new(12.0, 0.0),
-                                        Align2::RIGHT_CENTER,
-                                        format!(
-                                            "{tag} · {}",
-                                            if item.base == xyz_ui::tokens::ThemeBase::Dark {
-                                                "深色"
-                                            } else {
-                                                "浅色"
-                                            }
-                                        ),
-                                        fonts::regular(12.0),
-                                        theme.muted(),
-                                    );
-                                    if resp.clicked() && !active {
-                                        chosen = Some(item.id.clone());
-                                    }
-                                }
-                            });
-                        if let Some(id) = chosen {
-                            self.state.set_active_theme(ctx, &id);
-                        }
-                        ui.add_space(8.0);
-                        widgets::muted_label(
-                            ui,
-                            &theme,
-                            "调色板 / 壁纸 / 标题栏跟随将在 S2.20 迁移",
-                        );
-                        modal_actions(ui, |ui| {
-                            if button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked()
-                            {
-                                close = true;
-                            }
-                        });
-                        close
-                    },
-                );
-                if outcome.closed || !outcome.open {
+                if crate::theme_panel::show(ctx, cx, &mut self.state) {
                     self.modal = None;
                 }
             }

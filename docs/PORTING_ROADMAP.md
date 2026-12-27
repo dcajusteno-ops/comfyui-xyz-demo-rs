@@ -457,7 +457,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`components/theme/*`（ThemePanel/PaletteEditor/ThemeLibraryList/WallpaperEditor）、`lib/theme.ts`、`useThemeLibrary.ts`、`useWatermarkSettings.ts`。
 - **产出**：`xyz-app::screens::theme` + `xyz-ui::tokens`。
 - **验收**：主题库/调色板/壁纸/明暗切换/首帧预绘制/窗口标题栏跟随。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-app::theme_panel` + `xyz-ui::theme` 辅助函数；主题库/调色板（基础+高级）/壁纸上传与 URL/明暗基底/标题栏取色/实时生效与回滚；壁纸拖放未迁移（见 PORT_DIFF P2-23）。
 
 ### S2.21 提示词编辑器 + 提示词侧栏 + 翻译工具
 - **输入**：`PromptEditorDialog.tsx`（915）、`PromptEditorData.ts`、`PromptSidebar.tsx`（593）、`PromptTagBlocks.tsx`、`TranslationToolDialog.tsx`、`lib/promptLibrary.ts`、`translation.ts`、`promptLint.ts`、`promptUtils.ts`、`dynamicPrompt.ts`、`wildcards.ts`。
