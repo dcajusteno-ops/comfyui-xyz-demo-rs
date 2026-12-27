@@ -48,6 +48,20 @@ impl LocalApi {
         serde_json::from_str(&text).map_err(|err| err.to_string())
     }
 
+    pub fn get_text(&self, path: &str) -> Result<String, String> {
+        let resp = self
+            .client
+            .get(self.url(path))
+            .send()
+            .map_err(|err| err.to_string())?;
+        let status = resp.status();
+        let text = resp.text().map_err(|err| err.to_string())?;
+        if !status.is_success() {
+            return Err(format!("{path} HTTP {}: {}", status.as_u16(), text.trim()));
+        }
+        Ok(text)
+    }
+
     pub fn post_json(&self, path: &str, body: &Value) -> Result<Value, String> {
         let resp = self
             .client

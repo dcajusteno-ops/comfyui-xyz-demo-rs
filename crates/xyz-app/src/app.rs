@@ -172,6 +172,13 @@ impl XyzApp {
                 .collect()
         });
         for key in keys {
+            if self.state.active_tab == TabId::Slots
+                && matches!(key, egui::Key::Space | egui::Key::Enter)
+            {
+                let now = ctx.input(|i| i.time);
+                self.state.spin_wheel_once(ctx, now);
+                continue;
+            }
             let digit = match key {
                 egui::Key::Num1 => 1,
                 egui::Key::Num2 => 2,
@@ -1370,7 +1377,12 @@ impl XyzApp {
             self.state.toggle_theme(ctx);
         }
         config.frames += 1;
-        if config.frames >= 3 && !config.requested {
+        let ready = match self.state.active_tab {
+            TabId::Notes => self.state.notes.loaded,
+            TabId::Slots => self.state.wheel.loaded || self.state.wheel.error.is_some(),
+            _ => true,
+        };
+        if config.frames >= 3 && ready && !config.requested {
             if let Some(sender) = &self.capture_tx {
                 let sender = sender.clone();
                 let ctx_clone = ctx.clone();
@@ -1396,6 +1408,7 @@ impl eframe::App for XyzApp {
         self.frames += 1;
         self.pump_events(&ctx, now);
         self.state.tick_notes(&ctx, now);
+        self.state.tick_wheel(&ctx, now);
         self.handle_shortcuts(&ctx);
 
         // 壁纸层（背景层，面板半透明叠在上面）

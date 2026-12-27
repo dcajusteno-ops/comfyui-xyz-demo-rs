@@ -421,7 +421,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`LuckyWheelPanel.tsx`、`WheelDisc.tsx`、`lib/luckyWheel.ts`、`spinWheel.ts`、`promptLibrary.ts`。
 - **产出**：`xyz-app::screens::wheel` + `xyz-core::wheel`。
 - **验收**：页签 14 验收点全过；持久化/恢复默认/允许 R18。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::wheel` + `screens/wheel.rs`；盘面自绘/转动与连转/锁定/历史/扇区编辑/`comfyui_xyz_wheel` 持久化；应用仅支持默认生图（其余模板待迁移，见 PORT_DIFF P2-19）。
 
 ### S2.15 Anima 词库
 - **输入**：`components/features/AnimaLibrary/*`、`lib/anima/*`、`useAnimaData.ts`、`useAnimaComposer.ts`、`public/data/anima/`（6.7 MB）。

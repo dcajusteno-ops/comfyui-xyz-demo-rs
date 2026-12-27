@@ -18,7 +18,9 @@ use crate::api::{spawn_task, LocalApi};
 use crate::generation::{self, GenEvent, JobResult, Options};
 use crate::screens::default::DefaultTabState;
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
+use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
 use crate::tabs::TabId;
+use xyz_core::wheel::PromptRecord;
 
 pub const KEY_ACTIVE_TAB: &str = "comfyui_active_tab";
 pub const KEY_SIDEBAR_COLLAPSED: &str = "comfyui_xyz_sidebar_collapsed";
@@ -144,6 +146,7 @@ pub enum AppEvent {
         outcome: NotesSaveOutcome,
     },
     NoteImage(Result<String, String>),
+    WheelLibrary(Result<Vec<PromptRecord>, String>),
 }
 
 pub struct AppState {
@@ -179,6 +182,7 @@ pub struct AppState {
     pub lightbox: Option<String>,
     pub wildcards: BTreeMap<String, Vec<String>>,
     pub notes: NotesState,
+    pub wheel: WheelState,
 }
 
 impl AppState {
@@ -222,6 +226,7 @@ impl AppState {
             lightbox: None,
             wildcards: BTreeMap::new(),
             notes: NotesState::default(),
+            wheel: WheelState::default(),
         }
     }
 
@@ -272,6 +277,9 @@ impl AppState {
             }
             if let Some(presets) = data.get("comfyui_presets") {
                 self.default_tab.load_presets(presets);
+            }
+            if let Some(wheel) = data.get(WHEEL_STATE_KEY) {
+                self.wheel.load_persisted(wheel);
             }
         }
         self.ui_state_loaded = true;
@@ -428,6 +436,216 @@ impl AppState {
             let _ = tx.send(AppEvent::NoteImage(result));
             ctx.request_repaint();
         });
+    }
+
+    /// 进入转盘页签：懒加载词库（内置 1.7 万条 + 我的词条）。
+    pub fn open_wheel(&mut self, ctx: &Context) {
+        if self.wheel.loading {
+            return;
+        }
+        self.wheel.loading = true;
+        self.wheel.error = None;
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            AppEvent::WheelLibrary(wheel_screen::load_wheel_library(&api))
+        });
+    }
+
+    pub fn persist_wheel(&mut self) {
+        self.persist(WHEEL_STATE_KEY, self.wheel.persisted_json());
+    }
+
+    /// 每帧调用：进入转盘页签时加载词库；转动动画推进与落点提交。
+    pub fn tick_wheel(&mut self, ctx: &Context, now: f64) {
+        if self.active_tab == TabId::Slots
+            && !self.wheel.loaded
+            && !self.wheel.loading
+            && self.wheel.error.is_none()
+        {
+            self.open_wheel(ctx);
+        }
+        if self.wheel.spinning {
+            let elapsed = now - self.wheel.spin_start;
+            let t = if self.wheel.spin_duration <= 0.0 {
+                1.0
+            } else {
+                (elapsed / self.wheel.spin_duration).clamp(0.0, 1.0)
+            };
+            let eased = 1.0 - (1.0 - t).powi(3);
+            self.wheel.rotation =
+                self.wheel.spin_from + (self.wheel.spin_to - self.wheel.spin_from) * eased as f32;
+            if t >= 1.0 {
+                self.finish_wheel_spin(ctx, now);
+            } else {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    pub fn spin_wheel_once(&mut self, ctx: &Context, now: f64) {
+        if self.wheel.spinning || self.wheel.chaining {
+            return;
+        }
+        self.wheel.cancel_spin = false;
+        self.start_wheel_spin(ctx, now, false, wheel_screen::SPIN_SECS);
+    }
+
+    pub fn spin_wheel_all(&mut self, ctx: &Context, now: f64) {
+        if self.wheel.spinning || self.wheel.chaining {
+            return;
+        }
+        self.wheel.cancel_spin = false;
+        self.wheel.chaining = true;
+        self.wheel.chain_drawn = 0;
+        if !self.start_wheel_spin(ctx, now, true, wheel_screen::CHAIN_SPIN_SECS) {
+            self.wheel.chaining = false;
+        }
+    }
+
+    pub fn stop_wheel_chain(&mut self) {
+        if self.wheel.chaining {
+            self.wheel.cancel_spin = true;
+        }
+    }
+
+    fn start_wheel_spin(
+        &mut self,
+        ctx: &Context,
+        now: f64,
+        mode_empty: bool,
+        duration: f64,
+    ) -> bool {
+        let candidates = xyz_core::wheel::pick_candidate_sectors(
+            &self.wheel.sectors,
+            &self.wheel.results,
+            &self.wheel.records,
+            mode_empty,
+        );
+        if candidates.is_empty() {
+            return false;
+        }
+        let pick = (self.wheel.rng.next_f64() * candidates.len() as f64).floor() as usize;
+        let sector_index = candidates[pick.min(candidates.len() - 1)];
+        let sector = self.wheel.sectors[sector_index].clone();
+        let active: Vec<&xyz_core::wheel::WheelSector> =
+            self.wheel.sectors.iter().filter(|s| s.enabled).collect();
+        let Some(winner_index) = active.iter().position(|s| s.id == sector.id) else {
+            return false;
+        };
+        let mut exclude = std::collections::HashSet::new();
+        let Some(tag) = xyz_core::wheel::draw_tag_for_sector(
+            &sector,
+            &self.wheel.records,
+            &mut self.wheel.rng,
+            &mut exclude,
+        ) else {
+            return false;
+        };
+        let target = xyz_core::wheel::compute_target_rotation(
+            self.wheel.rotation,
+            winner_index,
+            active.len(),
+            3,
+            6,
+            0.3,
+            &mut self.wheel.rng,
+        );
+        self.wheel.spin_from = self.wheel.rotation;
+        self.wheel.spin_to = target;
+        self.wheel.spin_start = now;
+        self.wheel.spin_duration = duration;
+        self.wheel.spinning = true;
+        self.wheel.pending = Some(wheel_screen::PendingSpin {
+            sector_id: sector.id,
+            tag,
+        });
+        ctx.request_repaint();
+        true
+    }
+
+    fn finish_wheel_spin(&mut self, ctx: &Context, now: f64) {
+        self.wheel.spinning = false;
+        self.wheel.rotation = self.wheel.spin_to;
+        let pending = self.wheel.pending.take();
+        if self.wheel.cancel_spin {
+            self.wheel.cancel_spin = false;
+            self.wheel.chaining = false;
+            if self.wheel.chain_drawn > 0 {
+                self.push_wheel_history();
+            }
+            self.wheel.chain_drawn = 0;
+            return;
+        }
+        if let Some(pending) = pending {
+            self.wheel.results.insert(
+                pending.sector_id.clone(),
+                xyz_core::wheel::SectorResult {
+                    sector_id: pending.sector_id,
+                    tag: pending.tag,
+                    locked: false,
+                    at: notes::now_ms(),
+                },
+            );
+            if self.wheel.chaining {
+                self.wheel.chain_drawn += 1;
+                if self.start_wheel_spin(ctx, now, true, wheel_screen::CHAIN_SPIN_SECS) {
+                    return;
+                }
+                self.wheel.chaining = false;
+            }
+            self.push_wheel_history();
+        }
+    }
+
+    fn push_wheel_history(&mut self) {
+        self.wheel.history.insert(
+            0,
+            xyz_core::wheel::HistoryItem {
+                time: notes::now_ms(),
+                snapshot: self.wheel.results.clone(),
+            },
+        );
+        self.wheel.history.truncate(xyz_core::wheel::HISTORY_LIMIT);
+        self.persist_wheel();
+    }
+
+    /// 应用转盘结果：追加到目标模板正向提示词（去重）；非默认模板尚未迁移时给出提示。
+    pub fn apply_wheel_prompt(&mut self, now: f64) {
+        let tags: Vec<String> =
+            xyz_core::wheel::collect_result_tags(&self.wheel.results, &self.wheel.sectors)
+                .iter()
+                .map(|r| r.text_en.trim().to_owned())
+                .filter(|t| !t.is_empty())
+                .collect();
+        if tags.is_empty() {
+            return;
+        }
+        let text = tags.join(", ");
+        let target = self.wheel.target.clone();
+        let label = wheel_screen::TARGETS
+            .iter()
+            .find(|(id, _)| *id == target)
+            .map(|(_, l)| *l)
+            .unwrap_or("默认生图");
+        if target == "default" {
+            let current = self.default_tab.params.positive_prompt.clone();
+            self.default_tab.params.positive_prompt =
+                xyz_core::wheel::append_prompt_dedup(&current, &text);
+            self.persist_default_params();
+            self.push_toast(
+                ToastKind::Success,
+                "转盘结果已应用",
+                format!("已追加 {} 个词条到 {label} 正向提示词", tags.len()),
+                now,
+            );
+        } else {
+            self.push_toast(
+                ToastKind::Warning,
+                "目标模板尚未迁移",
+                format!("{label} 页签将在后续切片迁移；当前仅支持应用到默认生图"),
+                now,
+            );
+        }
     }
 
     fn handle_notes_loaded(&mut self, result: Result<Value, String>, now: f64) {
@@ -776,6 +994,18 @@ impl AppState {
                 edit_seq,
                 outcome,
             } => self.handle_notes_saved(silent, edit_seq, outcome, now),
+            AppEvent::WheelLibrary(result) => {
+                self.wheel.loading = false;
+                match result {
+                    Ok(records) => {
+                        self.wheel.records = records;
+                        self.wheel.loaded = true;
+                        self.wheel.error = None;
+                        self.wheel.pools_dirty = true;
+                    }
+                    Err(err) => self.wheel.error = Some(err),
+                }
+            }
             AppEvent::NoteImage(result) => match result {
                 Ok(data_url) => {
                     let mut added = false;

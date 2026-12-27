@@ -8,5 +8,6 @@ pub mod gopath;
 pub mod lora;
 pub mod mobile;
 pub mod noobai;
+pub mod wheel;
 pub mod window_appearance;
 pub mod workflow;
