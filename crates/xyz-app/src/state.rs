@@ -16,6 +16,9 @@ use xyz_ui::widgets::{ToastKind, ToastStack};
 
 use crate::api::{spawn_task, LocalApi};
 use crate::generation::{self, GenEvent, JobResult, Options};
+use crate::modals::{
+    self, LauncherForm, LauncherTool, ModalsState, NotifierSettings, NOTIFIER_KEY, WELCOME_KEY,
+};
 use crate::screens::default::DefaultTabState;
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
@@ -149,6 +152,21 @@ pub enum AppEvent {
     NoteImage(Result<String, String>),
     WheelLibrary(Result<Vec<PromptRecord>, String>),
     WallpaperUploaded(Result<String, String>),
+    LauncherTools(Result<Vec<LauncherTool>, String>),
+    LauncherSaved(Result<(), String>),
+    LauncherDeleted(Result<(), String>),
+    LauncherRan {
+        name: String,
+        result: Result<(), String>,
+    },
+    LauncherIcon(Result<String, String>),
+}
+
+#[derive(Debug, Clone)]
+pub struct NotificationRecord {
+    pub kind: ToastKind,
+    pub title: String,
+    pub message: String,
 }
 
 pub struct AppState {
@@ -186,6 +204,9 @@ pub struct AppState {
     pub notes: NotesState,
     pub wheel: WheelState,
     pub theme_panel: ThemePanelState,
+    pub modals: ModalsState,
+    pub notification_log: Vec<NotificationRecord>,
+    pub pending_welcome: bool,
 }
 
 impl AppState {
@@ -217,7 +238,7 @@ impl AppState {
             ui_state_loaded: false,
             pending_writes: Map::new(),
             last_write_flush: 0.0,
-            welcome_seen: true,
+            welcome_seen: false,
             watermark_auto: false,
             hwnd: 0,
             last_appearance: None,
@@ -231,6 +252,9 @@ impl AppState {
             notes: NotesState::default(),
             wheel: WheelState::default(),
             theme_panel: ThemePanelState::default(),
+            modals: ModalsState::default(),
+            notification_log: Vec::new(),
+            pending_welcome: false,
         }
     }
 
@@ -284,6 +308,9 @@ impl AppState {
             }
             if let Some(wheel) = data.get(WHEEL_STATE_KEY) {
                 self.wheel.load_persisted(wheel);
+            }
+            if let Some(notifier) = data.get(NOTIFIER_KEY) {
+                self.modals.load_notifier(notifier);
             }
         }
         self.ui_state_loaded = true;
@@ -772,6 +799,9 @@ impl AppState {
                 self.progress.label = "完成".to_owned();
                 self.progress.node = None;
                 self.preview = None;
+                if self.modals.notifier.sound {
+                    xyz_platform::shell::beep();
+                }
                 self.push_toast(ToastKind::Success, "生成完成", "", now);
             }
             GenEvent::Interrupted => {
@@ -857,6 +887,65 @@ impl AppState {
             library.active_theme_id = id.to_owned();
             self.set_theme_library(ctx, library, true);
         }
+    }
+
+    pub fn open_launcher(&mut self, ctx: &Context) {
+        self.modals.launcher.loading = true;
+        self.modals.launcher.error = None;
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            AppEvent::LauncherTools(modals::fetch_launcher_tools(&api))
+        });
+    }
+
+    pub fn launcher_save(&mut self, ctx: &Context, form: LauncherForm) {
+        self.modals.launcher.saving = true;
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            AppEvent::LauncherSaved(modals::save_launcher_tool(&api, &form))
+        });
+    }
+
+    pub fn launcher_delete(&mut self, ctx: &Context, id: &str) {
+        let api = self.api.clone();
+        let id = id.to_owned();
+        spawn_task(ctx, &self.tx, move || {
+            AppEvent::LauncherDeleted(modals::delete_launcher_tool(&api, &id))
+        });
+    }
+
+    pub fn launcher_run(&mut self, ctx: &Context, id: &str, name: &str) {
+        let api = self.api.clone();
+        let id = id.to_owned();
+        let name = name.to_owned();
+        spawn_task(ctx, &self.tx, move || {
+            let result = modals::run_launcher_tool(&api, &id);
+            AppEvent::LauncherRan { name, result }
+        });
+    }
+
+    pub fn launcher_extract_icon(&mut self, ctx: &Context, path: String) {
+        self.modals.launcher.icon_busy = true;
+        let api = self.api.clone();
+        spawn_task(ctx, &self.tx, move || {
+            AppEvent::LauncherIcon(modals::extract_launcher_icon(&api, &path))
+        });
+    }
+
+    pub fn notifier_update(&mut self, settings: NotifierSettings) {
+        self.modals.notifier = settings;
+        if let Ok(value) = serde_json::to_value(&self.modals.notifier) {
+            self.persist(NOTIFIER_KEY, value);
+        }
+    }
+
+    pub fn request_welcome(&mut self) {
+        self.pending_welcome = true;
+    }
+
+    pub fn close_welcome(&mut self) {
+        self.welcome_seen = true;
+        self.persist(WELCOME_KEY, Value::Bool(true));
     }
 
     pub fn theme_panel_open(&mut self) {
@@ -1050,6 +1139,17 @@ impl AppState {
         message: impl Into<String>,
         now: f64,
     ) {
+        let title = title.into();
+        let message = message.into();
+        self.notification_log.insert(
+            0,
+            NotificationRecord {
+                kind,
+                title: title.clone(),
+                message: message.clone(),
+            },
+        );
+        self.notification_log.truncate(50);
         self.toasts.push(kind, title, message, now);
     }
 
@@ -1127,6 +1227,50 @@ impl AppState {
                 edit_seq,
                 outcome,
             } => self.handle_notes_saved(silent, edit_seq, outcome, now),
+            AppEvent::LauncherTools(result) => {
+                self.modals.launcher.loading = false;
+                self.modals.launcher.loaded = true;
+                match result {
+                    Ok(tools) => {
+                        self.modals.launcher.tools = tools;
+                        self.modals.launcher.error = None;
+                    }
+                    Err(err) => self.modals.launcher.error = Some(err),
+                }
+            }
+            AppEvent::LauncherSaved(result) => {
+                self.modals.launcher.saving = false;
+                match result {
+                    Ok(()) => {
+                        self.modals.launcher.form = None;
+                        self.push_toast(ToastKind::Success, "工具已保存", "", now);
+                        self.open_launcher(ctx);
+                    }
+                    Err(err) => self.push_toast(ToastKind::Error, "保存失败", err, now),
+                }
+            }
+            AppEvent::LauncherDeleted(result) => match result {
+                Ok(()) => {
+                    self.push_toast(ToastKind::Success, "工具已删除", "", now);
+                    self.open_launcher(ctx);
+                }
+                Err(err) => self.push_toast(ToastKind::Error, "删除失败", err, now),
+            },
+            AppEvent::LauncherRan { name, result } => match result {
+                Ok(()) => self.push_toast(ToastKind::Success, format!("已启动「{name}」"), "", now),
+                Err(err) => self.push_toast(ToastKind::Error, "启动失败", err, now),
+            },
+            AppEvent::LauncherIcon(result) => {
+                self.modals.launcher.icon_busy = false;
+                match result {
+                    Ok(icon) => {
+                        if let Some(form) = self.modals.launcher.form.as_mut() {
+                            form.icon = icon;
+                        }
+                    }
+                    Err(err) => self.push_toast(ToastKind::Error, "图标提取失败", err, now),
+                }
+            }
             AppEvent::WallpaperUploaded(result) => {
                 self.theme_panel.wallpaper_busy = false;
                 match result {

@@ -8,6 +8,7 @@
 mod api;
 mod app;
 mod generation;
+mod modals;
 mod screens;
 mod state;
 mod tabs;

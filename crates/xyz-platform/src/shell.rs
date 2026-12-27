@@ -16,6 +16,16 @@ fn wide(value: &str) -> Vec<u16> {
 }
 
 /// 用系统默认浏览器打开 URL（rundll32 不弹额外控制台窗口；失败静默）。
+/// 系统提示音（`MessageBeep(MB_OK)`；对齐前端 `beep()` 的完成提示音）。
+pub fn beep() {
+    #[cfg(windows)]
+    unsafe {
+        let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(
+            windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE(0),
+        );
+    }
+}
+
 pub fn open_url(url: &str) {
     let _ = Command::new("rundll32")
         .args(["url.dll,FileProtocolHandler", url])

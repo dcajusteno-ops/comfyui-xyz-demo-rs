@@ -38,6 +38,9 @@ pub const STACK_BREAKPOINT: f32 = 1280.0;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModalKind {
     ThemePanel,
+    Launcher,
+    Notifications,
+    Welcome,
     Placeholder(&'static str),
 }
 
@@ -62,6 +65,7 @@ pub struct XyzApp {
     pub capture_tx: Option<Sender<Arc<egui::ColorImage>>>,
     pub capture_rx: Option<Receiver<Arc<egui::ColorImage>>>,
     pub frames: u64,
+    pub last_error: Option<String>,
 }
 
 impl XyzApp {
@@ -103,6 +107,7 @@ impl XyzApp {
             capture_tx: Some(tx),
             capture_rx: Some(rx),
             frames: 0,
+            last_error: None,
         }
     }
 
@@ -113,9 +118,19 @@ impl XyzApp {
             self.state.sync_window_appearance();
             window::watch_window_size(hwnd, self.window_state_file.clone(), self.initial_size);
         }
-        if std::env::var("XYZ_SHOTS_MODAL").as_deref() == Ok("theme") {
-            self.state.theme_panel_open();
-            self.modal = Some(ModalKind::ThemePanel);
+        match std::env::var("XYZ_SHOTS_MODAL").as_deref() {
+            Ok("theme") => {
+                self.state.theme_panel_open();
+                self.modal = Some(ModalKind::ThemePanel);
+            }
+            Ok("launcher") => {
+                self.state.open_launcher(ctx);
+                self.modal = Some(ModalKind::Launcher);
+            }
+            Ok("welcome") => {
+                self.modal = Some(ModalKind::Welcome);
+            }
+            _ => {}
         }
         self.trim_at = Some(now + 4.0);
         ctx.request_repaint_after(Duration::from_millis(500));
@@ -643,7 +658,7 @@ impl XyzApp {
                 });
             }
             "queue" => self.modal = Some(ModalKind::Placeholder("任务队列（S2.3 迁移）")),
-            "notifications" => self.modal = Some(ModalKind::Placeholder("通知设置（S2.22 迁移）")),
+            "notifications" => self.modal = Some(ModalKind::Notifications),
             "settings" => self.modal = Some(ModalKind::Placeholder("设置（S2.22 迁移）")),
             "prompt-editor" => {
                 self.modal = Some(ModalKind::Placeholder("提示词编辑器（S2.21 迁移）"))
@@ -652,7 +667,10 @@ impl XyzApp {
                 self.modal = Some(ModalKind::Placeholder("提示词仓库（S2.21 迁移）"))
             }
             "translation" => self.modal = Some(ModalKind::Placeholder("翻译工具（S2.21 迁移）")),
-            "launcher" => self.modal = Some(ModalKind::Placeholder("外部工具启动器（S2.22 迁移）")),
+            "launcher" => {
+                self.state.open_launcher(ctx);
+                self.modal = Some(ModalKind::Launcher);
+            }
             _ => {
                 let _ = now;
             }
@@ -1140,7 +1158,8 @@ impl XyzApp {
                         .push_toast(ToastKind::Info, "正在重新连接", "每 5 秒自动重试", now);
                 }
                 "launcher" => {
-                    self.modal = Some(ModalKind::Placeholder("外部工具启动器（S2.22 迁移）"))
+                    self.state.open_launcher(ctx);
+                    self.modal = Some(ModalKind::Launcher);
                 }
                 "settings" => self.modal = Some(ModalKind::Placeholder("设置（S2.22 迁移）")),
                 _ => {}
@@ -1192,6 +1211,21 @@ impl XyzApp {
         match kind {
             ModalKind::ThemePanel => {
                 if crate::theme_panel::show(ctx, cx, &mut self.state) {
+                    self.modal = None;
+                }
+            }
+            ModalKind::Launcher => {
+                if crate::modals::show_launcher(ctx, cx, &mut self.state) {
+                    self.modal = None;
+                }
+            }
+            ModalKind::Notifications => {
+                if crate::modals::show_notifications(ctx, cx, &mut self.state) {
+                    self.modal = None;
+                }
+            }
+            ModalKind::Welcome => {
+                if crate::modals::show_welcome(ctx, cx, &mut self.state) {
                     self.modal = None;
                 }
             }
@@ -1260,7 +1294,8 @@ impl XyzApp {
             TabId::Notes => self.state.notes.loaded,
             TabId::Slots => self.state.wheel.loaded || self.state.wheel.error.is_some(),
             _ => true,
-        };
+        } && !(matches!(self.modal, Some(ModalKind::Launcher))
+            && self.state.modals.launcher.loading);
         if config.frames >= 3 && ready && !config.requested {
             if let Some(sender) = &self.capture_tx {
                 let sender = sender.clone();
@@ -1277,7 +1312,109 @@ impl XyzApp {
 }
 
 impl eframe::App for XyzApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.ui_inner(ui, frame)));
+        if let Err(payload) = result {
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "未知错误".to_owned());
+            eprintln!("[error-boundary] {message}");
+            self.last_error = Some(message);
+        }
+        if let Some(message) = self.last_error.clone() {
+            self.error_fallback(ui, &message);
+        }
+    }
+}
+
+impl XyzApp {
+    fn error_fallback(&mut self, ui: &mut Ui, message: &str) {
+        let theme = self.state.theme.clone();
+        let screen = ui.ctx().content_rect();
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            Id::unique("error-boundary-layer"),
+        ));
+        painter.rect_filled(
+            screen,
+            0.0,
+            Color32::from_rgba_unmultiplied(10, 18, 32, 160),
+        );
+        let card = Rect::from_center_size(screen.center(), Vec2::new(520.0, 260.0));
+        rounded_rect(
+            &painter,
+            card,
+            12,
+            theme.surface_solid(),
+            Some(Stroke::new(1.0, theme.border())),
+        );
+        painter.text(
+            egui::pos2(card.center().x, card.top() + 36.0),
+            Align2::CENTER_CENTER,
+            "界面渲染出错",
+            fonts::bold(18.0),
+            theme.text(),
+        );
+        painter.text(
+            egui::pos2(card.center().x, card.top() + 78.0),
+            Align2::CENTER_CENTER,
+            xyz_ui::widgets::ellipsize(ui, message, fonts::mono(12.0), card.width() - 48.0),
+            fonts::mono(12.0),
+            theme.danger(),
+        );
+        painter.text(
+            egui::pos2(card.center().x, card.top() + 108.0),
+            Align2::CENTER_CENTER,
+            "可以重试当前界面，或重新加载界面状态。",
+            fonts::regular(12.0),
+            theme.muted(),
+        );
+        let retry_rect = Rect::from_center_size(
+            egui::pos2(card.center().x - 80.0, card.bottom() - 44.0),
+            Vec2::new(120.0, 34.0),
+        );
+        let reload_rect = Rect::from_center_size(
+            egui::pos2(card.center().x + 80.0, card.bottom() - 44.0),
+            Vec2::new(120.0, 34.0),
+        );
+        let retry = ui.interact(retry_rect, Id::unique("error-retry"), Sense::click());
+        let reload = ui.interact(reload_rect, Id::unique("error-reload"), Sense::click());
+        for (rect, label, resp, primary) in [
+            (retry_rect, "重试", retry, true),
+            (reload_rect, "重新加载界面", reload, false),
+        ] {
+            rounded_rect(
+                &painter,
+                rect,
+                8,
+                if primary {
+                    theme.accent()
+                } else {
+                    theme.surface_alt()
+                },
+                Some(Stroke::new(1.0, theme.border())),
+            );
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                label,
+                fonts::regular(13.0),
+                if primary { theme.white() } else { theme.text() },
+            );
+            if resp.clicked() {
+                self.last_error = None;
+                if !primary {
+                    self.modal = None;
+                    self.state.lightbox = None;
+                }
+            }
+        }
+    }
+
+    fn ui_inner(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         if !self.started {
@@ -1289,6 +1426,15 @@ impl eframe::App for XyzApp {
         self.state.tick_notes(&ctx, now);
         self.state.tick_wheel(&ctx, now);
         self.handle_shortcuts(&ctx);
+        if self.state.ui_state_loaded
+            && !self.state.welcome_seen
+            && self.modal.is_none()
+            && self.capture.is_none()
+            && self.state.lightbox.is_none()
+            && !self.state.pending_welcome
+        {
+            self.modal = Some(ModalKind::Welcome);
+        }
 
         // 壁纸层（背景层，面板半透明叠在上面）
         if let Some(texture) = &self.state.wallpaper {
@@ -1313,6 +1459,10 @@ impl eframe::App for XyzApp {
         self.content(ui, stacked);
         self.connection_overlay(&ctx);
         self.modals(&ctx);
+        if self.state.pending_welcome {
+            self.state.pending_welcome = false;
+            self.modal = Some(ModalKind::Welcome);
+        }
         let theme = self.state.theme.clone();
         self.state.toasts.render(&ctx, &theme, &mut self.icons, now);
         self.state.flush_writes(&ctx, now);

@@ -469,7 +469,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`LauncherDialog.tsx`、`NotifierSettingsPanel.tsx`、`WelcomeModal.tsx`、`ErrorBoundary.tsx`、`lib/notifier.ts`、`launcherClient.ts`。
 - **产出**：`xyz-app::screens::modals`。
 - **验收**：启动器 CRUD/图标提取/启动；通知设置；欢迎弹窗；错误边界。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-app::modals` + `XyzApp::ui` catch_unwind 兜底 + `shell::beep`；桌面系统通知（Notification API）未迁移，仅应用内 toast + 提示音（见 PORT_DIFF P2-27）。
 
 ### S2.23 外置图片管理页 + 手机页
 - **输入**：`standalone.html`、`src/standalone.tsx`、`components/mobile/*`、`components/features/ImageManager/StandaloneImageManager.tsx`。
