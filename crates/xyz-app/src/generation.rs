@@ -59,6 +59,7 @@ pub struct Options {
     pub schedulers: Vec<String>,
     pub upscale_methods: Vec<String>,
     pub image_scale_methods: Vec<String>,
+    pub detectors: Vec<String>,
 }
 
 impl Default for Options {
@@ -86,6 +87,10 @@ impl Default for Options {
                 "area".to_owned(),
                 "bicubic".to_owned(),
                 "lanczos".to_owned(),
+            ],
+            detectors: vec![
+                "bbox/hand_yolov8s.pt".to_owned(),
+                "bbox/face_yolov8m.pt".to_owned(),
             ],
         }
     }
@@ -151,6 +156,7 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let ksampler = get("KSampler");
     let image_scale = get("ImageScale");
     let latent_upscale = get("LatentUpscaleBy");
+    let detector = get("UltralyticsDetectorProvider");
     let fallback = Options::default();
     let mut options = Options {
         checkpoints: checkpoint
@@ -194,6 +200,17 @@ pub fn fetch_options_blocking(base: &str) -> Options {
                 )
             })
             .unwrap_or_else(|| fallback.image_scale_methods.clone()),
+        detectors: detector
+            .as_ref()
+            .map(|v| {
+                read_combo(
+                    v,
+                    "UltralyticsDetectorProvider",
+                    "model_name",
+                    fallback.detectors.clone(),
+                )
+            })
+            .unwrap_or_else(|| fallback.detectors.clone()),
     };
     if options.checkpoints.is_empty() {
         options.checkpoints = fallback.checkpoints;

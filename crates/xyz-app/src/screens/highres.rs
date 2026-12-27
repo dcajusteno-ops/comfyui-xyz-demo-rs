@@ -1,0 +1,1092 @@
+//! S2.6 高清修复页签（对齐 `HighresGenerationPanel.tsx` + `DetailerControls.tsx` + `PresetBar.tsx`）。
+//!
+//! 参数存 `comfyui_highres_params`（与前端 `HighresParams` 同 JSON）；预设复用 `comfyui_presets`（target=highres）。
+
+use egui::{Align, Context, Id, Layout, Sense, Ui, Vec2};
+use serde_json::Value;
+use xyz_core::workflow::{resolve_seed, DetailerParams, HighresParams, LoraSelection};
+use xyz_ui::fonts;
+use xyz_ui::widgets::{
+    button, button_sized, checkbox, field, modal, modal_actions, muted_label, number_input, pill,
+    select, slider_f32, text_area, text_input, ButtonKind, ButtonSize, UiCtx,
+};
+
+use crate::generation::JobMeta;
+use crate::screens::default::{Preset, PresetModal};
+use crate::state::AppState;
+
+pub const HIGHRES_PARAMS_KEY: &str = "comfyui_highres_params";
+
+pub struct HighresTabState {
+    pub params: HighresParams,
+    pub selected_preset: String,
+    pub preset_modal: Option<PresetModal>,
+    pub preset_draft: String,
+    pub status: String,
+    pub status_until: f64,
+}
+
+impl Default for HighresTabState {
+    fn default() -> Self {
+        Self {
+            params: HighresParams::default(),
+            selected_preset: String::new(),
+            preset_modal: None,
+            preset_draft: String::new(),
+            status: String::new(),
+            status_until: 0.0,
+        }
+    }
+}
+
+impl HighresTabState {
+    pub fn flash(&mut self, text: impl Into<String>, now: f64) {
+        self.status = text.into();
+        self.status_until = now + 3.2;
+    }
+}
+
+pub fn highres_job_meta(params: &HighresParams) -> JobMeta {
+    let base = &params.base;
+    let (width, height) = if params.enable_upscale {
+        (
+            (base.width as f64 * params.scale_by).round() as i64,
+            (base.height as f64 * params.scale_by).round() as i64,
+        )
+    } else {
+        (base.width, base.height)
+    };
+    let seed = if params.sync_highres_seed {
+        resolve_seed(base.seed, base.randomize_seed)
+    } else {
+        resolve_seed(params.highres_seed, params.randomize_highres_seed)
+    };
+    JobMeta {
+        label: "高清修复".to_owned(),
+        width,
+        height,
+        steps: params.highres_steps,
+        seed,
+    }
+}
+
+fn grid_row(ui: &mut Ui, gap: f32, col_w: f32, mut add: impl FnMut(&mut Ui, usize, f32)) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for col in 0..3 {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(col_w, 62.0), Sense::hover());
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(Layout::top_down(Align::LEFT)),
+            );
+            add(&mut child, col, col_w);
+        }
+    });
+}
+
+fn f64_slider(
+    ui: &mut Ui,
+    theme: &xyz_ui::tokens::Theme,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    width: f32,
+) -> bool {
+    let mut v = *value as f32;
+    let changed = slider_f32(
+        ui,
+        theme,
+        &mut v,
+        (*range.start() as f32)..=(*range.end() as f32),
+        "",
+        width,
+    )
+    .changed();
+    if changed {
+        *value = (v as f64 * 1000.0).round() / 1000.0;
+    }
+    changed
+}
+
+pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ui.input(|i| i.time);
+    if state.highres_tab.status_until > 0.0 && now > state.highres_tab.status_until {
+        state.highres_tab.status.clear();
+        state.highres_tab.status_until = 0.0;
+    }
+    header(ui, cx, state, now);
+    ui.add_space(4.0);
+    xyz_ui::widgets::divider(ui, &theme);
+    ui.add_space(8.0);
+
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        let toggles: [(&str, bool); 6] = [
+            ("高清放大", state.highres_tab.params.enable_upscale),
+            ("全图修复", state.highres_tab.params.enable_segs_detailer),
+            ("脸部修复", state.highres_tab.params.enable_face_detailer),
+            ("眼部修复", state.highres_tab.params.enable_eyes_detailer),
+            ("NSFW修复", state.highres_tab.params.enable_nsfw_detailer),
+            ("手部修复", state.highres_tab.params.enable_hand_detailer),
+        ];
+        for (index, (label, active)) in toggles.iter().enumerate() {
+            if pill(ui, &theme, label, *active).clicked() {
+                let p = &mut state.highres_tab.params;
+                match index {
+                    0 => p.enable_upscale = !p.enable_upscale,
+                    1 => p.enable_segs_detailer = !p.enable_segs_detailer,
+                    2 => p.enable_face_detailer = !p.enable_face_detailer,
+                    3 => p.enable_eyes_detailer = !p.enable_eyes_detailer,
+                    4 => p.enable_nsfw_detailer = !p.enable_nsfw_detailer,
+                    _ => p.enable_hand_detailer = !p.enable_hand_detailer,
+                }
+                changed = true;
+            }
+        }
+    });
+    ui.add_space(8.0);
+
+    img2img_row(ui, cx, state, &ctx, &mut changed);
+    ui.add_space(8.0);
+
+    let options = state.default_tab.options.clone();
+    let gap = 14.0;
+    let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(160.0);
+
+    // 行 1：大模型 / 宽 / 高
+    let mut checkpoint = state.highres_tab.params.base.checkpoint.clone();
+    let mut width = state.highres_tab.params.base.width;
+    let mut height = state.highres_tab.params.base.height;
+    let checkpoints = options.checkpoints.clone();
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
+            field(ui, &theme, "大模型", |ui| {
+                let opts: Vec<(String, &str)> = checkpoints
+                    .iter()
+                    .map(|c| (c.clone(), c.as_str()))
+                    .collect();
+                if select(ui, &theme, "highres-ckpt", &mut checkpoint, &opts, w) {
+                    changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "宽", |ui| {
+                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
+                    changed = true;
+                }
+            });
+        }
+        _ => {
+            field(ui, &theme, "高", |ui| {
+                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
+                    changed = true;
+                }
+            });
+        }
+    });
+    if changed {
+        state.highres_tab.params.base.checkpoint = checkpoint;
+        state.highres_tab.params.base.width = width;
+        state.highres_tab.params.base.height = height;
+    }
+
+    // 行 2：批量 / Seed / 随机
+    let mut batch = state.highres_tab.params.base.batch_size;
+    let mut seed = state.highres_tab.params.base.seed as i64;
+    let mut randomize = state.highres_tab.params.base.randomize_seed;
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
+            field(ui, &theme, "批量", |ui| {
+                if number_input(ui, &theme, &mut batch, 1..=64, w).changed() {
+                    changed = true;
+                }
+            });
+        }
+        1 => {
+            field(
+                ui,
+                &theme,
+                if randomize {
+                    "Seed（随机生成）"
+                } else {
+                    "Seed"
+                },
+                |ui| {
+                    if number_input(ui, &theme, &mut seed, 0..=1_000_000_000, w).changed() {
+                        changed = true;
+                    }
+                },
+            );
+        }
+        _ => {
+            field(ui, &theme, "随机", |ui| {
+                if checkbox(ui, &theme, &mut randomize, "每次随机").changed() {
+                    changed = true;
+                }
+            });
+        }
+    });
+    if changed {
+        let base = &mut state.highres_tab.params.base;
+        base.batch_size = batch;
+        base.seed = seed as f64;
+        base.randomize_seed = randomize;
+    }
+
+    // 行 3：Steps / CFG / 降噪
+    let mut steps = state.highres_tab.params.base.steps;
+    let mut cfg = state.highres_tab.params.base.cfg;
+    let mut denoise = state.highres_tab.params.base.denoise;
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
+            field(ui, &theme, "Steps", |ui| {
+                if number_input(ui, &theme, &mut steps, 1..=200, w).changed() {
+                    changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "CFG", |ui| {
+                if f64_slider(ui, &theme, &mut cfg, 0.0..=30.0, w) {
+                    changed = true;
+                }
+            });
+        }
+        _ => {
+            field(ui, &theme, "降噪", |ui| {
+                if f64_slider(ui, &theme, &mut denoise, 0.0..=1.0, w) {
+                    changed = true;
+                }
+            });
+        }
+    });
+    if changed {
+        let base = &mut state.highres_tab.params.base;
+        base.steps = steps;
+        base.cfg = cfg;
+        base.denoise = denoise;
+    }
+
+    // 行 4：采样器 / 调度器 / 输出前缀
+    let mut sampler = state.highres_tab.params.base.sampler_name.clone();
+    let mut scheduler = state.highres_tab.params.base.scheduler.clone();
+    let mut prefix = state.highres_tab.params.base.filename_prefix.clone();
+    let samplers = options.samplers.clone();
+    let schedulers = options.schedulers.clone();
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
+            field(ui, &theme, "采样器", |ui| {
+                let opts: Vec<(String, &str)> =
+                    samplers.iter().map(|s| (s.clone(), s.as_str())).collect();
+                if select(ui, &theme, "highres-sampler", &mut sampler, &opts, w) {
+                    changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "调度器", |ui| {
+                let opts: Vec<(String, &str)> =
+                    schedulers.iter().map(|s| (s.clone(), s.as_str())).collect();
+                if select(ui, &theme, "highres-scheduler", &mut scheduler, &opts, w) {
+                    changed = true;
+                }
+            });
+        }
+        _ => {
+            field(ui, &theme, "输出前缀", |ui| {
+                if text_input(
+                    ui,
+                    &theme,
+                    &mut prefix,
+                    "高清修复/%date:yyyy-MM-dd%/ComfyUI",
+                    w,
+                )
+                .changed()
+                {
+                    changed = true;
+                }
+            });
+        }
+    });
+    if changed {
+        let base = &mut state.highres_tab.params.base;
+        base.sampler_name = sampler;
+        base.scheduler = scheduler;
+        base.filename_prefix = prefix;
+    }
+
+    ui.add_space(6.0);
+    let mut positive = state.highres_tab.params.base.positive_prompt.clone();
+    let mut negative = state.highres_tab.params.base.negative_prompt.clone();
+    let prompt_w = ((ui.available_width() - 14.0) / 2.0).max(160.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        field(ui, &theme, "正向提示词", |ui| {
+            if text_area(ui, &theme, &mut positive, "输入正向提示词", 4, prompt_w).changed()
+            {
+                changed = true;
+            }
+        });
+        field(ui, &theme, "反向提示词", |ui| {
+            if text_area(ui, &theme, &mut negative, "输入反向提示词", 4, prompt_w).changed()
+            {
+                changed = true;
+            }
+        });
+    });
+    if changed {
+        state.highres_tab.params.base.positive_prompt = positive;
+        state.highres_tab.params.base.negative_prompt = negative;
+    }
+
+    ui.add_space(8.0);
+    lora_list(ui, cx, state, &mut changed);
+
+    ui.add_space(8.0);
+    highres_controls(ui, cx, state, &options, &mut changed);
+
+    ui.add_space(8.0);
+    detailer_grid(ui, cx, state, &options, &mut changed);
+
+    if changed {
+        state.persist_highres_params();
+    }
+
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        let running = state.progress.running;
+        if button(
+            ui,
+            cx,
+            ButtonKind::Primary,
+            if running {
+                "生成中…"
+            } else {
+                "开始修复"
+            },
+            Some("ImageUp"),
+            !running,
+        )
+        .clicked()
+        {
+            state.start_highres_generation(&ctx);
+        }
+        if button(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            "添加 LoRA",
+            Some("Plus"),
+            true,
+        )
+        .clicked()
+        {
+            state
+                .highres_tab
+                .params
+                .base
+                .loras
+                .push(LoraSelection::new("", 1.0));
+            state.persist_highres_params();
+        }
+        if !state.highres_tab.status.is_empty() {
+            muted_label(ui, &theme, &state.highres_tab.status);
+        }
+    });
+
+    preset_modal(&ctx, cx, state, now);
+}
+
+fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
+    let theme = cx.theme.clone();
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+        cx.icon(ui, "ImageUp", rect, theme.accent());
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new("高清修复")
+                .font(fonts::bold(17.0))
+                .color(theme.text()),
+        );
+        ui.add_space(10.0);
+        let presets: Vec<Preset> = state
+            .default_tab
+            .presets
+            .iter()
+            .filter(|p| p.target == "highres")
+            .cloned()
+            .collect();
+        let mut selected = state.highres_tab.selected_preset.clone();
+        let mut options: Vec<(String, &str)> = vec![(String::new(), "暂无预设")];
+        for preset in &presets {
+            options.push((preset.id.clone(), preset.name.as_str()));
+        }
+        if select(ui, &theme, "highres-preset", &mut selected, &options, 160.0) {
+            state.highres_tab.selected_preset = selected.clone();
+        }
+        let mut apply = false;
+        let mut save = false;
+        let mut remove = false;
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            "应用",
+            Some("Play"),
+            !selected.is_empty(),
+        )
+        .clicked()
+        {
+            apply = true;
+        }
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            "保存",
+            Some("Save"),
+            true,
+        )
+        .clicked()
+        {
+            save = true;
+        }
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            "删除",
+            Some("Trash2"),
+            !selected.is_empty(),
+        )
+        .clicked()
+        {
+            remove = true;
+        }
+        if apply {
+            if let Some(preset) = presets.iter().find(|p| p.id == selected) {
+                if let Ok(parsed) = serde_json::from_value::<HighresParams>(preset.snapshot.clone())
+                {
+                    state.highres_tab.params = parsed;
+                    state.persist_highres_params();
+                    state
+                        .highres_tab
+                        .flash(format!("已应用预设「{}」", preset.name), now);
+                } else {
+                    state.highres_tab.flash("预设快照与高清修复参数不兼容", now);
+                }
+            }
+        }
+        if save {
+            state.highres_tab.preset_draft.clear();
+            state.highres_tab.preset_modal = Some(PresetModal::Save);
+        }
+        if remove {
+            if let Some(preset) = presets.iter().find(|p| p.id == selected) {
+                state.default_tab.presets.retain(|p| p.id != preset.id);
+                state.highres_tab.selected_preset.clear();
+                state.persist_presets();
+                state
+                    .highres_tab
+                    .flash(format!("已删除「{}」", preset.name), now);
+            }
+        }
+    });
+}
+
+fn img2img_row(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    ctx: &Context,
+    changed: &mut bool,
+) {
+    let theme = cx.theme.clone();
+    let mut img2img = state
+        .highres_tab
+        .params
+        .base
+        .img2img
+        .clone()
+        .unwrap_or_default();
+    let mut local_changed = false;
+    ui.horizontal(|ui| {
+        if checkbox(ui, &theme, &mut img2img.enabled, "图生图").changed() {
+            local_changed = true;
+        }
+        if img2img.enabled {
+            let name = if img2img.image_name.is_empty() {
+                "未选择参考图".to_owned()
+            } else {
+                img2img.image_name.clone()
+            };
+            muted_label(ui, &theme, &name);
+            if button_sized(
+                ui,
+                cx,
+                ButtonKind::Secondary,
+                ButtonSize::Sm,
+                "选择参考图",
+                Some("ImagePlus"),
+                true,
+            )
+            .clicked()
+            {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
+                    .pick_file()
+                {
+                    crate::screens::default::spawn_upload_reference(ctx, state, path);
+                }
+            }
+            let mut fit = img2img.fit.clone();
+            let options = [("stretch".to_owned(), "拉伸"), ("crop".to_owned(), "裁剪")];
+            if select(ui, &theme, "highres-i2i-fit", &mut fit, &options, 100.0) {
+                img2img.fit = fit;
+                local_changed = true;
+            }
+        }
+    });
+    if local_changed {
+        state.highres_tab.params.base.img2img = Some(img2img);
+        *changed = true;
+    }
+}
+
+fn lora_list(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: &mut bool) {
+    let theme = cx.theme.clone();
+    let mut loras = state.highres_tab.params.base.loras.clone();
+    let mut local_changed = false;
+    let mut remove: Option<usize> = None;
+    if loras.is_empty() {
+        muted_label(ui, &theme, "未添加 LoRA（点「添加 LoRA」）");
+    }
+    for (index, lora) in loras.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            if checkbox(ui, &theme, &mut lora.active, "").changed() {
+                local_changed = true;
+            }
+            if text_input(ui, &theme, &mut lora.name, "LoRA 名称", 220.0).changed() {
+                local_changed = true;
+            }
+            let mut strength = lora.strength as f32;
+            if slider_f32(ui, &theme, &mut strength, -2.0..=2.0, "强度", 150.0).changed() {
+                lora.strength = (strength as f64 * 100.0).round() / 100.0;
+                local_changed = true;
+            }
+            let mut clip = lora.clip_strength as f32;
+            if slider_f32(ui, &theme, &mut clip, -2.0..=2.0, "CLIP", 150.0).changed() {
+                lora.clip_strength = (clip as f64 * 100.0).round() / 100.0;
+                local_changed = true;
+            }
+            if button_sized(
+                ui,
+                cx,
+                ButtonKind::Ghost,
+                ButtonSize::Sm,
+                "移除",
+                Some("X"),
+                true,
+            )
+            .clicked()
+            {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        loras.remove(index);
+        local_changed = true;
+    }
+    if local_changed {
+        state.highres_tab.params.base.loras = loras;
+        *changed = true;
+    }
+}
+
+fn highres_controls(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    options: &crate::generation::Options,
+    changed: &mut bool,
+) {
+    let theme = cx.theme.clone();
+    let gap = 14.0;
+    let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(160.0);
+    let mut p = state.highres_tab.params.clone();
+    let mut local_changed = false;
+
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
+            field(ui, &theme, "同步基础 Seed", |ui| {
+                if checkbox(ui, &theme, &mut p.sync_highres_seed, "同步").changed() {
+                    local_changed = true;
+                }
+            });
+        }
+        1 => {
+            let mut seed = p.highres_seed as i64;
+            field(
+                ui,
+                &theme,
+                if p.randomize_highres_seed {
+                    "高修 seed（随机）"
+                } else {
+                    "高修 seed"
+                },
+                |ui| {
+                    let enabled = !p.sync_highres_seed && !p.randomize_highres_seed;
+                    ui.add_enabled_ui(enabled, |ui| {
+                        if number_input(ui, &theme, &mut seed, 0..=1_000_000_000, w).changed() {
+                            local_changed = true;
+                        }
+                    });
+                },
+            );
+            p.highres_seed = seed as f64;
+        }
+        _ => {
+            if !p.sync_highres_seed {
+                field(ui, &theme, "随机高修 seed", |ui| {
+                    if checkbox(ui, &theme, &mut p.randomize_highres_seed, "随机").changed() {
+                        local_changed = true;
+                    }
+                });
+            }
+        }
+    });
+
+    let mut upscale_method = p.upscale_method.clone();
+    let mut scale_by = p.scale_by;
+    let mut highres_steps = p.highres_steps;
+    let mut highres_cfg = p.highres_cfg;
+    let mut highres_denoise = p.highres_denoise;
+    let methods = options.upscale_methods.clone();
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
+            field(ui, &theme, "放大方法", |ui| {
+                let opts: Vec<(String, &str)> =
+                    methods.iter().map(|m| (m.clone(), m.as_str())).collect();
+                if select(ui, &theme, "highres-upscale", &mut upscale_method, &opts, w) {
+                    local_changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "放大倍率", |ui| {
+                if f64_slider(ui, &theme, &mut scale_by, 1.0..=8.0, w) {
+                    local_changed = true;
+                }
+            });
+        }
+        _ => {
+            field(ui, &theme, "高修步数", |ui| {
+                if number_input(ui, &theme, &mut highres_steps, 1..=200, w).changed() {
+                    local_changed = true;
+                }
+            });
+        }
+    });
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
+            field(ui, &theme, "高修 CFG", |ui| {
+                if f64_slider(ui, &theme, &mut highres_cfg, 0.0..=30.0, w) {
+                    local_changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "高修重绘", |ui| {
+                if f64_slider(ui, &theme, &mut highres_denoise, 0.0..=1.0, w) {
+                    local_changed = true;
+                }
+            });
+        }
+        _ => {}
+    });
+    if local_changed {
+        p.upscale_method = upscale_method;
+        p.scale_by = scale_by;
+        p.highres_steps = highres_steps;
+        p.highres_cfg = highres_cfg;
+        p.highres_denoise = highres_denoise;
+        state.highres_tab.params = p;
+        *changed = true;
+    }
+    let _ = cx;
+}
+
+fn detailer_grid(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    options: &crate::generation::Options,
+    changed: &mut bool,
+) {
+    let theme = cx.theme.clone();
+    let p = state.highres_tab.params.clone();
+    let mut local_changed = false;
+    let mut updated = p.clone();
+    let samplers = options.samplers.clone();
+    let schedulers = options.schedulers.clone();
+    let detectors = options.detectors.clone();
+    let mut panels: Vec<(&str, Option<&str>, DetailerParams)> = Vec::new();
+    if p.enable_segs_detailer {
+        panels.push(("全图修复参数", None, p.segs_detailer.clone()));
+    }
+    if p.enable_hand_detailer {
+        panels.push(("手部修复参数", Some("hand"), p.hand_detailer.clone()));
+    }
+    if p.enable_face_detailer {
+        panels.push(("脸部修复参数", Some("face"), p.face_detailer.clone()));
+    }
+    if p.enable_eyes_detailer {
+        panels.push(("眼部修复参数", Some("eyes"), p.eyes_detailer.clone()));
+    }
+    if p.enable_nsfw_detailer {
+        panels.push(("NSFW修复参数", Some("nsfw"), p.nsfw_detailer.clone()));
+    }
+    if panels.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    for (title, detector_key, mut detailer) in panels {
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+        let _ = rect;
+        ui.label(
+            egui::RichText::new(title)
+                .font(fonts::bold(13.0))
+                .color(theme.text()),
+        );
+        ui.add_space(4.0);
+        let gap = 12.0;
+        let col_w = ((ui.available_width() - gap) / 2.0).max(140.0);
+        if let Some(key) = detector_key {
+            let mut detector = match key {
+                "hand" => updated.hand_detector.clone(),
+                "face" => updated.face_detector.clone(),
+                "eyes" => updated.eyes_detector.clone(),
+                _ => updated.nsfw_detector.clone(),
+            };
+            field(ui, &theme, "检测器", |ui| {
+                let opts: Vec<(String, &str)> =
+                    detectors.iter().map(|d| (d.clone(), d.as_str())).collect();
+                if select(
+                    ui,
+                    &theme,
+                    ("highres-det", key),
+                    &mut detector,
+                    &opts,
+                    320.0,
+                ) {
+                    match key {
+                        "hand" => updated.hand_detector = detector.clone(),
+                        "face" => updated.face_detector = detector.clone(),
+                        "eyes" => updated.eyes_detector = detector.clone(),
+                        _ => updated.nsfw_detector = detector.clone(),
+                    }
+                    local_changed = true;
+                }
+            });
+        }
+        let mut guide = detailer.guide_size as i64;
+        let mut max_size = detailer.max_size as i64;
+        let mut steps = detailer.steps as i64;
+        let mut cfg = detailer.cfg;
+        let mut denoise = detailer.denoise;
+        let mut threshold = detailer.bbox_threshold;
+        let mut dilation = detailer.bbox_dilation as i64;
+        let mut feather = detailer.feather as i64;
+        let mut crop = detailer.bbox_crop_factor;
+        let mut sampler = detailer.sampler_name.clone();
+        let mut scheduler = detailer.scheduler.clone();
+        let mut prompt = detailer.prompt.clone().unwrap_or_default();
+        let row = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui, usize, f32)| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for col in 0..2 {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(col_w, 62.0), Sense::hover());
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(rect)
+                            .layout(Layout::top_down(Align::LEFT)),
+                    );
+                    add(&mut child, col, col_w);
+                }
+            });
+        };
+        row(ui, &mut |ui, col, w| match col {
+            0 => {
+                field(ui, &theme, "guide", |ui| {
+                    if number_input(ui, &theme, &mut guide, 64..=8192, w).changed() {
+                        local_changed = true;
+                    }
+                });
+            }
+            _ => {
+                field(ui, &theme, "max", |ui| {
+                    if number_input(ui, &theme, &mut max_size, 64..=8192, w).changed() {
+                        local_changed = true;
+                    }
+                });
+            }
+        });
+        row(ui, &mut |ui, col, w| match col {
+            0 => {
+                field(ui, &theme, "steps", |ui| {
+                    if number_input(ui, &theme, &mut steps, 1..=200, w).changed() {
+                        local_changed = true;
+                    }
+                });
+            }
+            _ => {
+                field(ui, &theme, "cfg", |ui| {
+                    if f64_slider(ui, &theme, &mut cfg, 0.0..=30.0, w) {
+                        local_changed = true;
+                    }
+                });
+            }
+        });
+        row(ui, &mut |ui, col, w| match col {
+            0 => {
+                field(ui, &theme, "denoise", |ui| {
+                    if f64_slider(ui, &theme, &mut denoise, 0.0..=1.0, w) {
+                        local_changed = true;
+                    }
+                });
+            }
+            _ => {
+                field(ui, &theme, "阈值", |ui| {
+                    if f64_slider(ui, &theme, &mut threshold, 0.0..=1.0, w) {
+                        local_changed = true;
+                    }
+                });
+            }
+        });
+        row(ui, &mut |ui, col, w| match col {
+            0 => {
+                field(ui, &theme, "扩张", |ui| {
+                    if number_input(ui, &theme, &mut dilation, 0..=512, w).changed() {
+                        local_changed = true;
+                    }
+                });
+            }
+            _ => {
+                field(ui, &theme, "羽化", |ui| {
+                    if number_input(ui, &theme, &mut feather, 0..=512, w).changed() {
+                        local_changed = true;
+                    }
+                });
+            }
+        });
+        row(ui, &mut |ui, col, w| {
+            if col == 0 {
+                field(ui, &theme, "裁剪系数", |ui| {
+                    if f64_slider(ui, &theme, &mut crop, 1.0..=10.0, w) {
+                        local_changed = true;
+                    }
+                });
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(col_w, 62.0), Sense::hover());
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(Layout::top_down(Align::LEFT)),
+            );
+            field(&mut child, &theme, "采样器", |ui| {
+                let opts: Vec<(String, &str)> =
+                    samplers.iter().map(|s| (s.clone(), s.as_str())).collect();
+                if select(
+                    ui,
+                    &theme,
+                    ("highres-d-sampler", title),
+                    &mut sampler,
+                    &opts,
+                    col_w,
+                ) {
+                    local_changed = true;
+                }
+            });
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(col_w, 62.0), Sense::hover());
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(Layout::top_down(Align::LEFT)),
+            );
+            field(&mut child, &theme, "调度器", |ui| {
+                let opts: Vec<(String, &str)> =
+                    schedulers.iter().map(|s| (s.clone(), s.as_str())).collect();
+                if select(
+                    ui,
+                    &theme,
+                    ("highres-d-scheduler", title),
+                    &mut scheduler,
+                    &opts,
+                    col_w,
+                ) {
+                    local_changed = true;
+                }
+            });
+        });
+        field(ui, &theme, "独立正向提示词", |ui| {
+            if text_area(
+                ui,
+                &theme,
+                &mut prompt,
+                "留空则继承全局正向提示词，输入空格则完全清空",
+                2,
+                ui.available_width(),
+            )
+            .changed()
+            {
+                local_changed = true;
+            }
+        });
+        detailer.guide_size = guide as f64;
+        detailer.max_size = max_size as f64;
+        detailer.steps = steps as f64;
+        detailer.cfg = cfg;
+        detailer.denoise = denoise;
+        detailer.bbox_threshold = threshold;
+        detailer.bbox_dilation = dilation as f64;
+        detailer.feather = feather as f64;
+        detailer.bbox_crop_factor = crop;
+        detailer.sampler_name = sampler;
+        detailer.scheduler = scheduler;
+        detailer.prompt = if prompt.is_empty() {
+            None
+        } else {
+            Some(prompt)
+        };
+        match detector_key {
+            Some("hand") => updated.hand_detailer = detailer,
+            Some("face") => updated.face_detailer = detailer,
+            Some("eyes") => updated.eyes_detailer = detailer,
+            Some("nsfw") => updated.nsfw_detailer = detailer,
+            _ => updated.segs_detailer = detailer,
+        }
+        ui.add_space(8.0);
+    }
+    if local_changed {
+        state.highres_tab.params = updated;
+        *changed = true;
+    }
+}
+
+fn preset_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
+    let Some(modal_kind) = state.highres_tab.preset_modal.clone() else {
+        return;
+    };
+    let theme = cx.theme.clone();
+    let title = match &modal_kind {
+        PresetModal::Save => "保存高清修复预设",
+        PresetModal::Rename(_) => "预设改名",
+    };
+    let mut draft = state.highres_tab.preset_draft.clone();
+    let (outcome, result) = modal(
+        ctx,
+        cx,
+        Id::unique("highres-preset-modal"),
+        title,
+        380.0,
+        |ui, cx| {
+            field(ui, &theme, "预设名称", |ui| {
+                text_input(ui, &theme, &mut draft, "输入预设名称", 320.0);
+            });
+            modal_actions(ui, |ui| {
+                if button(ui, cx, ButtonKind::Secondary, "取消", None, true).clicked() {
+                    return Some(false);
+                }
+                if button(ui, cx, ButtonKind::Primary, "确定", None, true).clicked() {
+                    return Some(true);
+                }
+                None
+            })
+        },
+    );
+    state.highres_tab.preset_draft = draft.clone();
+    let confirmed = outcome.closed && result.flatten() == Some(true) && !draft.trim().is_empty();
+    if outcome.closed {
+        state.highres_tab.preset_modal = None;
+    }
+    if confirmed {
+        let name = draft.trim().to_owned();
+        let snapshot = serde_json::to_value(&state.highres_tab.params).unwrap_or(Value::Null);
+        let now_ms = crate::screens::notes::now_ms();
+        let preset = Preset {
+            id: format!("preset-{now_ms}"),
+            name: name.clone(),
+            target: "highres".to_owned(),
+            snapshot,
+            created_at: now_ms,
+            updated_at: now_ms,
+        };
+        state.highres_tab.selected_preset = preset.id.clone();
+        state.default_tab.presets.push(preset);
+        state.persist_presets();
+        state
+            .highres_tab
+            .flash(format!("已保存预设「{name}」"), now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn job_meta_uses_scaled_size_and_synced_seed() {
+        let mut params = HighresParams {
+            base: xyz_core::workflow::BaseGenerationParams {
+                width: 832,
+                height: 1216,
+                seed: 42.0,
+                randomize_seed: false,
+                ..xyz_core::workflow::BaseGenerationParams::default()
+            },
+            scale_by: 1.5,
+            ..HighresParams::default()
+        };
+        let meta = highres_job_meta(&params);
+        assert_eq!(meta.label, "高清修复");
+        assert_eq!((meta.width, meta.height), (1248, 1824));
+        assert_eq!(meta.steps, 20);
+        assert_eq!(meta.seed, 42);
+        params.enable_upscale = false;
+        params.sync_highres_seed = false;
+        params.randomize_highres_seed = false;
+        params.highres_seed = 77.0;
+        let meta = highres_job_meta(&params);
+        assert_eq!((meta.width, meta.height), (832, 1216));
+        assert_eq!(meta.seed, 77);
+    }
+
+    #[test]
+    fn preset_snapshot_roundtrips_highres_params() {
+        let params = HighresParams {
+            enable_face_detailer: true,
+            face_detailer: DetailerParams {
+                denoise: 0.33,
+                ..DetailerParams::new(0.25)
+            },
+            scale_by: 2.0,
+            ..HighresParams::default()
+        };
+        let snapshot = serde_json::to_value(&params).unwrap();
+        let restored: HighresParams = serde_json::from_value(snapshot).unwrap();
+        assert_eq!(restored, params);
+        assert!(restored.enable_face_detailer);
+        assert_eq!(restored.face_detailer.denoise, 0.33);
+    }
+}

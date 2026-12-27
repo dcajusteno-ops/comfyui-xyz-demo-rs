@@ -161,9 +161,12 @@ impl XyzApp {
     fn handle_shortcuts(&mut self, ctx: &Context) {
         if self.modal.is_none() && self.state.lightbox.is_none() {
             let ctrl_enter = ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
-            if ctrl_enter && self.state.active_tab == TabId::Default && !self.state.progress.running
-            {
-                self.state.start_default_generation(ctx);
+            if ctrl_enter && !self.state.progress.running {
+                match self.state.active_tab {
+                    TabId::Default => self.state.start_default_generation(ctx),
+                    TabId::Highres => self.state.start_highres_generation(ctx),
+                    _ => {}
+                }
             }
         }
         if ctx.egui_wants_keyboard_input() || self.modal.is_some() {

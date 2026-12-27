@@ -373,7 +373,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`HighresGenerationPanel.tsx`、`DetailerControls.tsx`、`lib/detailerChain.ts`。
 - **产出**：`xyz-app::screens::generation::highres`。
 - **验收**：页签 3 验收点全过。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::workflow::{DetailerParams,HighresParams,append_detailer_chain,build_highres_prompt}` + `screens/highres.rs`；预设条仅应用/保存/删除，图生图无遮罩编辑器（见 PORT_DIFF P2-31/32）。
 
 ### S2.7 Anima 生图
 - **输入**：`AnimaGenerationPanel.tsx`、`lib/animaWorkflow.ts`、`useOptions` Anima 分支。

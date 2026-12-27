@@ -20,6 +20,7 @@ use crate::modals::{
     self, LauncherForm, LauncherTool, ModalsState, NotifierSettings, NOTIFIER_KEY, WELCOME_KEY,
 };
 use crate::screens::default::DefaultTabState;
+use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_PARAMS_KEY};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::wheel::{self as wheel_screen, WheelState, WHEEL_STATE_KEY};
 use crate::tabs::TabId;
@@ -204,6 +205,7 @@ pub struct AppState {
     pub notes: NotesState,
     pub wheel: WheelState,
     pub theme_panel: ThemePanelState,
+    pub highres_tab: HighresTabState,
     pub modals: ModalsState,
     pub notification_log: Vec<NotificationRecord>,
     pub pending_welcome: bool,
@@ -252,6 +254,7 @@ impl AppState {
             notes: NotesState::default(),
             wheel: WheelState::default(),
             theme_panel: ThemePanelState::default(),
+            highres_tab: HighresTabState::default(),
             modals: ModalsState::default(),
             notification_log: Vec::new(),
             pending_welcome: false,
@@ -306,6 +309,13 @@ impl AppState {
             if let Some(presets) = data.get("comfyui_presets") {
                 self.default_tab.load_presets(presets);
             }
+            if let Some(params) = data.get(HIGHRES_PARAMS_KEY) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<xyz_core::workflow::HighresParams>(params.clone())
+                {
+                    self.highres_tab.params = parsed;
+                }
+            }
             if let Some(wheel) = data.get(WHEEL_STATE_KEY) {
                 self.wheel.load_persisted(wheel);
             }
@@ -350,6 +360,39 @@ impl AppState {
         let params = self.default_tab.params.clone();
         let prompt = xyz_core::workflow::build_default_prompt(&params, &self.wildcards);
         let meta = crate::screens::default::default_job_meta(&params);
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "已进入队列".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    pub fn persist_highres_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.highres_tab.params) {
+            self.persist(HIGHRES_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn start_highres_generation(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let params = self.highres_tab.params.clone();
+        let prompt = xyz_core::workflow::build_highres_prompt(&params, &self.wildcards);
+        let meta = highres_screen::highres_job_meta(&params);
         self.progress = ProgressState {
             running: true,
             value: 0.0,

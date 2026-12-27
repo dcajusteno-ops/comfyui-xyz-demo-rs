@@ -873,6 +873,16 @@ fn insert_handwriting_node(
     params: &BaseGenerationParams,
     input_image: (String, i64),
 ) -> (String, i64) {
+    insert_handwriting_node_sized(prompt, params, input_image, params.width, params.height)
+}
+
+fn insert_handwriting_node_sized(
+    prompt: &mut ComfyPrompt,
+    params: &BaseGenerationParams,
+    input_image: (String, i64),
+    width: i64,
+    height: i64,
+) -> (String, i64) {
     let Some(hw) = params
         .draw_text
         .as_ref()
@@ -888,8 +898,8 @@ fn insert_handwriting_node(
         &hw.image_name,
         &hw.mask_name,
         input_image,
-        params.width,
-        params.height,
+        width,
+        height,
     )
 }
 
@@ -897,6 +907,16 @@ fn insert_watermark_node(
     prompt: &mut ComfyPrompt,
     params: &BaseGenerationParams,
     input_image: (String, i64),
+) -> (String, i64) {
+    insert_watermark_node_sized(prompt, params, input_image, params.width, params.height)
+}
+
+fn insert_watermark_node_sized(
+    prompt: &mut ComfyPrompt,
+    params: &BaseGenerationParams,
+    input_image: (String, i64),
+    width: i64,
+    height: i64,
 ) -> (String, i64) {
     let Some(wm) = params
         .draw_text
@@ -918,8 +938,8 @@ fn insert_watermark_node(
         &wm.image_name,
         &wm.mask_name,
         input_image,
-        params.width,
-        params.height,
+        width,
+        height,
     )
 }
 
@@ -1117,6 +1137,824 @@ pub fn build_default_prompt(
                     &params.filename_prefix,
                     "%date:yyyy-MM-dd%/ComfyUI",
                     params.filename_suffix.as_deref(),
+                ),
+            }),
+        ),
+    );
+    prompt
+}
+
+/* ------------------------------------------------------------------ *
+ * 高清修复工作流（对齐 buildHighresPrompt + detailerChain）
+ * ------------------------------------------------------------------ */
+
+fn num(value: f64) -> Value {
+    if value.fract() == 0.0 && value.abs() < 9.0e15 {
+        json!(value as i64)
+    } else {
+        json!(value)
+    }
+}
+
+fn default_guide_size() -> f64 {
+    1024.0
+}
+fn default_max_size() -> f64 {
+    1400.0
+}
+fn default_detailer_steps() -> f64 {
+    20.0
+}
+fn default_detailer_cfg() -> f64 {
+    7.0
+}
+fn default_feather() -> f64 {
+    5.0
+}
+fn default_bbox_threshold() -> f64 {
+    0.5
+}
+fn default_bbox_dilation() -> f64 {
+    10.0
+}
+fn default_bbox_crop_factor() -> f64 {
+    3.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailerParams {
+    #[serde(default = "default_guide_size")]
+    pub guide_size: f64,
+    #[serde(default = "default_max_size")]
+    pub max_size: f64,
+    #[serde(default = "default_detailer_steps")]
+    pub steps: f64,
+    #[serde(default = "default_detailer_cfg")]
+    pub cfg: f64,
+    #[serde(default)]
+    pub denoise: f64,
+    #[serde(default = "default_feather")]
+    pub feather: f64,
+    #[serde(default = "default_bbox_threshold")]
+    pub bbox_threshold: f64,
+    #[serde(default = "default_bbox_dilation")]
+    pub bbox_dilation: f64,
+    #[serde(default = "default_bbox_crop_factor")]
+    pub bbox_crop_factor: f64,
+    #[serde(default = "default_sampler")]
+    pub sampler_name: String,
+    #[serde(default = "default_scheduler")]
+    pub scheduler: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise_mask_feather: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiled_encode: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiled_decode: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inpaint_model: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sam_detection_hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sam_dilation: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sam_threshold: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sam_mask_hint_threshold: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sam_mask_hint_use_negative: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_size: Option<f64>,
+}
+
+impl DetailerParams {
+    pub fn new(denoise: f64) -> Self {
+        Self {
+            guide_size: default_guide_size(),
+            max_size: default_max_size(),
+            steps: default_detailer_steps(),
+            cfg: default_detailer_cfg(),
+            denoise,
+            feather: default_feather(),
+            bbox_threshold: default_bbox_threshold(),
+            bbox_dilation: default_bbox_dilation(),
+            bbox_crop_factor: default_bbox_crop_factor(),
+            sampler_name: default_sampler(),
+            scheduler: default_scheduler(),
+            prompt: None,
+            noise_mask_feather: None,
+            tiled_encode: None,
+            tiled_decode: None,
+            inpaint_model: None,
+            sam_detection_hint: None,
+            sam_dilation: None,
+            sam_threshold: None,
+            sam_mask_hint_threshold: None,
+            sam_mask_hint_use_negative: None,
+            drop_size: None,
+        }
+    }
+}
+
+impl Default for DetailerParams {
+    fn default() -> Self {
+        Self::new(0.25)
+    }
+}
+
+fn default_highres_upscale_method() -> String {
+    "nearest-exact".to_owned()
+}
+fn default_scale_by() -> f64 {
+    1.5
+}
+fn default_highres_seed() -> f64 {
+    43.0
+}
+fn default_highres_steps() -> i64 {
+    20
+}
+fn default_highres_cfg() -> f64 {
+    8.0
+}
+fn default_highres_denoise() -> f64 {
+    0.58
+}
+fn default_hand_detector() -> String {
+    "bbox/hand_yolov8s.pt".to_owned()
+}
+fn default_face_detector() -> String {
+    "bbox/face_yolov8m.pt".to_owned()
+}
+fn default_eyes_detector() -> String {
+    "bbox/Eyeful_v2-Individual.pt".to_owned()
+}
+fn default_nsfw_detector() -> String {
+    "segm/ntd11_anime_nsfw_segm_v5-variant1.pt".to_owned()
+}
+fn default_hand_detailer() -> DetailerParams {
+    DetailerParams::new(0.38)
+}
+fn default_face_detailer() -> DetailerParams {
+    DetailerParams::new(0.25)
+}
+fn default_eyes_detailer() -> DetailerParams {
+    DetailerParams::new(0.24)
+}
+fn default_nsfw_detailer() -> DetailerParams {
+    DetailerParams::new(0.3)
+}
+fn default_segs_detailer() -> DetailerParams {
+    let mut segs = DetailerParams::new(0.24);
+    segs.steps = 18.0;
+    segs.cfg = 6.0;
+    segs.guide_size = 512.0;
+    segs.max_size = 1024.0;
+    segs
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HighresParams {
+    #[serde(flatten)]
+    pub base: BaseGenerationParams,
+    #[serde(default = "default_true")]
+    pub enable_upscale: bool,
+    #[serde(default)]
+    pub enable_segs_detailer: bool,
+    #[serde(default)]
+    pub enable_hand_detailer: bool,
+    #[serde(default)]
+    pub enable_face_detailer: bool,
+    #[serde(default)]
+    pub enable_eyes_detailer: bool,
+    #[serde(default)]
+    pub enable_nsfw_detailer: bool,
+    #[serde(default = "default_highres_upscale_method")]
+    pub upscale_method: String,
+    #[serde(default = "default_scale_by")]
+    pub scale_by: f64,
+    #[serde(default = "default_highres_seed")]
+    pub highres_seed: f64,
+    #[serde(default = "default_true")]
+    pub sync_highres_seed: bool,
+    #[serde(default = "default_true")]
+    pub randomize_highres_seed: bool,
+    #[serde(default = "default_highres_steps")]
+    pub highres_steps: i64,
+    #[serde(default = "default_highres_cfg")]
+    pub highres_cfg: f64,
+    #[serde(default = "default_highres_denoise")]
+    pub highres_denoise: f64,
+    #[serde(default = "default_hand_detector")]
+    pub hand_detector: String,
+    #[serde(default = "default_face_detector")]
+    pub face_detector: String,
+    #[serde(default = "default_eyes_detector")]
+    pub eyes_detector: String,
+    #[serde(default = "default_nsfw_detector")]
+    pub nsfw_detector: String,
+    #[serde(default = "default_hand_detailer")]
+    pub hand_detailer: DetailerParams,
+    #[serde(default = "default_face_detailer")]
+    pub face_detailer: DetailerParams,
+    #[serde(default = "default_eyes_detailer")]
+    pub eyes_detailer: DetailerParams,
+    #[serde(default = "default_nsfw_detailer")]
+    pub nsfw_detailer: DetailerParams,
+    #[serde(default = "default_segs_detailer")]
+    pub segs_detailer: DetailerParams,
+}
+
+impl Default for HighresParams {
+    fn default() -> Self {
+        Self {
+            base: BaseGenerationParams {
+                filename_prefix: "高清修复/%date:yyyy-MM-dd%/ComfyUI".to_owned(),
+                ..BaseGenerationParams::default()
+            },
+            enable_upscale: true,
+            enable_segs_detailer: false,
+            enable_hand_detailer: false,
+            enable_face_detailer: false,
+            enable_eyes_detailer: false,
+            enable_nsfw_detailer: false,
+            upscale_method: default_highres_upscale_method(),
+            scale_by: default_scale_by(),
+            highres_seed: default_highres_seed(),
+            sync_highres_seed: true,
+            randomize_highres_seed: true,
+            highres_steps: default_highres_steps(),
+            highres_cfg: default_highres_cfg(),
+            highres_denoise: default_highres_denoise(),
+            hand_detector: default_hand_detector(),
+            face_detector: default_face_detector(),
+            eyes_detector: default_eyes_detector(),
+            nsfw_detector: default_nsfw_detector(),
+            hand_detailer: default_hand_detailer(),
+            face_detailer: default_face_detailer(),
+            eyes_detailer: default_eyes_detailer(),
+            nsfw_detailer: default_nsfw_detailer(),
+            segs_detailer: default_segs_detailer(),
+        }
+    }
+}
+
+pub struct DetailerStage<'a> {
+    pub key: &'static str,
+    pub detector: &'a str,
+    pub params: &'a DetailerParams,
+    pub detailer_title: &'a str,
+    pub detector_title: &'a str,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn face_detailer_node(
+    detailer: &DetailerParams,
+    image: Value,
+    model: Value,
+    clip: Value,
+    vae: Value,
+    positive: Value,
+    negative: Value,
+    detector_id: &str,
+    is_segm: bool,
+    sam_model: Option<Value>,
+    title: &str,
+) -> WfNode {
+    let mut inputs = serde_json::Map::new();
+    inputs.insert("image".to_owned(), image);
+    inputs.insert("model".to_owned(), model);
+    inputs.insert("clip".to_owned(), clip);
+    inputs.insert("vae".to_owned(), vae);
+    inputs.insert("guide_size".to_owned(), num(detailer.guide_size));
+    inputs.insert("guide_size_for".to_owned(), json!(true));
+    inputs.insert("max_size".to_owned(), num(detailer.max_size));
+    inputs.insert("seed".to_owned(), json!(resolve_seed(0.0, true)));
+    inputs.insert("steps".to_owned(), num(detailer.steps));
+    inputs.insert("cfg".to_owned(), num(detailer.cfg));
+    inputs.insert("sampler_name".to_owned(), json!(detailer.sampler_name));
+    inputs.insert("scheduler".to_owned(), json!(detailer.scheduler));
+    inputs.insert("positive".to_owned(), positive);
+    inputs.insert("negative".to_owned(), negative);
+    inputs.insert("denoise".to_owned(), num(detailer.denoise));
+    inputs.insert("feather".to_owned(), num(detailer.feather));
+    inputs.insert("noise_mask".to_owned(), json!(true));
+    inputs.insert("force_inpaint".to_owned(), json!(true));
+    inputs.insert("bbox_threshold".to_owned(), num(detailer.bbox_threshold));
+    inputs.insert("bbox_dilation".to_owned(), num(detailer.bbox_dilation));
+    inputs.insert(
+        "bbox_crop_factor".to_owned(),
+        num(detailer.bbox_crop_factor),
+    );
+    inputs.insert(
+        "sam_detection_hint".to_owned(),
+        json!(detailer
+            .sam_detection_hint
+            .clone()
+            .unwrap_or_else(|| "center-1".to_owned())),
+    );
+    inputs.insert(
+        "sam_dilation".to_owned(),
+        num(detailer.sam_dilation.unwrap_or(0.0)),
+    );
+    inputs.insert(
+        "sam_threshold".to_owned(),
+        num(detailer.sam_threshold.unwrap_or(0.93)),
+    );
+    inputs.insert("sam_bbox_expansion".to_owned(), json!(0));
+    inputs.insert(
+        "sam_mask_hint_threshold".to_owned(),
+        num(detailer.sam_mask_hint_threshold.unwrap_or(0.7)),
+    );
+    inputs.insert(
+        "sam_mask_hint_use_negative".to_owned(),
+        json!(detailer
+            .sam_mask_hint_use_negative
+            .clone()
+            .unwrap_or_else(|| "False".to_owned())),
+    );
+    inputs.insert(
+        "drop_size".to_owned(),
+        num(detailer.drop_size.unwrap_or(10.0)),
+    );
+    inputs.insert("bbox_detector".to_owned(), link(detector_id, 0));
+    inputs.insert(
+        "wildcard".to_owned(),
+        json!(detailer.prompt.clone().unwrap_or_default()),
+    );
+    inputs.insert("cycle".to_owned(), json!(1));
+    if let Some(value) = detailer.noise_mask_feather {
+        inputs.insert("noise_mask_feather".to_owned(), num(value));
+    }
+    if let Some(value) = detailer.tiled_encode {
+        inputs.insert("tiled_encode".to_owned(), json!(value));
+    }
+    if let Some(value) = detailer.tiled_decode {
+        inputs.insert("tiled_decode".to_owned(), json!(value));
+    }
+    if let Some(value) = detailer.inpaint_model {
+        inputs.insert("inpaint_model".to_owned(), json!(value));
+    }
+    if is_segm {
+        inputs.insert("segm_detector_opt".to_owned(), link(detector_id, 1));
+    } else if let Some(sam) = sam_model {
+        inputs.insert("sam_model_opt".to_owned(), sam);
+    }
+    WfNode {
+        class_type: "FaceDetailer".to_owned(),
+        inputs,
+        meta: Some(WfMeta {
+            title: title.to_owned(),
+        }),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn append_detailer_chain(
+    prompt: &mut ComfyPrompt,
+    stages: &[DetailerStage<'_>],
+    image: (String, i64),
+    model: Value,
+    diffusion_model: Value,
+    clip: Value,
+    vae: Value,
+    positive: Value,
+    negative: Value,
+    mut next_id: i64,
+    segs_mask_width: i64,
+    segs_mask_height: i64,
+    pre_diffused_model: bool,
+    leading_preview_title: Option<&str>,
+    already_previewed_refs: &[(String, i64)],
+) -> ((String, i64), i64) {
+    let mut current_image = image;
+    if let Some(title) = leading_preview_title {
+        let preview_id = next_id.to_string();
+        next_id += 1;
+        prompt.insert(
+            preview_id,
+            node(
+                "PreviewImage",
+                title,
+                json!({ "images": link(&current_image.0, current_image.1) }),
+            ),
+        );
+    }
+    let mut sam_model_id: Option<String> = None;
+    for stage in stages {
+        if !already_previewed_refs
+            .iter()
+            .any(|(id, _)| id == &current_image.0)
+        {
+            let preview_id = next_id.to_string();
+            next_id += 1;
+            prompt.insert(
+                preview_id,
+                node(
+                    "PreviewImage",
+                    &format!("进入{}前", stage.detailer_title),
+                    json!({ "images": link(&current_image.0, current_image.1) }),
+                ),
+            );
+        }
+        if stage.key == "segs" {
+            let p = stage.params;
+            let solid_id = next_id.to_string();
+            next_id += 1;
+            prompt.insert(
+                solid_id.clone(),
+                node(
+                    "SolidMask",
+                    "全图蒙版",
+                    json!({ "value": 1, "width": segs_mask_width, "height": segs_mask_height }),
+                ),
+            );
+            let mask_to_segs_id = next_id.to_string();
+            next_id += 1;
+            prompt.insert(
+                mask_to_segs_id.clone(),
+                node(
+                    "MaskToSEGS",
+                    "MASK to SEGS",
+                    json!({
+                        "combined": false,
+                        "crop_factor": 1,
+                        "bbox_fill": false,
+                        "drop_size": 10,
+                        "contour_fill": false,
+                        "mask": link(&solid_id, 0),
+                    }),
+                ),
+            );
+            let mut segs_model_ref = model.clone();
+            if !pre_diffused_model {
+                let diff_id = next_id.to_string();
+                next_id += 1;
+                prompt.insert(
+                    diff_id.clone(),
+                    node(
+                        "DifferentialDiffusion",
+                        "差异扩散",
+                        json!({ "strength": 1, "model": diffusion_model.clone() }),
+                    ),
+                );
+                segs_model_ref = link(&diff_id, 0);
+            }
+            let segs_detailer_id = next_id.to_string();
+            next_id += 1;
+            prompt.insert(
+                segs_detailer_id.clone(),
+                node(
+                    "DetailerForEach",
+                    stage.detailer_title,
+                    json!({
+                        "guide_size": num(p.guide_size),
+                        "guide_size_for": true,
+                        "max_size": num(p.max_size),
+                        "seed": resolve_seed(0.0, true),
+                        "steps": num(p.steps),
+                        "cfg": num(p.cfg),
+                        "sampler_name": p.sampler_name,
+                        "scheduler": p.scheduler,
+                        "denoise": num(p.denoise),
+                        "feather": num(p.feather),
+                        "noise_mask": true,
+                        "force_inpaint": true,
+                        "wildcard": p.prompt.clone().unwrap_or_default(),
+                        "cycle": 1,
+                        "inpaint_model": p.inpaint_model.unwrap_or(false),
+                        "noise_mask_feather": num(p.noise_mask_feather.unwrap_or(32.0)),
+                        "tiled_encode": p.tiled_encode.unwrap_or(false),
+                        "tiled_decode": p.tiled_decode.unwrap_or(false),
+                        "image": link(&current_image.0, current_image.1),
+                        "segs": link(&mask_to_segs_id, 0),
+                        "model": segs_model_ref,
+                        "clip": clip.clone(),
+                        "vae": vae.clone(),
+                        "positive": positive.clone(),
+                        "negative": negative.clone(),
+                    }),
+                ),
+            );
+            current_image = (segs_detailer_id, 0);
+            continue;
+        }
+        let detector_id = next_id.to_string();
+        next_id += 1;
+        let detailer_id = next_id.to_string();
+        next_id += 1;
+        prompt.insert(
+            detector_id.clone(),
+            node(
+                "UltralyticsDetectorProvider",
+                stage.detector_title,
+                json!({ "model_name": stage.detector }),
+            ),
+        );
+        let sam_model = if stage.detector.contains("segm") {
+            None
+        } else {
+            let id = sam_model_id.get_or_insert_with(|| {
+                let id = next_id.to_string();
+                next_id += 1;
+                prompt.insert(
+                    id.clone(),
+                    node(
+                        "SAMLoader",
+                        "SAM 加载器",
+                        json!({ "model_name": "sam_vit_b_01ec64.pth", "device_mode": "AUTO" }),
+                    ),
+                );
+                id
+            });
+            Some(link(id, 0))
+        };
+        let detailer_node = face_detailer_node(
+            stage.params,
+            link(&current_image.0, current_image.1),
+            model.clone(),
+            clip.clone(),
+            vae.clone(),
+            positive.clone(),
+            negative.clone(),
+            &detector_id,
+            stage.detector.contains("segm"),
+            sam_model,
+            stage.detailer_title,
+        );
+        prompt.insert(detailer_id.clone(), detailer_node);
+        current_image = (detailer_id, 0);
+    }
+    (current_image, next_id)
+}
+
+/// 高清修复工作流（对齐 `buildHighresPrompt`）。
+pub fn build_highres_prompt(
+    params: &HighresParams,
+    wildcards: &BTreeMap<String, Vec<String>>,
+) -> ComfyPrompt {
+    let base = &params.base;
+    let base_seed = resolve_seed(base.seed, base.randomize_seed);
+    let highres_seed = if params.sync_highres_seed {
+        base_seed
+    } else {
+        resolve_seed(params.highres_seed, params.randomize_highres_seed)
+    };
+    let positive_prompt = resolve_dynamic_prompt(&base.positive_prompt, base_seed, wildcards);
+    let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, base_seed, wildcards);
+
+    let mut prompt: ComfyPrompt = BTreeMap::new();
+    prompt.insert(
+        "1".to_owned(),
+        node(
+            "CheckpointLoaderSimple",
+            "Load Checkpoint",
+            json!({ "ckpt_name": base.checkpoint }),
+        ),
+    );
+    prompt.insert(
+        "2".to_owned(),
+        node(
+            "Lora Loader (LoraManager)",
+            "Lora Loader (LoraManager)",
+            json!({
+                "model": link("1", 0),
+                "clip": link("1", 1),
+                "text": build_lora_syntax(&base.loras, false),
+                "loras": build_lora_list(&base.loras),
+                "__lm_autocomplete_meta_text": { "version": 1, "textWidgetName": "text" },
+            }),
+        ),
+    );
+    prompt.insert(
+        "3".to_owned(),
+        node(
+            "CLIPTextEncode",
+            "正向提示词",
+            json!({ "clip": link("2", 1), "text": positive_prompt }),
+        ),
+    );
+    prompt.insert(
+        "4".to_owned(),
+        node(
+            "CLIPTextEncode",
+            "反向提示词",
+            json!({ "clip": link("2", 1), "text": negative_prompt }),
+        ),
+    );
+    prompt.insert(
+        "5".to_owned(),
+        node(
+            "EmptyLatentImage",
+            "空 Latent",
+            json!({
+                "width": base.width,
+                "height": base.height,
+                "batch_size": base.batch_size,
+            }),
+        ),
+    );
+    prompt.insert(
+        "6".to_owned(),
+        node(
+            "KSampler",
+            "基础采样",
+            sampler_inputs(
+                base,
+                link("2", 0),
+                link("3", 0),
+                link("4", 0),
+                link("5", 0),
+                base_seed,
+            ),
+        ),
+    );
+    prompt.insert(
+        "base_vae_decode".to_owned(),
+        node(
+            "VAEDecode",
+            "基础图像解码",
+            json!({ "samples": link("6", 0), "vae": link("1", 2) }),
+        ),
+    );
+
+    if let Some(latent) = img2img_latent(&mut prompt, base, link("1", 2)) {
+        prompt.remove("5");
+        if let Some(ksampler) = prompt.get_mut("6") {
+            ksampler
+                .inputs
+                .insert("latent_image".to_owned(), link(&latent.0, latent.1));
+        }
+    }
+
+    let enable_upscale = params.enable_upscale;
+    if enable_upscale {
+        prompt.insert(
+            "7".to_owned(),
+            node(
+                "LatentUpscaleBy",
+                "Latent 高清放大",
+                json!({
+                    "samples": link("6", 0),
+                    "upscale_method": params.upscale_method,
+                    "scale_by": num(params.scale_by),
+                }),
+            ),
+        );
+        prompt.insert(
+            "8".to_owned(),
+            node(
+                "KSampler",
+                "高清修复采样",
+                json!({
+                    "seed": highres_seed,
+                    "steps": params.highres_steps,
+                    "cfg": num(params.highres_cfg),
+                    "sampler_name": base.sampler_name,
+                    "scheduler": base.scheduler,
+                    "denoise": num(params.highres_denoise),
+                    "model": link("2", 0),
+                    "positive": link("3", 0),
+                    "negative": link("4", 0),
+                    "latent_image": link("7", 0),
+                }),
+            ),
+        );
+        prompt.insert(
+            "9".to_owned(),
+            node(
+                "VAEDecode",
+                "高清修复 VAE Decode",
+                json!({ "samples": link("8", 0), "vae": link("1", 2) }),
+            ),
+        );
+    }
+
+    let mut current_image: (String, i64) = if enable_upscale {
+        ("9".to_owned(), 0)
+    } else {
+        ("base_vae_decode".to_owned(), 0)
+    };
+    let mut next_id = 10;
+    let mut stages: Vec<DetailerStage<'_>> = Vec::new();
+    if params.enable_segs_detailer {
+        stages.push(DetailerStage {
+            key: "segs",
+            detector: &params.face_detector,
+            params: &params.segs_detailer,
+            detailer_title: "全图修复 (SEGS)",
+            detector_title: "全图检测器",
+        });
+    }
+    if params.enable_face_detailer {
+        stages.push(DetailerStage {
+            key: "face",
+            detector: &params.face_detector,
+            params: &params.face_detailer,
+            detailer_title: "脸部修复",
+            detector_title: "脸部检测器",
+        });
+    }
+    if params.enable_eyes_detailer {
+        stages.push(DetailerStage {
+            key: "eyes",
+            detector: &params.eyes_detector,
+            params: &params.eyes_detailer,
+            detailer_title: "眼部修复",
+            detector_title: "眼部检测器",
+        });
+    }
+    if params.enable_nsfw_detailer {
+        stages.push(DetailerStage {
+            key: "nsfw",
+            detector: &params.nsfw_detector,
+            params: &params.nsfw_detailer,
+            detailer_title: "NSFW修复",
+            detector_title: "NSFW检测器",
+        });
+    }
+    if params.enable_hand_detailer {
+        stages.push(DetailerStage {
+            key: "hand",
+            detector: &params.hand_detector,
+            params: &params.hand_detailer,
+            detailer_title: "手部修复",
+            detector_title: "手部检测器",
+        });
+    }
+    let scaled_width = if enable_upscale {
+        (base.width as f64 * params.scale_by).round() as i64
+    } else {
+        base.width
+    };
+    let scaled_height = if enable_upscale {
+        (base.height as f64 * params.scale_by).round() as i64
+    } else {
+        base.height
+    };
+    if !stages.is_empty() {
+        let leading = if enable_upscale {
+            "高清放大图像"
+        } else {
+            "基础生成图像"
+        };
+        let already = vec![("9".to_owned(), 0), ("base_vae_decode".to_owned(), 0)];
+        let (image, next) = append_detailer_chain(
+            &mut prompt,
+            &stages,
+            current_image,
+            link("2", 0),
+            link("2", 0),
+            link("2", 1),
+            link("1", 2),
+            link("3", 0),
+            link("4", 0),
+            next_id,
+            scaled_width,
+            scaled_height,
+            false,
+            Some(leading),
+            &already,
+        );
+        current_image = image;
+        next_id = next;
+    }
+
+    let compare_id = next_id.to_string();
+    next_id += 1;
+    prompt.insert(
+        compare_id,
+        node(
+            "Image Comparer (rgthree)",
+            "生成结果 对比",
+            json!({
+                "image_a": link("base_vae_decode", 0),
+                "image_b": link(&current_image.0, current_image.1),
+            }),
+        ),
+    );
+
+    let mut final_image = insert_draw_text_node(&mut prompt, base, current_image, next_id);
+    next_id += 2;
+    final_image =
+        insert_handwriting_node_sized(&mut prompt, base, final_image, scaled_width, scaled_height);
+    final_image =
+        insert_watermark_node_sized(&mut prompt, base, final_image, scaled_width, scaled_height);
+    prompt.insert(
+        next_id.to_string(),
+        node(
+            "SaveImage",
+            "Save Image",
+            json!({
+                "images": link(&final_image.0, final_image.1),
+                "filename_prefix": output_prefix(
+                    &base.filename_prefix,
+                    "高清修复/%date:yyyy-MM-dd%/ComfyUI",
+                    base.filename_suffix.as_deref(),
                 ),
             }),
         ),
@@ -1346,5 +2184,213 @@ mod tests {
             serde_json::from_value(json!({"checkpoint": "x"})).unwrap();
         assert_eq!(partial.width, 832);
         assert_eq!(partial.steps, 20);
+    }
+}
+
+#[cfg(test)]
+mod highres_tests {
+    use super::*;
+
+    fn params() -> HighresParams {
+        HighresParams {
+            base: BaseGenerationParams {
+                checkpoint: "model.safetensors".to_owned(),
+                positive_prompt: "1girl".to_owned(),
+                negative_prompt: "lowres".to_owned(),
+                seed: 123.0,
+                randomize_seed: false,
+                filename_prefix: "高清修复/%date:yyyy-MM-dd%/ComfyUI".to_owned(),
+                ..BaseGenerationParams::default()
+            },
+            ..HighresParams::default()
+        }
+    }
+
+    #[test]
+    fn highres_defaults_roundtrip() {
+        let defaults = HighresParams::default();
+        assert!(defaults.enable_upscale);
+        assert!(!defaults.enable_face_detailer);
+        assert_eq!(defaults.upscale_method, "nearest-exact");
+        assert_eq!(defaults.scale_by, 1.5);
+        assert_eq!(defaults.highres_steps, 20);
+        assert_eq!(defaults.highres_cfg, 8.0);
+        assert_eq!(defaults.highres_denoise, 0.58);
+        assert_eq!(defaults.face_detailer.denoise, 0.25);
+        assert_eq!(defaults.segs_detailer.steps, 18.0);
+        assert_eq!(defaults.segs_detailer.guide_size, 512.0);
+        assert_eq!(
+            defaults.base.filename_prefix,
+            "高清修复/%date:yyyy-MM-dd%/ComfyUI"
+        );
+        let value = serde_json::to_value(&defaults).unwrap();
+        assert_eq!(value["enableUpscale"], true);
+        assert_eq!(value["scaleBy"], 1.5);
+        assert_eq!(value["faceDetailer"]["guideSize"], 1024.0);
+        assert!(value["faceDetailer"].get("prompt").is_none());
+        let restored: HighresParams = serde_json::from_value(value).unwrap();
+        assert_eq!(restored, defaults);
+        let partial: HighresParams = serde_json::from_value(json!({"checkpoint": "x"})).unwrap();
+        assert_eq!(partial.base.checkpoint, "x");
+        assert!(partial.enable_upscale);
+        assert_eq!(partial.highres_cfg, 8.0);
+    }
+
+    #[test]
+    fn highres_prompt_upscale_structure() {
+        let prompt = build_highres_prompt(&params(), &BTreeMap::new());
+        assert_eq!(prompt["1"].class_type, "CheckpointLoaderSimple");
+        assert_eq!(prompt["2"].class_type, "Lora Loader (LoraManager)");
+        assert_eq!(prompt["3"].inputs["text"], "1girl");
+        assert_eq!(prompt["4"].inputs["text"], "lowres");
+        assert_eq!(prompt["6"].inputs["seed"], 123);
+        assert_eq!(prompt["6"].inputs["latent_image"], json!(["5", 0]));
+        assert_eq!(prompt["base_vae_decode"].class_type, "VAEDecode");
+        assert_eq!(prompt["7"].class_type, "LatentUpscaleBy");
+        assert_eq!(prompt["7"].inputs["scale_by"], 1.5);
+        assert_eq!(prompt["7"].inputs["upscale_method"], "nearest-exact");
+        assert_eq!(prompt["8"].class_type, "KSampler");
+        assert_eq!(prompt["8"].inputs["seed"], 123);
+        assert_eq!(prompt["8"].inputs["steps"], 20);
+        assert_eq!(prompt["8"].inputs["cfg"], 8);
+        assert_eq!(prompt["8"].inputs["denoise"], 0.58);
+        assert_eq!(prompt["8"].inputs["latent_image"], json!(["7", 0]));
+        assert_eq!(prompt["9"].class_type, "VAEDecode");
+        assert_eq!(prompt["10"].class_type, "Image Comparer (rgthree)");
+        assert_eq!(
+            prompt["10"].inputs["image_a"],
+            json!(["base_vae_decode", 0])
+        );
+        assert_eq!(prompt["10"].inputs["image_b"], json!(["9", 0]));
+        assert_eq!(prompt["13"].class_type, "SaveImage");
+        assert_eq!(prompt["13"].inputs["images"], json!(["9", 0]));
+        assert!(prompt["13"].inputs["filename_prefix"]
+            .as_str()
+            .unwrap()
+            .starts_with("高清修复/"));
+        assert_eq!(prompt.len(), 12);
+    }
+
+    #[test]
+    fn highres_prompt_without_upscale_skips_upscale_nodes() {
+        let mut p = params();
+        p.enable_upscale = false;
+        let prompt = build_highres_prompt(&p, &BTreeMap::new());
+        assert!(!prompt.contains_key("7"));
+        assert!(!prompt.contains_key("8"));
+        assert!(!prompt.contains_key("9"));
+        assert_eq!(
+            prompt["10"].inputs["image_b"],
+            json!(["base_vae_decode", 0])
+        );
+        assert_eq!(prompt["13"].inputs["images"], json!(["base_vae_decode", 0]));
+    }
+
+    #[test]
+    fn highres_detailer_chain_orders_stages_and_allocates_ids() {
+        let mut p = params();
+        p.enable_face_detailer = true;
+        p.enable_hand_detailer = true;
+        let prompt = build_highres_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["10"].class_type, "PreviewImage");
+        assert_eq!(prompt["10"].meta.as_ref().unwrap().title, "高清放大图像");
+        assert_eq!(prompt["11"].class_type, "UltralyticsDetectorProvider");
+        assert_eq!(prompt["11"].inputs["model_name"], "bbox/face_yolov8m.pt");
+        assert_eq!(prompt["12"].class_type, "FaceDetailer");
+        assert_eq!(prompt["12"].inputs["bbox_detector"], json!(["11", 0]));
+        assert_eq!(prompt["12"].inputs["sam_model_opt"], json!(["13", 0]));
+        assert_eq!(prompt["12"].inputs["guide_size"], 1024);
+        assert_eq!(prompt["12"].inputs["denoise"], 0.25);
+        assert_eq!(prompt["12"].inputs["wildcard"], "");
+        assert_eq!(prompt["13"].class_type, "SAMLoader");
+        assert_eq!(prompt["14"].class_type, "PreviewImage");
+        assert_eq!(prompt["14"].meta.as_ref().unwrap().title, "进入手部修复前");
+        assert_eq!(prompt["15"].inputs["model_name"], "bbox/hand_yolov8s.pt");
+        assert_eq!(prompt["16"].class_type, "FaceDetailer");
+        assert_eq!(prompt["16"].inputs["image"], json!(["12", 0]));
+        assert_eq!(prompt["16"].inputs["sam_model_opt"], json!(["13", 0]));
+        assert_eq!(prompt["17"].class_type, "Image Comparer (rgthree)");
+        assert_eq!(prompt["17"].inputs["image_b"], json!(["16", 0]));
+        assert_eq!(prompt["20"].class_type, "SaveImage");
+        assert_eq!(prompt["20"].inputs["images"], json!(["16", 0]));
+    }
+
+    #[test]
+    fn highres_segs_stage_uses_diffusion_and_scaled_mask() {
+        let mut p = params();
+        p.enable_segs_detailer = true;
+        let prompt = build_highres_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["11"].class_type, "SolidMask");
+        assert_eq!(prompt["11"].inputs["width"], 1248);
+        assert_eq!(prompt["11"].inputs["height"], 1824);
+        assert_eq!(prompt["12"].class_type, "MaskToSEGS");
+        assert_eq!(prompt["13"].class_type, "DifferentialDiffusion");
+        assert_eq!(prompt["14"].class_type, "DetailerForEach");
+        assert_eq!(prompt["14"].inputs["model"], json!(["13", 0]));
+        assert_eq!(prompt["14"].inputs["segs"], json!(["12", 0]));
+        assert_eq!(prompt["14"].inputs["steps"], 18);
+        assert_eq!(prompt["14"].inputs["cfg"], 6);
+        assert_eq!(prompt["14"].inputs["guide_size"], 512);
+        assert_eq!(prompt["14"].inputs["noise_mask_feather"], 32);
+        assert_eq!(prompt["15"].class_type, "Image Comparer (rgthree)");
+        assert_eq!(prompt["15"].inputs["image_b"], json!(["14", 0]));
+    }
+
+    #[test]
+    fn highres_layers_use_scaled_size() {
+        let mut p = params();
+        let draw = DrawTextParams {
+            enabled: true,
+            text: "hello".to_owned(),
+            handwriting: Some(HandwritingParams {
+                enabled: true,
+                image_name: "hw.png".to_owned(),
+                mask_name: "hw_mask.png".to_owned(),
+            }),
+            watermark: Some(WatermarkBakeConfig {
+                enabled: true,
+                image_name: "wm.png".to_owned(),
+                mask_name: "wm_mask.png".to_owned(),
+                text: "wm".to_owned(),
+            }),
+            ..DrawTextParams::default()
+        };
+        p.base.draw_text = Some(draw);
+        let prompt = build_highres_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["11"].class_type, "DrawTextAdvanced");
+        assert_eq!(prompt["11"].inputs["width"], 832);
+        assert_eq!(prompt["11"].inputs["img_composite"], json!(["9", 0]));
+        assert_eq!(prompt["hw_scale"].inputs["width"], 1248);
+        assert_eq!(prompt["hw_scale"].inputs["height"], 1824);
+        assert_eq!(prompt["wm_scale"].inputs["width"], 1248);
+        assert_eq!(prompt["wm_scale"].inputs["height"], 1824);
+        assert_eq!(prompt["13"].inputs["images"], json!(["wm_mix", 0]));
+    }
+
+    #[test]
+    fn highres_img2img_replaces_latent() {
+        let mut p = params();
+        p.base.img2img = Some(Img2ImgParams {
+            enabled: true,
+            image_name: "ref.png".to_owned(),
+            ..Img2ImgParams::default()
+        });
+        let prompt = build_highres_prompt(&p, &BTreeMap::new());
+        assert!(!prompt.contains_key("5"));
+        assert_eq!(prompt["6"].inputs["latent_image"], json!(["i2i_encode", 0]));
+        assert_eq!(prompt["7"].inputs["samples"], json!(["6", 0]));
+    }
+
+    #[test]
+    fn highres_seed_sync_and_randomize() {
+        let mut p = params();
+        p.sync_highres_seed = false;
+        p.randomize_highres_seed = false;
+        p.highres_seed = 77.0;
+        let prompt = build_highres_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["8"].inputs["seed"], 77);
+        p.sync_highres_seed = true;
+        let prompt = build_highres_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["8"].inputs["seed"], 123);
     }
 }
