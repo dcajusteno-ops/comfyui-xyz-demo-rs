@@ -22,7 +22,7 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
 
 - **Phase 0（基线/夹具/令牌/视觉 Gate）**：✅ 完成。
 - **Phase 1（Rust 后端 + WebView2 壳，S1.0–S1.12）**：✅ 完成。Go 后端全部路由/反代/NoobAI 服务/手机联动/图片管理器已用 Rust 重写并对拍（NoobAI 177/177、路由/媒体/手机等对拍全过）；Go 测试 125 条映射；54 条 Playwright E2E 全绿；release exe 约 98 MB；桌面空载宿主 16.9 MB WS / 9.3 MB Private。
-- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.14、S2.18、S2.20、S2.22、S2.23**：
+- **Phase 2（egui 原生 UI，S2.1–S2.24）**：进行中，已完成 **S2.1–S2.15、S2.18、S2.20、S2.22、S2.23**：
   - S2.1 设计系统（`xyz-ui::{theme,glass,widgets}` + `xyz-media` 纹理 LRU/解码）；
   - S2.2 外壳（侧栏三组/折叠/数字键、顶栏、进度条、工作区 + 输出面板、连接遮罩、主题面板、toast、ui-state、壁纸与 DWM 跟随）；
   - S2.3 生成核心（`xyz-core::workflow` + `xyz-app::generation`：提交/WS 进度/预览/history 解析）；
@@ -39,6 +39,7 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
   - S2.10 XYZ 控制器页签（`xyz-core::xyz` 轴解析/笛卡尔组合/patch 合并/四目标分发、组合预览与排除、顺序队列/中断/重试/重跑、智能复盘评分与回填、JSON 与网格 PNG 导出、帮助弹窗）。
   - S2.11 图片识别页签（`xyz-core::tagging` WD14/CL 单图与批量工作流、`append_prompt_text` 去重追加；WD 单图/CL 单图/CL 批量/WD 批量/手机同步 5 tab、FolderField 目录浏览、手机任务卡与二维码连接弹窗、批量顺序队列、应用到工作流）。
   - S2.12 LoRA 管理页签（`xyz-core::lora_manager` + `xyz-core::translation`；LoRA/Embedding 切换、文件夹树、筛选、无限滚动卡片网格、详情弹窗（使用语法/触发词/配方/示例媒体）、设置弹窗（基本设置/翻译设置））。
+  - S2.15 Anima 词库页签（`xyz-core::anima_library`；画廊/拼接台/抽卡/Danbooru 四视图，40,600 画师 + 8,000 角色 + 服装/背景/姿势按需加载，画师快取、随机抽卡、Danbooru 随机图与参考图）。
   - S2.18 NoobAI 抽取页签（服务状态卡、系统浏览器打开带主题参数、复制地址、重新检测）。
   - S2.23 外置图片管理页（9124）与手机页（`#/mobile-tag`）验证通过（Rust 服务端继续发这两套网页）。
   - 桌面模式默认走 egui 原生界面（`DSH_UI=webview` 可回退 Phase 1 WebView2 壳）；`--web` 模式保留 React 前端。

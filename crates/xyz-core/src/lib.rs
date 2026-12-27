@@ -3,6 +3,7 @@
 //! 模块划分见 `docs/RUST_REWRITE_PLAN.md` §5.1。
 
 pub mod anima;
+pub mod anima_library;
 pub mod exampleimages;
 pub mod gojson;
 pub mod gopath;

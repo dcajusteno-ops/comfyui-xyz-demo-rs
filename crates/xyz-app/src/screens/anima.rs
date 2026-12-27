@@ -658,13 +658,7 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         )
         .clicked()
         {
-            state.anima_tab.flash("Anima 词库尚未迁移（S2.15）", now);
-            state.push_toast(
-                xyz_ui::widgets::ToastKind::Info,
-                "Anima 词库",
-                "该页签将在后续切片迁移到原生界面",
-                now,
-            );
+            state.switch_tab(&ctx, crate::tabs::TabId::AnimaLibrary);
         }
         if button(ui, cx, ButtonKind::Secondary, "造型台", Some("Shirt"), true).clicked() {
             state.anima_tab.flash("Anima 造型台尚未迁移（S2.16）", now);

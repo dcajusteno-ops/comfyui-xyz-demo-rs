@@ -9,6 +9,7 @@ use crate::state::AppState;
 use crate::tabs::TabId;
 
 pub mod anima;
+pub mod anima_library;
 pub mod default;
 pub mod highres;
 pub mod lora;
@@ -26,6 +27,7 @@ pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: T
     let mut cx = UiCtx::new(&theme, icons);
     match tab {
         TabId::Anima => anima::show(ui, &mut cx, state),
+        TabId::AnimaLibrary => anima_library::show(ui, &mut cx, state),
         TabId::Default => default::show(ui, &mut cx, state),
         TabId::Highres => highres::show(ui, &mut cx, state),
         TabId::Loras => lora::show(ui, &mut cx, state),

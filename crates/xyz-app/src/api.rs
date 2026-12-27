@@ -168,6 +168,50 @@ impl LocalApi {
             .map_err(|err| err.to_string())
     }
 
+    /// 取外部 URL 并返回 (状态码, 响应体)；仅放行 http/https。
+    pub fn get_url_status(&self, url: &str, timeout_secs: u64) -> Result<(u16, Vec<u8>), String> {
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err("仅支持 http/https 地址".to_owned());
+        }
+        let resp = self
+            .client
+            .get(url)
+            .timeout(Duration::from_secs(timeout_secs))
+            .send()
+            .map_err(|err| err.to_string())?;
+        let status = resp.status().as_u16();
+        let bytes = resp
+            .bytes()
+            .map(|b| b.to_vec())
+            .map_err(|err| err.to_string())?;
+        Ok((status, bytes))
+    }
+
+    /// 取外部 JSON 接口（Danbooru）：带 `Accept: application/json`，沿用 reqwest 默认 UA。
+    pub fn get_json_url_status(
+        &self,
+        url: &str,
+        timeout_secs: u64,
+    ) -> Result<(u16, Vec<u8>), String> {
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err("仅支持 http/https 地址".to_owned());
+        }
+        let resp = self
+            .client
+            .get(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "reqwest/0.12.28")
+            .timeout(Duration::from_secs(timeout_secs))
+            .send()
+            .map_err(|err| err.to_string())?;
+        let status = resp.status().as_u16();
+        let bytes = resp
+            .bytes()
+            .map(|b| b.to_vec())
+            .map_err(|err| err.to_string())?;
+        Ok((status, bytes))
+    }
+
     /// 取外部 URL（壁纸 `kind=url`）：仅放行 http/https。
     pub fn get_external_bytes(&self, url: &str) -> Result<Vec<u8>, String> {
         if !(url.starts_with("http://") || url.starts_with("https://")) {

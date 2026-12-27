@@ -164,6 +164,13 @@
 | P2-74 | LoraChips 卡片式选择器 | 未替换现有生成页签的 LoRA 行编辑（默认/多人/高修/Anima/三视图仍用行编辑），LoRA 管理页提供 6 个插入按钮 | 近似（记录） |
 | P2-75 | LoraOperationModal 运维操作 | move/delete/bulk/duplicates/updates/doctor/download/civitai 拉取等运维操作无 UI 入口未迁移；已迁移列表/详情/示例图拉取/触发词读取·提取·保存/配方/重命名/设置 | 待补齐（记录） |
 | P2-76 | 外链图片与失败缓存 | `ensure_image` 支持 http(s) 外链（Civitai 预览等）；HTTP 404/400 记入 `failed_images` 不再重试，避免重试风暴 | 近似（记录） |
+| P2-77 | Anima 词库数据加载 | 原生端从内嵌 dist 直接解析 `data/anima/*.json`（不经 HTTP）；按视图/分区只保留当前所需子库，离开页签释放全部（manifest 除外），重新进入时重新解析；画廊只为当前页物化卡片，4 万画师用索引过滤/排序 | 近似（记录） |
+| P2-78 | Anima 画廊排序 | 名称排序用「小写字典序 + 原串」近似 `Intl.Collator("zh-Hans", {numeric:true})`（中文/数字混排顺序可能与浏览器略有差异）；热度排序与随机排序一致 | 近似（记录） |
+| P2-79 | Anima 画廊缩略图 | 远程缩略图（blobs.animadex.net / jsDelivr）走 `ensure_image` 外链加载，失败或超时显示占位图标（不重试）；未迁移前端 8 秒超时转占位逻辑（由 20 秒请求超时 + 失败缓存覆盖） | 近似（记录） |
+| P2-80 | Anima 抽卡随机源 | mulberry32 与前端逐位一致（同种子同结果）；`random_seed` 用进程随机源生成 31 位非负整数 | 近似（记录） |
+| P2-81 | Danbooru 请求 | 原生端用 reqwest 直连 `danbooru.donmai.us/posts.json`（`Accept: application/json` + `User-Agent: reqwest/0.12.28`，Cloudflare 对其它 UA 回 403）；429/5xx/网络错误重试 3 次（600ms×attempt），422 立即失败；图片经本地 `/xyz/anima/image` 代理加载，失败按候选档位回退 | 近似（记录） |
+| P2-82 | Anima 拼接台/抽卡布局 | 宽屏两列（拼接台右栏 340px、抽卡左栏 430px、Danbooru 左栏 380px），<1180px 堆叠；右侧预览不吸顶（随页面滚动）；「送入工作台」写入 `comfyui_workbench` 并切到工作台页签（S2.17 落地界面） | 近似（记录） |
+| P2-83 | Anima 词库截图钩子 | 新增 `XYZ_SHOTS_ANIMA_VIEW/SECTION/SEARCH/COMPOSER/GACHA/DANBOORU` 环境变量用于截图种子；`TabId::AnimaLibrary` 截图等待帧上限 600（等待远程缩略图/代理图） | 近似（记录） |
 
 ## 4. 工程备注
 

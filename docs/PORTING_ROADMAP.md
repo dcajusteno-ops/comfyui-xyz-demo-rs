@@ -428,7 +428,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 - **输入**：`components/features/AnimaLibrary/*`、`lib/anima/*`、`useAnimaData.ts`、`useAnimaComposer.ts`、`public/data/anima/`（6.7 MB）。
 - **产出**：`xyz-app::screens::anima` + `xyz-core::anima`。
 - **验收**：页签 7 验收点全过；数据按需加载；内存达标。
-- **状态**：⏳ 待开始。
+- **状态**：✅ 完成（2026-12-27）：`xyz-core::anima_library` + `screens/anima_library.rs`；画廊/拼接台/抽卡/Danbooru 四视图；数据按需从内嵌 dist 读取、离开页签释放、画廊索引式过滤（不物化 4 万卡片）；见 PORT_DIFF P2-77–P2-83。
 
 ### S2.16 Anima 造型台
 - **输入**：`components/features/Wardrobe/*`（18 个组件）、`lib/wardrobe/*`（约 6,000+ 行）、`useWardrobe.ts`（540）、`useWardrobeData.ts`、`public/data/wardrobe/`（50 MB）。

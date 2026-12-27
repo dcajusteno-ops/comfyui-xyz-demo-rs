@@ -20,6 +20,10 @@ use crate::modals::{
     self, LauncherForm, LauncherTool, ModalsState, NotifierSettings, NOTIFIER_KEY, WELCOME_KEY,
 };
 use crate::screens::anima::{self as anima_screen, AnimaTabState, ANIMA_PARAMS_KEY};
+use crate::screens::anima_library::{
+    AnimaDataPayload, AnimaGachaOutcome, AnimaLibraryState, ANIMA_COMPOSER_KEY, ANIMA_DANBOORU_KEY,
+    ANIMA_FAVORITES_KEY, ANIMA_GACHA_KEY, ANIMA_GALLERY_KEY, WORKBENCH_KEY,
+};
 use crate::screens::default::DefaultTabState;
 use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_PARAMS_KEY};
 use crate::screens::lora::{
@@ -268,6 +272,13 @@ pub enum AppEvent {
         result: Result<LoraManagerSettings, String>,
         translation: xyz_core::translation::TranslationSettings,
     },
+    AnimaData {
+        kind: xyz_core::anima_library::AnimaDataKind,
+        result: Result<AnimaDataPayload, String>,
+    },
+    AnimaGachaDone(Result<Box<AnimaGachaOutcome>, String>),
+    AnimaDanbooruDone(Result<xyz_core::anima_library::DanbooruSnapshot, String>),
+    AnimaDanbooruUploaded(Result<String, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -321,6 +332,8 @@ pub struct AppState {
     pub xyz_queue: XyzQueueState,
     pub tagging_tab: TaggingTabState,
     pub lora_tab: LoraTabState,
+    pub anima_library: AnimaLibraryState,
+    pub workbench: xyz_core::anima_library::AnimaComposerState,
     pub noobai: NoobaiState,
     pub text_tab: TextTabState,
     pub modals: ModalsState,
@@ -380,6 +393,8 @@ impl AppState {
             xyz_queue: XyzQueueState::default(),
             tagging_tab: TaggingTabState::default(),
             lora_tab: LoraTabState::default(),
+            anima_library: AnimaLibraryState::default(),
+            workbench: xyz_core::anima_library::AnimaComposerState::default(),
             noobai: NoobaiState::default(),
             text_tab: TextTabState::default(),
             modals: ModalsState::default(),
@@ -531,6 +546,27 @@ impl AppState {
                     .map(str::to_owned)
                     .collect();
             }
+            if let Some(value) = data.get(ANIMA_GALLERY_KEY) {
+                self.anima_library.gallery =
+                    xyz_core::anima_library::normalize_gallery_state(value);
+            }
+            if let Some(value) = data.get(ANIMA_FAVORITES_KEY) {
+                self.anima_library.favorites = xyz_core::anima_library::normalize_favorites(value);
+            }
+            if let Some(value) = data.get(ANIMA_COMPOSER_KEY) {
+                self.anima_library.composer =
+                    xyz_core::anima_library::normalize_composer_state(value);
+            }
+            if let Some(value) = data.get(ANIMA_GACHA_KEY) {
+                self.anima_library.gacha = xyz_core::anima_library::normalize_gacha_state(value);
+            }
+            if let Some(value) = data.get(ANIMA_DANBOORU_KEY) {
+                self.anima_library.danbooru =
+                    xyz_core::anima_library::normalize_danbooru_state(value);
+            }
+            if let Some(value) = data.get(WORKBENCH_KEY) {
+                self.workbench = xyz_core::anima_library::normalize_composer_state(value);
+            }
         }
         self.ui_state_loaded = true;
         let api = self.api.clone();
@@ -547,6 +583,21 @@ impl AppState {
                 .unwrap_or_default();
             AppEvent::Wildcards(map)
         });
+    }
+
+    /// 切换页签（与 `XyzApp::set_tab` 同语义：离开记事本落盘、进入记事本拉取）。
+    pub fn switch_tab(&mut self, ctx: &Context, tab: TabId) {
+        if self.active_tab == tab {
+            return;
+        }
+        if self.active_tab == TabId::Notes {
+            self.leave_notes(ctx);
+        }
+        self.active_tab = tab;
+        self.persist(KEY_ACTIVE_TAB, Value::String(tab.id().to_owned()));
+        if tab == TabId::Notes {
+            self.open_notes(ctx);
+        }
     }
 
     pub fn persist_default_params(&mut self) {
@@ -2077,7 +2128,13 @@ impl AppState {
         let key = path.to_owned();
         std::thread::spawn(move || {
             let bytes = if key.starts_with("http://") || key.starts_with("https://") {
-                api.get_external_bytes(&key)
+                api.get_url_status(&key, 20).and_then(|(status, bytes)| {
+                    if (200..300).contains(&status) {
+                        Ok(bytes)
+                    } else {
+                        Err(format!("{key} HTTP {status}"))
+                    }
+                })
             } else {
                 api.get_bytes(&key)
             };
@@ -2694,10 +2751,15 @@ impl AppState {
                         self.textures.insert(ctx, &key, image);
                     }
                     Err(err) => {
-                        if err.contains("HTTP 404") || err.contains("HTTP 400") {
+                        let external = key.starts_with("http://")
+                            || key.starts_with("https://")
+                            || key.starts_with("/xyz/anima/image");
+                        if external || err.contains("HTTP 404") || err.contains("HTTP 400") {
                             self.failed_images.insert(key.clone());
                         }
-                        self.push_toast(ToastKind::Error, "图片加载失败", err, now);
+                        if !external {
+                            self.push_toast(ToastKind::Error, "图片加载失败", err, now);
+                        }
                     }
                 }
             }
@@ -2848,6 +2910,12 @@ impl AppState {
             | AppEvent::LoraPullOne { .. }
             | AppEvent::LoraSettingsLoaded(_)
             | AppEvent::LoraSettingsSaved { .. }) => self.handle_lora_event(ctx, event, now),
+            event @ (AppEvent::AnimaData { .. }
+            | AppEvent::AnimaGachaDone(_)
+            | AppEvent::AnimaDanbooruDone(_)
+            | AppEvent::AnimaDanbooruUploaded(_)) => {
+                self.handle_anima_library_event(ctx, event, now)
+            }
             AppEvent::Wildcards(map) => self.wildcards = map,
             AppEvent::NotesLoaded(result) => self.handle_notes_loaded(result, now),
             AppEvent::NotesSaved {

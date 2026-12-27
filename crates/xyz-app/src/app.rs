@@ -23,8 +23,8 @@ use xyz_ui::widgets::{
 use crate::api::{spawn_connection_monitor, spawn_task};
 use crate::screens;
 use crate::state::{
-    AppEvent, AppState, ConnectionStatus, KEY_ACTIVE_TAB, KEY_SIDEBAR_COLLAPSED,
-    KEY_SIDEBAR_GROUPS, KEY_WATERMARK_AUTO,
+    AppEvent, AppState, ConnectionStatus, KEY_SIDEBAR_COLLAPSED, KEY_SIDEBAR_GROUPS,
+    KEY_WATERMARK_AUTO,
 };
 use crate::tabs::{TabId, DIGIT_TABS, NAV_GROUPS};
 
@@ -163,19 +163,7 @@ impl XyzApp {
     }
 
     fn set_tab(&mut self, ctx: &Context, tab: TabId) {
-        if self.state.active_tab != tab {
-            if self.state.active_tab == TabId::Notes {
-                self.state.leave_notes(ctx);
-            }
-            self.state.active_tab = tab;
-            self.state.persist(
-                KEY_ACTIVE_TAB,
-                serde_json::Value::String(tab.id().to_owned()),
-            );
-            if tab == TabId::Notes {
-                self.state.open_notes(ctx);
-            }
-        }
+        self.state.switch_tab(ctx, tab);
     }
 
     fn handle_shortcuts(&mut self, ctx: &Context) {
@@ -1335,6 +1323,7 @@ impl XyzApp {
         let ready = match self.state.active_tab {
             TabId::Notes => self.state.notes.loaded,
             TabId::Slots => self.state.wheel.loaded || self.state.wheel.error.is_some(),
+            TabId::AnimaLibrary => self.state.anima_library_ready(),
             _ => true,
         } && !(matches!(self.modal, Some(ModalKind::Launcher))
             && self.state.modals.launcher.loading)
@@ -1346,7 +1335,13 @@ impl XyzApp {
                 .detail
                 .as_ref()
                 .is_some_and(|detail| detail.loading)
-            && (self.state.pending_images.is_empty() || config.frames >= 240);
+            && (self.state.pending_images.is_empty()
+                || config.frames
+                    >= if self.state.active_tab == TabId::AnimaLibrary {
+                        600
+                    } else {
+                        240
+                    });
         if config.frames >= 3 && ready && !config.requested {
             if let Some(sender) = &self.capture_tx {
                 let sender = sender.clone();
@@ -1479,6 +1474,7 @@ impl XyzApp {
         self.state.tick_noobai(&ctx);
         self.state.tick_tagging(&ctx, now);
         self.state.tick_lora(&ctx, now);
+        self.state.tick_anima_library(&ctx, now);
         self.handle_shortcuts(&ctx);
         if self.state.ui_state_loaded
             && !self.state.welcome_seen
