@@ -53,7 +53,7 @@
 
 ## 4. 静默真实提交测试（不拉起 GUI，S3.9）
 
-`crates/xyz-app/src/real_submit.rs`（`#[cfg(test)] mod real_submit`，9 个 `#[ignore]` 测试）。测试在进程内起本地服务（`127.0.0.1` 随机端口、`in_memory` 不写 ui-state），用 `AppState` 的真实 `start_*` / `wardrobe_*` / `dataset_*` / `xyz_*` 路径提交真实 ComfyUI 0.50.0，并泵事件（`handle_event` + `tick_dataset` / `tick_lora` / `tick_wardrobe`）直到完成；不创建窗口、不抢焦点。
+`crates/xyz-app/src/real_submit.rs`（`#[cfg(test)] mod real_submit`，S3.9 时 9 个 `#[ignore]` 测试；S3.10 移除 `real_submit_sheet` 并新增 9 个，共 17 个，见 §8）。测试在进程内起本地服务（`127.0.0.1` 随机端口、`in_memory` 不写 ui-state），用 `AppState` 的真实 `start_*` / `wardrobe_*` / `dataset_*` / `xyz_*` 路径提交真实 ComfyUI 0.50.0，并泵事件（`handle_event` + `tick_dataset` / `tick_lora` / `tick_wardrobe`）直到完成；不创建窗口、不抢焦点。
 
 运行命令：`cargo test -p xyz-app --offline real_submit -- --ignored --nocapture --test-threads=1`
 
@@ -96,7 +96,7 @@
 
 - 百度 / 阿里云翻译真实密钥未验证（源项目无密钥）；MyMemory 当日配额耗尽——翻译工具仅验证 UI 与错误路径。
 - 微软拼音候选窗组合输入未自动化验证（仅验证 Unicode 文本注入）。
-- 造型台一键生图 / 连抽、数据集试跑、XYZ 顺序执行、多人 / 高修 / 三视图真实提交、WD1.4、LoRA 一键拉取已由 §4 静默真实提交测试覆盖（9/9 通过）。
+- 造型台一键生图 / 连抽、数据集试跑、XYZ 顺序执行、多人 / 高修真实提交、WD1.4、LoRA 一键拉取已由 §4 静默真实提交测试覆盖；S3.10 新增 9 个测试后共 17/17 通过（见 §8）。三视图页签已按用户要求移除（`real_submit_sheet` 已删除）。
 - 灯箱「图片管理」会打开系统浏览器（测试中触发一次，行为正常）。
 - 本轮真实 ComfyUI 输出（可自行删除）：
   - `output/默认生图/2026-12-28/ComfyUI_00001_.png`（S3.8 实机）、`ComfyUI_00002_.png`..`00005_.png`（XYZ 测试）
@@ -106,3 +106,54 @@
   - `output/Datasets/dataset/001_00001_.png`..`003_00002_.png` + 同名 `.txt`（数据集试跑测试）
   - `output/多人/2026-12-28/ComfyUI_00001_.png`..`00002_.png`、`output/高清修复/2026-12-28/ComfyUI_00001_.png`..`00002_.png`、`output/三视图/2026-12-28/ComfyUI_00001_.png`..`00002_.png`
   - ComfyUI `input/xyz-wd14-test.png`（WD1.4 测试上传图，可删除）
+
+## 8. 用户 12 项反馈修复 + 静默测试扩展（S3.10）
+
+### 8.1 修复清单（对应用户 12 项）
+
+| # | 用户反馈 | 根因 / 修复 | 验证 |
+|---|---|---|---|
+| ① | UI 还是有很大问题（截图：造型台权重、文字特效、通知、图生图等） | 逐项见 ②③⑤⑥⑦⑩⑪；另核对 NoobAI 页签条与顶栏截图与 TS 一致（#4/#10 中顶栏被 toast 压住的问题随通知 UI 修复） | 截图对照 + 单测 |
+| ② | 将三视图功能去除 | 删除 `TabId::Sheet`、`screens/sheet.rs`、`state.sheet_tab` 等状态/事件/持久化、`prompt.rs` Sheet 标签块目标、`lora.rs` `"sheet"` 目标、`real_submit_sheet`；15 页签；`xyz-core::sheet` 保留（数据集复用） | 单测断言 `!ALL_TABS.contains("sheet")`；fmt/clippy/test |
+| ③ | Anima 造型台权重 UI 不好看 | `slider_compact(84)`（无内嵌数值框）+ `weight_value`（26px 右对齐）+ 自绘 `lock_button`（24×24，accent 锁定态），移除重复 `1.0`；字段概率 46px 右对齐 | 截图 `.scratch/ui-audit/hook/wardrobe/out/shell-dark.png` |
+| ④ | 测试文字水印功能 | `normalized_draw_text()` 空字体回退 `options.fonts[0]`（`DrawTextAdvanced.font` 枚举，空串 400）；文字特效页启用且字体为空自动选第一项 | `real_submit_draw_text` 通过（`ComfyUI_00009_.png` 832×1216） |
+| ⑤ | 手绘水印无法覆盖上一次、关不掉 | `hw_changed` 落盘修复；上传后清 `/comfy/api/view` 纹理缓存；手写板打开时读取已上传手写层为底层（`HandwritingBase` + `render_handwriting_layers(..., base)`），`clear()`/`has_content()` 计入底层 | 单测 2 条 + `real_submit_handwriting`（A/B 覆盖校验 + 底层合成差异 + `ImageCompositeMasked` 断言 + 真实提交 `ComfyUI_00010_.png`） |
+| ⑥ | 图生图功能无法关闭 | `toggle_button`（单按钮 toggle，点击取反）+ 共用 `img2img_panel`（默认/多人/高修）；`ReferenceUploaded` 带 `target` 修复参考图写错页签 | `real_submit_img2img`（开启含 `i2i_load`/`i2i_encode`、关闭后无 `i2i_load` 且含 `"5"`；真实提交 `ComfyUI_00011_.png`） |
+| ⑦ | 测 WD1.4 页面全部功能（含 CL 单图「另外一个」、批量） | 新增 CL 单图 / CL 批量 / WD 批量真实提交测试（`input/xyz-tag-batch/` 2 张 → `output/xyz-tag-batch-cl/`、`output/xyz-tag-batch-wd/`，校验 `.txt` 含 `cs` 与 `.png` 可读） | `real_submit_cl_single`（47 标签）、`real_submit_batch_cl`、`real_submit_batch_wd`、`real_submit_wd14` 均通过 |
+| ⑧ | 图生图功能也要测试 | 同 ⑥ | `real_submit_img2img` 通过 |
+| ⑨ | 笔记功能好像不是很全 | 记事本工具栏补齐：复制到 ComfyUI、快捷片段（4 条）、时间戳、清理格式、清空确认、导出/导入 `.txt`、字号 -/+、保存（已存）、全屏；右上角「N 字符 \| M 单词」；附件多选 | 单测 2 条 + `real_submit_notes_crud`（open → add → save → 校验 → 重载 → delete → 校验恢复，远端 2 条） |
+| ⑩ | 本地背景（主题→壁纸→本地上传）无法使用 | 根因内置/预置主题 `editable=false` 点击被忽略；`theme_panel_ensure_editable` 自动复制可编辑主题并应用；壁纸 tab 所有改动先调用 + 提示行 | 单测 `theme_panel_ensure_editable_duplicates_builtin_theme` + `real_submit_wallpaper_local`（上传 → 断言复制 → 应用 → 移除） |
+| ⑪ | 通知 UI 要修改 | `ToastStack::render` 改显式 `left_to_right`（根因 `top_down(Align::Max)` 下 `ui.horizontal` 右到左），图标左 / 关闭右 / 标题 16 / 消息 13 / 类型描边 / 圆角 12；通知记录条目改 toast 卡片 | 截图 `.scratch/ui-audit/hook/toast/out/shell-dark.png`（`XYZ_SHOTS_TOAST=1`） |
+| ⑫ | 其他未找到的 UI 问题 | 文字特效预览画布按 TS `DrawTextCanvas` 重写；提示词编辑器分页下拉 90→116；记事本/主题/提示词编辑器截图复核 | 截图 `text-on` / `notes` / `prompt-editor` / `theme` |
+
+### 8.2 静默真实提交测试（17/17 通过，265.58s）
+
+命令：`cargo test -p xyz-app --offline real_submit -- --ignored --nocapture --test-threads=1`（日志 `.scratch/real-submit-run2.log`）。本地服务数据根改为 `.scratch/real-submit-root`（复制真实 `data/notes.json`），测试不再写真实 `data/`。
+
+| 测试 | 结果 |
+|---|---|
+| `real_submit_wardrobe_one_click` | 造型台一键生图 → `造型台\2026-12-28\ComfyUI_00010_.png` 1024×1536 |
+| `real_submit_wardrobe_continuous` | 连抽 2 张 → `ComfyUI_00008_.png` / `00009_.png` 1024×1536 |
+| `real_submit_dataset_preview` | 数据集试跑 3 张 → `Datasets/dataset/001_00003_.png`..`003_00003_.png` 1024×1024 |
+| `real_submit_xyz_sequential` | XYZ 顺序执行 → `默认生图\2026-12-28\ComfyUI_00012_.png` / `00013_.png` 832×1216 |
+| `real_submit_multi` | 多人 → `多人\2026-12-28\ComfyUI_00003_.png` 1024×1536 |
+| `real_submit_highres` | 高修 → `高清修复\2026-12-28\ComfyUI_00003_.png` 1248×1824 |
+| `real_submit_wd14` | WD1.4 单图打标 → 47 标签 |
+| `real_submit_lora_pull_all` | LoRA 一键拉取示例图 → 967/967（`pending_count=0`） |
+| `real_submit_draw_text` | 文字水印（空字体归一化）→ `默认生图\2026-12-28\ComfyUI_00009_.png` 832×1216 |
+| `real_submit_handwriting` | 手写水印（A/B 覆盖 + 底层合成 + `ImageCompositeMasked`）→ `ComfyUI_00010_.png` 832×1216 |
+| `real_submit_img2img` | 图生图（开启/关闭节点断言）→ `ComfyUI_00011_.png` 832×1216 |
+| `real_submit_cl_single` | CL 单图打标 → 47 标签（`xyz-cl-test.png`） |
+| `real_submit_batch_cl` | CL 批量 2 张 → `output/xyz-tag-batch-cl/batch_0|1.txt|.png`（文本含 `cs`，171×256） |
+| `real_submit_batch_wd` | WD 批量 2 张 → `output/xyz-tag-batch-wd/batch_0|1.txt|.png`（文本含 `cs`，171×256） |
+| `real_submit_mobile_sync` | POST `/api/mobile/tasks` → 轮询 done → 应用标签 → 删除 → `mobileUrl` 含 `/#/mobile-tag` |
+| `real_submit_notes_crud` | 记事本 open → add → save → 校验 → 重载 → delete → 校验恢复（远端 2 条） |
+| `real_submit_wallpaper_local` | 上传壁纸 → 断言复制可编辑主题 → 应用 → 移除 |
+
+### 8.3 本轮真实 ComfyUI 新产生的输出（可自行删除）
+
+- `output/默认生图/2026-12-28/ComfyUI_00009_.png`（文字水印）、`ComfyUI_00010_.png`（手写水印）、`ComfyUI_00011_.png`（图生图）、`ComfyUI_00012_.png` / `00013_.png`（XYZ）
+- `output/造型台/2026-12-28/ComfyUI_00008_.png`..`00010_.png`、`output/多人/2026-12-28/ComfyUI_00003_.png`、`output/高清修复/2026-12-28/ComfyUI_00003_.png`
+- `output/Datasets/dataset/001_00003_.png`..`003_00003_.png` + 同名 `.txt`
+- `output/xyz-tag-batch-cl/batch_0.txt|.png`、`batch_1.txt|.png`；`output/xyz-tag-batch-wd/batch_0.txt|.png`、`batch_1.txt|.png`
+- ComfyUI `input/xyz-tag-batch/batch_0.png`、`batch_1.png`；`input/xyz-i2i-test.png`、`input/xyz-cl-test.png`、`input/xyz-mobile-test.png`；`input/xyz_handwriting.png` 与 `xyz_handwriting_mask.png`（被手写测试覆盖为红色笔迹）

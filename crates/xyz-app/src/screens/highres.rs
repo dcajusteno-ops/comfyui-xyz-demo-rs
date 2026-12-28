@@ -2,14 +2,14 @@
 //!
 //! 参数存 `comfyui_highres_params`（与前端 `HighresParams` 同 JSON）；预设复用 `comfyui_presets`（target=highres）。
 
-use egui::{Align, Context, Id, Layout, Sense, Stroke, Ui, Vec2};
+use egui::{Align, Context, Id, Layout, Sense, Ui, Vec2};
 use serde_json::Value;
 use xyz_core::workflow::{resolve_seed, DetailerParams, HighresParams};
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
-    button, button_sized, button_sized_w, checkbox, checkbox_field, field, modal, modal_actions,
-    muted_label, number_input, segmented_fill_cols, select, slider_f32, text_area, text_input,
-    toggle_grid, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized_w, checkbox, checkbox_field, field, modal, modal_actions, muted_label,
+    number_input, select, slider_f32, text_area, text_input, toggle_grid, ButtonKind, ButtonSize,
+    UiCtx,
 };
 
 use crate::generation::JobMeta;
@@ -551,65 +551,30 @@ fn img2img_row(
         .img2img
         .clone()
         .unwrap_or_default();
-    let mut local_changed = false;
-    let mut enabled = img2img.enabled;
-    ui.horizontal(|ui| {
-        if segmented_fill_cols(ui, &theme, &mut enabled, &[(true, "图生图")], 1, 150.0) {
-            img2img.enabled = enabled;
-            local_changed = true;
+    let mut denoise = state.highres_tab.params.base.denoise;
+    let batch_size = state.highres_tab.params.base.batch_size;
+    let methods = state.default_tab.options.image_scale_methods.clone();
+    let outcome = crate::screens::default::img2img_panel(
+        ui,
+        cx,
+        &theme,
+        &mut img2img,
+        &mut denoise,
+        batch_size,
+        &methods,
+        "highres-i2i",
+    );
+    if outcome.pick {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
+            .pick_file()
+        {
+            crate::screens::default::spawn_upload_reference(ctx, state, path, "highres");
         }
-    });
-    if img2img.enabled {
-        ui.add_space(8.0);
-        egui::Frame::new()
-            .fill(theme.surface_alt())
-            .stroke(Stroke::new(1.0, theme.border()))
-            .corner_radius(8)
-            .inner_margin(egui::Margin::symmetric(12, 10))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    egui::RichText::new("图生图参数")
-                        .font(fonts::bold(13.0))
-                        .color(theme.text()),
-                );
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let name = if img2img.image_name.is_empty() {
-                        "未选择参考图".to_owned()
-                    } else {
-                        img2img.image_name.clone()
-                    };
-                    muted_label(ui, &theme, &name);
-                    if button_sized(
-                        ui,
-                        cx,
-                        ButtonKind::Secondary,
-                        ButtonSize::Sm,
-                        "选择参考图",
-                        Some("ImagePlus"),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        if let Some(path) = rfd::FileDialog::new()
-                            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
-                            .pick_file()
-                        {
-                            crate::screens::default::spawn_upload_reference(ctx, state, path);
-                        }
-                    }
-                    let mut fit = img2img.fit.clone();
-                    let options = [("stretch".to_owned(), "拉伸"), ("crop".to_owned(), "裁剪")];
-                    if select(ui, &theme, "highres-i2i-fit", &mut fit, &options, 100.0) {
-                        img2img.fit = fit;
-                        local_changed = true;
-                    }
-                });
-            });
     }
-    if local_changed {
+    if outcome.changed {
         state.highres_tab.params.base.img2img = Some(img2img);
+        state.highres_tab.params.base.denoise = denoise;
         *changed = true;
     }
 }

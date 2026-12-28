@@ -20,7 +20,6 @@ pub mod noobai;
 pub mod notes;
 pub mod preset_bar;
 pub mod prompt;
-pub mod sheet;
 pub mod tagging;
 pub mod text;
 pub mod wardrobe;
@@ -42,7 +41,6 @@ pub fn show_header(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab
         TabId::Multi => multi::show_header(ui, &mut cx, state),
         TabId::Notes => notes::show_header(ui, &mut cx, state),
         TabId::Noobai => noobai::show_header(ui, &mut cx, state),
-        TabId::Sheet => sheet::show_header(ui, &mut cx, state),
         TabId::Slots => wheel::show_header(ui, &mut cx, state),
         TabId::Wd14 => tagging::show_header(ui, &mut cx, state),
         TabId::Text => text::show_header(ui, &mut cx, state),
@@ -66,7 +64,6 @@ pub fn show_body(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: 
         TabId::Multi => multi::show_body(ui, &mut cx, state),
         TabId::Notes => notes::show_body(ui, &mut cx, state),
         TabId::Noobai => noobai::show_body(ui, &mut cx, state),
-        TabId::Sheet => sheet::show_body(ui, &mut cx, state),
         TabId::Slots => wheel::show_body(ui, &mut cx, state),
         TabId::Wd14 => tagging::show_body(ui, &mut cx, state),
         TabId::Text => text::show_body(ui, &mut cx, state),
@@ -85,24 +82,17 @@ pub fn show_footer(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab
         TabId::Default => default::show_footer(ui, &mut cx, state),
         TabId::Highres => highres::show_footer(ui, &mut cx, state),
         TabId::Multi => multi::show_footer(ui, &mut cx, state),
-        TabId::Sheet => sheet::show_footer(ui, &mut cx, state),
         TabId::Text => text::show_footer(ui, &mut cx, state),
         TabId::Wd14 => tagging::show_footer(ui, &mut cx, state),
         _ => {}
     }
 }
 
-/// 是否有固定底栏（生成类 6 个页签）。
+/// 是否有固定底栏（生成类 5 个页签）。
 pub fn has_footer(tab: TabId) -> bool {
     matches!(
         tab,
-        TabId::Default
-            | TabId::Multi
-            | TabId::Highres
-            | TabId::Anima
-            | TabId::Sheet
-            | TabId::Text
-            | TabId::Wd14
+        TabId::Default | TabId::Multi | TabId::Highres | TabId::Anima | TabId::Text | TabId::Wd14
     )
 }
 
@@ -110,9 +100,7 @@ pub fn has_footer(tab: TabId) -> bool {
 pub fn footer_height(tab: TabId) -> f32 {
     match tab {
         TabId::Default => 58.0,
-        TabId::Multi | TabId::Highres | TabId::Anima | TabId::Sheet | TabId::Text | TabId::Wd14 => {
-            44.0
-        }
+        TabId::Multi | TabId::Highres | TabId::Anima | TabId::Text | TabId::Wd14 => 44.0,
         _ => 0.0,
     }
 }

@@ -17,7 +17,7 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 ### 功能面（Phase 1 + Phase 2 全量）
 
 - **后端（Phase 1，S1.0–S1.12）**：axum 本地服务（固定端口 9123，+20 顺延）、全部本地数据路由、图片管理器与外置图片管理页（9124–9133）、示例图/媒体/SSRF、`/comfy/*` 与 `/proxy/aliyun/*` 反代、手机联动、NoobAI 服务（9135–9145）、静态资源缓存与 ETag、原子写 + 备份 + 写队列、单实例/DPI/DWM/防火墙/回收站。
-- **原生 UI（Phase 2，S2.1–S2.23）**：设计系统（令牌/字体 mmap/图标图集/控件/毛玻璃）、外壳（侧栏/顶栏/进度/工作区/输出面板/连接遮罩/主题面板/toast/ui-state/壁纸与 DWM 跟随）、生成核心（工作流构造 + 提交/WS 进度/预览/history 解析）、16 个页签：
+- **原生 UI（Phase 2，S2.1–S2.23）**：设计系统（令牌/字体 mmap/图标图集/控件/毛玻璃）、外壳（侧栏/顶栏/进度/工作区/输出面板/连接遮罩/主题面板/toast/ui-state/壁纸与 DWM 跟随）、生成核心（工作流构造 + 提交/WS 进度/预览/history 解析）、15 个页签（三视图已按用户要求移除）：
   - 默认生图、多人工作流、高清修复、Anima 生图、三视图、数据集工作台、Anima 词库、Anima 造型台、Anima 工作台、NoobAI 抽取、WD1.4 图片识别、文字特效、XYZ 控制器、幸运大转盘、LoRA 管理、记事本；
   - 主题面板、提示词编辑器 + 提示词侧栏 + 翻译工具、通配符助手、启动器 / 通知设置 / 欢迎弹窗 / 错误边界；
   - 外置图片管理页与手机页保留为 Rust 服务端提供的网页。
@@ -91,6 +91,21 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 - **静默真实提交测试**：新增 `crates/xyz-app/src/real_submit.rs`（9 个 `#[ignore]` 测试，不拉起 GUI）：进程内起本地服务 + `AppState` 真实路径提交真实 ComfyUI，覆盖造型台一键生图 / 连抽、数据集试跑 3 张、XYZ 顺序执行、多人 / 高修 / 三视图、WD1.4 打标、LoRA 一键拉取示例图；全套 9/9 通过（235.5s）。运行：`cargo test -p xyz-app --offline real_submit -- --ignored --nocapture --test-threads=1`。
 - **截图钩子**：`XYZ_SHOTS_RESULT` / `XYZ_SHOTS_RESULT_SUBFOLDER` 种子输出面板结果用于布局验证。
 
+### 用户 12 项反馈修复 + 静默测试扩展（S3.10）
+
+- **三视图功能移除（用户要求）**：删除 `TabId::Sheet` 与 `screens/sheet.rs`，清理 `state.sheet_tab` / `persist_sheet_params` / `load_sheet_loras` / `upload_sheet_reference` / `start_sheet_generation`、`AppEvent::SheetLoras` / `SheetReferenceUploaded`、`prompt.rs` 的 Sheet 标签块目标、`lora.rs` 的 `"sheet"` 目标与 `real_submit_sheet`；页签数 16→15（`DIGIT_TABS` 8 项）；`xyz-core::sheet` 保留（数据集复用）；默认生图输出路径预设里的「三视图 / 日期 / ComfyUI」保留（TS `presets.ts` 同款）。
+- **造型台权重 UI**：新增 `slider_compact(84)`（无内嵌数值框）+ `weight_value`（26px 右对齐 10.5px muted）+ 自绘 `lock_button`（24×24 圆角 6，锁定 = accent 图标 + accent 描边 + accent-soft 底）；段头 / 字段行 / 选项抽屉三处权重统一，移除重复的 `1.0` 标签；字段概率 46px 右对齐。
+- **图生图开关无法关闭**：新增 `toggle_button`（单按钮 toggle，激活 accent 实底白字，点击取反）；`img2img_panel` 重写为 TS `Img2ImgControls` 布局（toggle 150px + 「图生图参数」子面板：参考图选择 / 清除、缩放方式、采样方法、重绘强度、参考图状态、遮罩状态 / 清除、提示行），默认生图 / 多人 / 高修共用；`ReferenceUploaded` 带 `target`（default / multi / highres / anima），修复多人 / 高修 / Anima 选参考图写错页签。
+- **手绘水印无法覆盖上一次 / 关不掉**：`hw_changed` 未落盘修复；上传成功后清 `/comfy/api/view` 纹理缓存与失败记录；手写板打开时读取已上传手写层作为底层（`spawn_load_handwriting_base` + `AppEvent::HandwritingBase`），`render_handwriting_layers(..., base)` 先铺底再叠笔迹 / 擦除，`clear()` 与 `has_content()` 计入底层。
+- **文字水印字体归一化**：`normalized_draw_text()` 字体为空回退 `default_tab.options.fonts[0]`（`DrawTextAdvanced.font` 是枚举，空串会被 ComfyUI 400 拒绝），默认 / 多人 / 高修 / Anima 生成入口统一使用；文字特效页启用且字体为空时自动选第一项并落盘。
+- **文字特效预览画布**：`preview_canvas` 重写对齐 TS `DrawTextCanvas`（卡片 + 工具栏「文字位置视觉调整 (点击/拖拽紫色准星)」/「当前画布比例: W x H (x.xx:1)」+ 40px 内边距 + 20px 棋盘格 + 2px 边框 + 24×24 洋红准星带白描边 / 白十字 / 辉光）。
+- **通知 UI**：`ToastStack::render` 改显式 `left_to_right` 布局（根因：外层 `top_down(Align::Max)` 让 `ui.horizontal` 变成右到左，图标与关闭按钮位置颠倒），图标 20px 在左、标题 16px 粗体 + 消息 13px 自动换行、关闭 24×24 在右，圆角 12、内边距 14×16、按类型着色描边与阴影；通知记录弹窗条目改 toast 卡片样式。
+- **本地壁纸无法使用**：根因是内置 / 预置主题 `editable = false` 导致壁纸 tab 点击被忽略；新增 `theme_panel_ensure_editable`（自动复制成可编辑主题并应用），壁纸 tab 所有改动（类型、URL、选择文件、移除、填充方式、压暗、不透明度、毛玻璃）先调用它，并显示提示行。
+- **记事本补全**：工具栏补齐复制到 ComfyUI、快捷片段（4 条）、时间戳、清理格式、清空内容（确认弹窗）、导出 / 导入 `.txt`、字号 -/+（12–32，等宽字体）、保存（已存）、全屏模式；右上角「N 字符 | M 单词」；附件图改多选。
+- **提示词编辑器分页下拉**：每页条数下拉 90→116，完整显示「12 / 页」。
+- **静默真实提交测试扩展**：`real_submit.rs` 新增 9 个 `#[ignore]` 测试（文字水印、手写水印、图生图、CL 单图、CL 批量、WD 批量、手机同步、记事本 CRUD、本地壁纸）；本地服务数据根改 `.scratch/real-submit-root`，测试不再写真实 `data/`；全套 17/17 通过。
+- **截图钩子**：`XYZ_SHOTS_TOAST=1` 推两条 toast 用于通知 UI 截图验证。
+
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-149）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-161）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

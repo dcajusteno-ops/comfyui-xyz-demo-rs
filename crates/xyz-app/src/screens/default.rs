@@ -1,12 +1,13 @@
 //! S2.4 默认生图页签（对齐 `DefaultGenerationPanel.tsx` + `PresetBar.tsx` + `Img2ImgControls.tsx` + `LoraChips.tsx`）。
 
-use egui::{Align, Align2, Context, Id, Layout, Rect, Sense, Ui, Vec2};
+use egui::{Align, Align2, Context, Id, Layout, Rect, Sense, Stroke, Ui, Vec2};
 use serde_json::{json, Value};
-use xyz_core::workflow::{resolve_seed, BaseGenerationParams};
+use xyz_core::workflow::{resolve_seed, BaseGenerationParams, Img2ImgParams};
 use xyz_ui::fonts;
+use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, button_sized_w, checkbox_field, field, modal, modal_actions,
-    number_input, rounded_rect, segmented_fill_cols, select, slider_f32, text_area, text_input,
+    button, button_sized, button_sized_w, checkbox_field, field, modal, modal_actions, muted_label,
+    number_input, rounded_rect, select, slider_f32, text_area, text_input, toggle_button,
     ButtonKind, ButtonSize, UiCtx,
 };
 
@@ -906,101 +907,240 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
 }
 
-fn img2img_controls(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
-    let theme = cx.theme.clone();
-    let enabled = state
-        .default_tab
-        .params
-        .img2img
-        .as_ref()
-        .map(|i| i.enabled)
-        .unwrap_or(false);
-    let mut mode = enabled;
-    let mut changed = false;
+pub struct Img2ImgOutcome {
+    pub changed: bool,
+    pub pick: bool,
+}
+
+/// 图生图开关 + 参数区（对齐 TS `Img2ImgControls.tsx`，默认生图 / 多人 / 高清修复共用）。
+#[allow(clippy::too_many_arguments)]
+pub fn img2img_panel(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    theme: &Theme,
+    img2img: &mut Img2ImgParams,
+    denoise: &mut f64,
+    batch_size: i64,
+    methods: &[String],
+    id_prefix: &str,
+) -> Img2ImgOutcome {
+    let mut outcome = Img2ImgOutcome {
+        changed: false,
+        pick: false,
+    };
+    let mut enabled = img2img.enabled;
     ui.horizontal(|ui| {
-        if segmented_fill_cols(ui, &theme, &mut mode, &[(true, "图生图")], 1, 150.0) {
-            changed = true;
+        if toggle_button(ui, theme, &mut enabled, "图生图", 150.0)
+            .on_hover_text("开启后按参考图重绘；关闭则按文生图生成")
+            .clicked()
+        {
+            img2img.enabled = enabled;
+            outcome.changed = true;
         }
     });
-    if changed {
-        let img2img = state
-            .default_tab
-            .params
-            .img2img
-            .get_or_insert_with(Default::default);
-        img2img.enabled = mode;
-        state.persist_default_params();
+    if !img2img.enabled {
+        return outcome;
     }
-    if mode {
-        let img2img = state
-            .default_tab
-            .params
-            .img2img
-            .get_or_insert_with(Default::default);
-        let mut image_name = img2img.image_name.clone();
-        let mut fit = img2img.fit.clone();
-        let mut method = img2img.upscale_method.clone();
-        let methods = state.default_tab.options.image_scale_methods.clone();
-        let mut pick = false;
-        ui.horizontal(|ui| {
+    ui.add_space(8.0);
+    egui::Frame::new()
+        .fill(theme.surface_alt())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.label(
-                egui::RichText::new("参考图")
-                    .font(fonts::regular(12.0))
-                    .color(theme.muted()),
+                egui::RichText::new("图生图参数")
+                    .font(fonts::bold(13.0))
+                    .color(theme.text()),
             );
-            if text_input(
-                ui,
-                &theme,
-                &mut image_name,
-                "上传后的文件名（如 ref.png）",
-                260.0,
-            )
-            .changed()
-            {
-                changed = true;
+            ui.add_space(6.0);
+            let gap = 14.0;
+            let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(150.0);
+            grid_row(ui, gap, col_w, |ui, col, w| match col {
+                0 => {
+                    field(ui, theme, "参考图", |ui| {
+                        ui.horizontal(|ui| {
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "选择图片",
+                                Some("Upload"),
+                                true,
+                            )
+                            .clicked()
+                            {
+                                outcome.pick = true;
+                            }
+                            if !img2img.image_name.is_empty()
+                                && button_sized(
+                                    ui,
+                                    cx,
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Sm,
+                                    "",
+                                    Some("X"),
+                                    true,
+                                )
+                                .on_hover_text("清除参考图")
+                                .clicked()
+                            {
+                                img2img.image_name.clear();
+                                img2img.mask_name = None;
+                                outcome.changed = true;
+                            }
+                        });
+                    });
+                }
+                1 => {
+                    field(ui, theme, "缩放方式", |ui| {
+                        let mut fit = img2img.fit.clone();
+                        let opts = [
+                            ("stretch".to_owned(), "拉伸填满"),
+                            ("crop".to_owned(), "缩放裁剪"),
+                        ];
+                        if select(ui, theme, format!("{id_prefix}-fit"), &mut fit, &opts, w) {
+                            img2img.fit = fit;
+                            outcome.changed = true;
+                        }
+                    });
+                }
+                _ => {
+                    field(ui, theme, "采样方法", |ui| {
+                        let mut method = img2img.upscale_method.clone();
+                        let list: Vec<String> = if methods.is_empty() {
+                            vec!["lanczos".to_owned()]
+                        } else {
+                            methods.to_vec()
+                        };
+                        let opts: Vec<(String, &str)> =
+                            list.iter().map(|m| (m.clone(), m.as_str())).collect();
+                        if select(
+                            ui,
+                            theme,
+                            format!("{id_prefix}-method"),
+                            &mut method,
+                            &opts,
+                            w,
+                        ) {
+                            img2img.upscale_method = method;
+                            outcome.changed = true;
+                        }
+                    });
+                }
+            });
+            grid_row(ui, gap, col_w, |ui, col, w| match col {
+                0 => {
+                    field(ui, theme, "重绘强度", |ui| {
+                        let resp = ui.add_sized(
+                            [w, 34.0],
+                            egui::DragValue::new(denoise)
+                                .range(0.0..=1.0)
+                                .speed(0.01)
+                                .max_decimals(2)
+                                .update_while_editing(false),
+                        );
+                        if resp.changed() {
+                            *denoise = (*denoise * 100.0).round() / 100.0;
+                            outcome.changed = true;
+                        }
+                    });
+                }
+                1 => {
+                    field(ui, theme, "参考图状态", |ui| {
+                        let text = if img2img.image_name.is_empty() {
+                            "未选参考图".to_owned()
+                        } else {
+                            format!("已选：{}", img2img.image_name)
+                        };
+                        muted_label(ui, theme, &text);
+                    });
+                }
+                _ => {
+                    field(ui, theme, "局部重绘遮罩", |ui| {
+                        let mask = img2img.mask_name.clone().unwrap_or_default();
+                        if mask.is_empty() {
+                            muted_label(ui, theme, "未设置（整图重绘）");
+                        } else {
+                            ui.horizontal(|ui| {
+                                muted_label(ui, theme, &format!("遮罩：{mask}"));
+                                if button_sized(
+                                    ui,
+                                    cx,
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Sm,
+                                    "",
+                                    Some("X"),
+                                    true,
+                                )
+                                .on_hover_text("清除遮罩，回到整图重绘")
+                                .clicked()
+                                {
+                                    img2img.mask_name = None;
+                                    outcome.changed = true;
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+            let mut hints: Vec<String> = Vec::new();
+            let active = img2img.enabled && !img2img.image_name.is_empty();
+            if img2img.enabled && img2img.image_name.is_empty() {
+                hints.push("未选参考图，本次将按文生图出图".to_owned());
             }
-            if button(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                "选择图片…",
-                Some("Upload"),
-                true,
-            )
-            .clicked()
-            {
-                pick = true;
+            if active && *denoise > 0.95 {
+                hints.push("重绘强度接近 1，参考图几乎不起作用，建议 0.4–0.7".to_owned());
             }
-            let fit_opts = vec![("stretch".to_owned(), "拉伸"), ("crop".to_owned(), "裁剪")];
-            select(ui, &theme, "i2i-fit", &mut fit, &fit_opts, 90.0);
-            let method_opts: Vec<(String, &str)> =
-                methods.iter().map(|m| (m.clone(), m.as_str())).collect();
-            select(ui, &theme, "i2i-method", &mut method, &method_opts, 120.0);
+            if active
+                && *denoise <= 0.2
+                && img2img
+                    .mask_name
+                    .as_deref()
+                    .is_some_and(|mask| !mask.is_empty())
+            {
+                hints.push("遮罩重绘建议强度 ≥ 0.5，过低则几乎看不出改动".to_owned());
+            }
+            if active && batch_size > 64 {
+                hints.push("参考图模式批量上限 64，已按 64 执行".to_owned());
+            }
+            if !hints.is_empty() {
+                ui.add_space(6.0);
+                muted_label(ui, theme, &hints.join("；"));
+            }
         });
-        if pick {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
-                .pick_file()
-            {
-                state.upload_reference_image(ui.ctx(), path);
-            }
-        }
-        let img2img = state
-            .default_tab
-            .params
-            .img2img
-            .get_or_insert_with(Default::default);
-        if img2img.image_name != image_name
-            || img2img.fit != fit
-            || img2img.upscale_method != method
+    outcome
+}
+
+fn img2img_controls(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let mut img2img = state.default_tab.params.img2img.clone().unwrap_or_default();
+    let mut denoise = state.default_tab.params.denoise;
+    let batch_size = state.default_tab.params.batch_size;
+    let methods = state.default_tab.options.image_scale_methods.clone();
+    let outcome = img2img_panel(
+        ui,
+        cx,
+        &theme,
+        &mut img2img,
+        &mut denoise,
+        batch_size,
+        &methods,
+        "i2i",
+    );
+    if outcome.pick {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
+            .pick_file()
         {
-            img2img.image_name = image_name;
-            img2img.fit = fit;
-            img2img.upscale_method = method;
-            changed = true;
+            state.upload_reference_image(ui.ctx(), path);
         }
     }
-    if changed {
+    if outcome.changed {
+        state.default_tab.params.img2img = Some(img2img);
+        state.default_tab.params.denoise = denoise;
         state.persist_default_params();
     }
 }
@@ -1102,7 +1242,13 @@ pub fn default_job_meta(params: &BaseGenerationParams) -> JobMeta {
 }
 
 /// 上传参考图（multipart → `/comfy/api/upload/image`），完成后写回 `img2img.imageName`。
-pub fn spawn_upload_reference(ctx: &Context, state: &AppState, path: std::path::PathBuf) {
+pub fn spawn_upload_reference(
+    ctx: &Context,
+    state: &AppState,
+    path: std::path::PathBuf,
+    target: &str,
+) {
+    let target = target.to_owned();
     let api = state.api.clone();
     let tx = state.tx.clone();
     let ctx = ctx.clone();
@@ -1125,10 +1271,7 @@ pub fn spawn_upload_reference(ctx: &Context, state: &AppState, path: std::path::
                 .map(str::to_owned)
                 .ok_or_else(|| "上传响应缺少 name".to_owned())
         })();
-        let event = match result {
-            Ok(name) => AppEvent::ReferenceUploaded(Ok(name)),
-            Err(err) => AppEvent::ReferenceUploaded(Err(err)),
-        };
+        let event = AppEvent::ReferenceUploaded { target, result };
         let _ = tx.send(event);
         ctx.request_repaint();
     });

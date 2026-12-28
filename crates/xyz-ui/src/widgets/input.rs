@@ -133,6 +133,45 @@ pub fn slider_f32(
     }
 }
 
+/// 紧凑滑块（对齐 TS `.wd-weight`：宽 84px 的原生 range，无内嵌数值框）。
+/// 轨道左右各留 7px 给滑块圆点，拖动/点击都按轨道范围换算。
+pub fn slider_compact(
+    ui: &mut Ui,
+    theme: &Theme,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    width: f32,
+) -> Response {
+    let height = 18.0;
+    let (rect, mut response) =
+        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
+    let min = *range.start();
+    let max = *range.end();
+    let span = (max - min).max(f32::EPSILON);
+    let pad = 7.0;
+    let track_w = (width - pad * 2.0).max(10.0);
+    if (response.dragged() || response.clicked()) && response.interact_pointer_pos().is_some() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            let t = ((pos.x - rect.left() - pad) / track_w).clamp(0.0, 1.0);
+            *value = min + t * span;
+            response.mark_changed();
+        }
+    }
+    let painter = ui.painter().clone();
+    let track = Rect::from_min_size(
+        egui::pos2(rect.left() + pad, rect.center().y - 2.0),
+        egui::vec2(track_w, 4.0),
+    );
+    rounded_rect(&painter, track, 2, theme.surface_hover(), None);
+    let t = ((*value - min) / span).clamp(0.0, 1.0);
+    let fill = Rect::from_min_size(track.min, egui::vec2((track_w * t).max(4.0), 4.0));
+    rounded_rect(&painter, fill, 2, theme.accent(), None);
+    let knob = egui::pos2(rect.left() + pad + track_w * t, rect.center().y);
+    painter.circle_filled(knob, 6.5, theme.white());
+    painter.circle_stroke(knob, 6.5, Stroke::new(2.0, theme.accent()));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// 带边框的复选字段（对齐 `.checkbox-field`：与输入框同高、底对齐、无上方标签）。
 pub fn checkbox_field(
     ui: &mut Ui,

@@ -5,17 +5,20 @@
 //! 需要真实 ComfyUI（默认 `http://127.0.0.1:8188`，可用 `COMFYUI_URL` 覆盖）与项目根 `data/`。
 //! 测试在进程内起本地服务（随机端口、`in_memory` 不写 ui-state），通过 `AppState` 的真实
 //! `start_*` / `wardrobe_*` / `dataset_*` / `xyz_*` 路径提交工作流，并泵事件直到完成。
-//! 提交会在 ComfyUI `output/` 下产生真实图片（造型台 / Datasets / 三视图 / 多人 / 高清修复 /
-//! 默认生图 / Anima），WD1.4 会上传一张测试图到 ComfyUI `input/xyz-wd14-test.png`。
+//! 提交会在 ComfyUI `output/` 下产生真实图片（造型台 / Datasets / 多人 / 高清修复 /
+//! 默认生图 / Anima / 文字水印 / 手写水印 / 图生图），WD1.4 / CL / 手机同步会上传测试图到
+//! ComfyUI `input/`，批量打标会读取 `input/xyz-tag-batch/` 并写入 `output/xyz-tag-batch-cl|wd/`。
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use egui::Context;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::api::LocalApi;
 use crate::screens::dataset::DatasetStartMode;
+use crate::screens::tagging::TaggingJobKind;
+use crate::screens::text::HwStroke;
 use crate::screens::xyz::XyzStatus;
 use crate::state::AppState;
 use crate::tabs::TabId;
@@ -58,8 +61,14 @@ impl Harness {
                 .expect("bind local server")
         });
         let port = listener.local_addr().expect("local addr").port();
+        // 本地服务用项目内 `.scratch/real-submit-root` 作数据根：记事本等写盘接口不碰真实 `data/`。
+        let server_root = root.join(".scratch").join("real-submit-root");
+        let _ = std::fs::create_dir_all(server_root.join("data"));
+        if let Ok(bytes) = std::fs::read(root.join("data").join("notes.json")) {
+            let _ = std::fs::write(server_root.join("data").join("notes.json"), bytes);
+        }
         let router = xyz_server::build_router(xyz_server::AppConfig {
-            root: root.clone(),
+            root: server_root,
             comfy_url: comfy.clone(),
             in_memory: true,
             chrome: None,
@@ -120,6 +129,7 @@ impl Harness {
             self.state.tick_dataset(&self.ctx, now);
             self.state.tick_lora(&self.ctx, now);
             self.state.tick_wardrobe(&self.ctx, now);
+            self.state.tick_notes(&self.ctx, now);
             if done(&self.state) {
                 return true;
             }
@@ -462,27 +472,6 @@ fn real_submit_highres() {
 
 #[test]
 #[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
-fn real_submit_sheet() {
-    let mut harness = Harness::new();
-    let before = harness.state.results.len();
-    harness.state.start_sheet_generation(&harness.ctx);
-    let ok = harness.pump(Duration::from_secs(600), |state| !state.progress.running);
-    assert!(
-        ok,
-        "三视图真实提交超时：label={} toasts={:?}",
-        harness.state.progress.label,
-        harness.toast_messages()
-    );
-    assert!(
-        harness.state.results.len() > before,
-        "三视图真实提交失败：{:?}",
-        harness.toast_messages()
-    );
-    assert_result_images(&harness, &harness.state.results[0], "三视图");
-}
-
-#[test]
-#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
 fn real_submit_wd14() {
     let mut harness = Harness::new();
     let source = [
@@ -585,4 +574,588 @@ fn real_submit_lora_pull_all() {
         "仍有待拉取示例图：{pending}"
     );
     let _ = harness.base;
+}
+
+fn test_image_source() -> PathBuf {
+    [
+        "F:/AIimg/ComfyUI-aki-v3.2/ComfyUI/output/Anima/2026-12-28/ComfyUI_00002_.png",
+        "F:/AIimg/ComfyUI-aki-v3.2/ComfyUI/input/00206-108149098.png",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .find(|path| path.is_file())
+    .expect("找不到可用于测试的图片")
+}
+
+fn prepare_default(harness: &mut Harness) {
+    let options = harness.state.default_tab.options.checkpoints.clone();
+    let params = &mut harness.state.default_tab.params;
+    ensure_checkpoint(&mut params.checkpoint, &options);
+    if params.positive_prompt.trim().is_empty() {
+        params.positive_prompt = TEST_PROMPT.to_owned();
+    }
+    params.draw_text = None;
+    params.img2img = None;
+    params.batch_size = 1;
+    params.width = 832;
+    params.height = 1216;
+    params.steps = 8;
+}
+
+fn run_default(
+    harness: &mut Harness,
+    label: &str,
+    timeout_secs: u64,
+) -> crate::generation::JobResult {
+    let before = harness.state.results.len();
+    harness.state.start_default_generation(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(timeout_secs), |state| {
+        !state.progress.running
+    });
+    assert!(
+        ok,
+        "{label} 超时：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    assert!(
+        harness.state.results.len() > before,
+        "{label} 失败：{:?}",
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    assert_result_images(harness, &result, label);
+    result
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_draw_text() {
+    let mut harness = Harness::new();
+    prepare_default(&mut harness);
+    let dt = xyz_core::workflow::DrawTextParams {
+        enabled: true,
+        text: "测试文本".to_owned(),
+        size: 96.0,
+        horizontal_align: "center".to_owned(),
+        vertical_align: "center".to_owned(),
+        stroke_width: 4.0,
+        stroke_color: "#000000".to_owned(),
+        ..Default::default()
+    };
+    assert!(dt.font.is_empty(), "默认字体应为空，由提交前归一化补齐");
+    harness.state.default_tab.params.draw_text = Some(dt);
+    let result = run_default(&mut harness, "文字水印", 300);
+    eprintln!(
+        "[文字水印] {} -> {}",
+        result.title(),
+        result.images[0].filename
+    );
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_handwriting() {
+    let mut harness = Harness::new();
+    prepare_default(&mut harness);
+    let strokes_a = vec![HwStroke {
+        points: vec![(0.2, 0.2), (0.8, 0.8)],
+        brush: 0.03,
+        color: [255, 255, 255, 255],
+        erase: false,
+    }];
+    let (image_a, mask_a) =
+        crate::screens::text::upload_handwriting(&harness.api, 512, 512, &strokes_a, None)
+            .expect("上传手写层 A");
+    assert_eq!(image_a, "xyz_handwriting.png");
+    assert_eq!(mask_a, "xyz_handwriting_mask.png");
+    let bytes_a = harness
+        .api
+        .get_bytes("/comfy/api/view?filename=xyz_handwriting.png&type=input")
+        .expect("读取手写层 A");
+    let strokes_b = vec![HwStroke {
+        points: vec![(0.2, 0.8), (0.8, 0.2)],
+        brush: 0.05,
+        color: [255, 64, 64, 255],
+        erase: false,
+    }];
+    let (image_b, mask_b) =
+        crate::screens::text::upload_handwriting(&harness.api, 512, 512, &strokes_b, None)
+            .expect("上传手写层 B");
+    assert_eq!(image_b, "xyz_handwriting.png");
+    assert_eq!(mask_b, "xyz_handwriting_mask.png");
+    let bytes_b = harness
+        .api
+        .get_bytes("/comfy/api/view?filename=xyz_handwriting.png&type=input")
+        .expect("读取手写层 B");
+    assert_ne!(bytes_a, bytes_b, "第二次上传没有覆盖第一次的手写层");
+    // 重画场景：以上一次手写层为底 + 新笔迹合成，结果应与纯新笔迹不同
+    let base = xyz_media::decode_image(&bytes_a).expect("解码手写层 A");
+    let (color_with_base, _) =
+        crate::screens::text::render_handwriting_pngs(512, 512, &strokes_b, Some(&base))
+            .expect("合成手写层");
+    let (color_plain, _) =
+        crate::screens::text::render_handwriting_pngs(512, 512, &strokes_b, None)
+            .expect("导出手写层");
+    assert_ne!(color_with_base, color_plain, "底层手写层未参与合成");
+    // 真实提交：手写层叠加
+    let dt = xyz_core::workflow::DrawTextParams {
+        handwriting: Some(xyz_core::workflow::HandwritingParams {
+            enabled: true,
+            image_name: image_b,
+            mask_name: mask_b,
+            drawn_width: Some(512.0),
+            drawn_height: Some(512.0),
+        }),
+        ..Default::default()
+    };
+    harness.state.default_tab.params.draw_text = Some(dt);
+    let prompt = xyz_core::workflow::build_default_prompt(
+        &harness.state.default_tab.params,
+        &harness.state.wildcards,
+    );
+    assert!(
+        prompt
+            .values()
+            .any(|node| node.class_type == "ImageCompositeMasked"),
+        "手写层工作流缺少 ImageCompositeMasked 节点"
+    );
+    let result = run_default(&mut harness, "手写水印", 300);
+    eprintln!(
+        "[手写水印] {} -> {}",
+        result.title(),
+        result.images[0].filename
+    );
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_img2img() {
+    let mut harness = Harness::new();
+    prepare_default(&mut harness);
+    let source = test_image_source();
+    let scratch = project_root().join(".scratch");
+    std::fs::create_dir_all(&scratch).expect("创建 .scratch");
+    let upload_path = scratch.join("xyz-i2i-test.png");
+    std::fs::copy(&source, &upload_path).expect("复制参考图");
+    let name = crate::screens::tagging::upload_image_file(&harness.api, &upload_path)
+        .expect("上传参考图到 ComfyUI input");
+    eprintln!("[图生图] uploaded {name} from {}", source.display());
+    let mut params = harness.state.default_tab.params.clone();
+    params.img2img = Some(xyz_core::workflow::Img2ImgParams {
+        enabled: true,
+        image_name: name.clone(),
+        fit: "stretch".to_owned(),
+        upscale_method: "lanczos".to_owned(),
+        ..Default::default()
+    });
+    params.denoise = 0.6;
+    let prompt = xyz_core::workflow::build_default_prompt(&params, &harness.state.wildcards);
+    assert!(
+        prompt.contains_key("i2i_load"),
+        "开启图生图后缺少 i2i_load 节点"
+    );
+    assert!(
+        prompt.contains_key("i2i_encode"),
+        "开启图生图后缺少 i2i_encode 节点"
+    );
+    assert!(!prompt.contains_key("5"), "开启图生图后不应保留空 Latent");
+    let mut off = params.clone();
+    off.img2img.as_mut().expect("img2img").enabled = false;
+    let prompt_off = xyz_core::workflow::build_default_prompt(&off, &harness.state.wildcards);
+    assert!(
+        !prompt_off.contains_key("i2i_load"),
+        "关闭图生图后仍写入 i2i 节点"
+    );
+    assert!(prompt_off.contains_key("5"), "关闭图生图后应回到空 Latent");
+    harness.state.default_tab.params = params;
+    let result = run_default(&mut harness, "图生图", 300);
+    eprintln!(
+        "[图生图] {} -> {}",
+        result.title(),
+        result.images[0].filename
+    );
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_cl_single() {
+    let mut harness = Harness::new();
+    let source = test_image_source();
+    let scratch = project_root().join(".scratch");
+    std::fs::create_dir_all(&scratch).expect("创建 .scratch");
+    let upload_path = scratch.join("xyz-cl-test.png");
+    std::fs::copy(&source, &upload_path).expect("复制测试图");
+    let name = crate::screens::tagging::upload_image_file(&harness.api, &upload_path)
+        .expect("上传测试图到 ComfyUI input");
+    eprintln!("[CL 单图] uploaded {name}");
+    harness.state.tagging_tab.cl_file = None;
+    harness.state.tagging_tab.cl_single.image_name = name;
+    harness.state.start_cl_single(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(300), |state| {
+        state.tagging_tab.job.is_none() && !state.progress.running
+    });
+    assert!(
+        ok,
+        "CL 单图打标超时：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    let tags = harness.state.tagging_tab.wd_tags.clone();
+    assert!(
+        !tags.trim().is_empty(),
+        "CL 单图没有返回标签：{:?}",
+        harness.toast_messages()
+    );
+    assert!(
+        harness
+            .toast_titles()
+            .iter()
+            .any(|title| title == "CL 单图识别完成"),
+        "未出现 CL 单图完成通知：{:?}",
+        harness.toast_titles()
+    );
+    eprintln!("[CL 单图] tags = {}", tags.replace('\n', ", "));
+}
+
+fn prepare_batch_folder(folder: &str) -> Vec<String> {
+    let comfy_input = std::env::var("COMFYUI_INPUT_DIR")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("F:/AIimg/ComfyUI-aki-v3.2/ComfyUI/input"));
+    let dir = comfy_input.join(folder);
+    std::fs::create_dir_all(&dir).expect("创建批量测试目录");
+    let source = test_image_source();
+    let image = image::open(&source)
+        .expect("读取测试图")
+        .thumbnail(256, 256);
+    let mut stems = Vec::new();
+    for index in 0..2 {
+        let stem = format!("batch_{index}");
+        image
+            .save(dir.join(format!("{stem}.png")))
+            .expect("写入批量测试图");
+        stems.push(stem);
+    }
+    stems
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_batch_cl() {
+    let mut harness = Harness::new();
+    let stems = prepare_batch_folder("xyz-tag-batch");
+    harness.state.tagging_tab.cl_batch.image_folder = "xyz-tag-batch".to_owned();
+    harness.state.tagging_tab.cl_batch.output_folder = "xyz-tag-batch-cl".to_owned();
+    harness.state.tagging_tab.cl_batch.run_count = 2;
+    harness.state.tagging_tab.cl_batch.prepend_text = "cs".to_owned();
+    harness
+        .state
+        .start_batch_tagger(&harness.ctx, TaggingJobKind::BatchCl);
+    let ok = harness.pump(Duration::from_secs(300), |state| {
+        state.tagging_tab.job.is_none() && !state.progress.running
+    });
+    assert!(
+        ok,
+        "CL 批量打标超时：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    assert!(
+        harness
+            .toast_titles()
+            .iter()
+            .any(|title| title == "批量打标完成"),
+        "未出现批量打标完成通知：{:?}",
+        harness.toast_messages()
+    );
+    for stem in &stems {
+        let text_path =
+            format!("/comfy/api/view?filename={stem}.txt&type=output&subfolder=xyz-tag-batch-cl");
+        let bytes = harness
+            .api
+            .get_bytes(&text_path)
+            .unwrap_or_else(|err| panic!("CL 批量输出文本不可读 {text_path}: {err}"));
+        let text = String::from_utf8_lossy(&bytes).to_string();
+        assert!(text.contains("cs"), "CL 批量输出缺少前置词：{text}");
+        let img_path =
+            format!("/comfy/api/view?filename={stem}.png&type=output&subfolder=xyz-tag-batch-cl");
+        let (width, height) = harness
+            .verify_image(&img_path)
+            .unwrap_or_else(|err| panic!("CL 批量输出图不可读 {img_path}: {err}"));
+        eprintln!(
+            "[CL 批量] {stem}: {width}x{height} text={}",
+            text.trim().replace('\n', ", ")
+        );
+    }
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_batch_wd() {
+    let mut harness = Harness::new();
+    let stems = prepare_batch_folder("xyz-tag-batch");
+    harness.state.tagging_tab.wd_batch.image_folder = "xyz-tag-batch".to_owned();
+    harness.state.tagging_tab.wd_batch.output_folder = "xyz-tag-batch-wd".to_owned();
+    harness.state.tagging_tab.wd_batch.run_count = 2;
+    harness.state.tagging_tab.wd_batch.prepend_text = "cs".to_owned();
+    harness
+        .state
+        .start_batch_tagger(&harness.ctx, TaggingJobKind::BatchWd);
+    let ok = harness.pump(Duration::from_secs(300), |state| {
+        state.tagging_tab.job.is_none() && !state.progress.running
+    });
+    assert!(
+        ok,
+        "WD 批量打标超时：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    assert!(
+        harness
+            .toast_titles()
+            .iter()
+            .any(|title| title == "批量打标完成"),
+        "未出现批量打标完成通知：{:?}",
+        harness.toast_messages()
+    );
+    for stem in &stems {
+        let text_path =
+            format!("/comfy/api/view?filename={stem}.txt&type=output&subfolder=xyz-tag-batch-wd");
+        let bytes = harness
+            .api
+            .get_bytes(&text_path)
+            .unwrap_or_else(|err| panic!("WD 批量输出文本不可读 {text_path}: {err}"));
+        let text = String::from_utf8_lossy(&bytes).to_string();
+        assert!(text.contains("cs"), "WD 批量输出缺少前置词：{text}");
+        let img_path =
+            format!("/comfy/api/view?filename={stem}.png&type=output&subfolder=xyz-tag-batch-wd");
+        let (width, height) = harness
+            .verify_image(&img_path)
+            .unwrap_or_else(|err| panic!("WD 批量输出图不可读 {img_path}: {err}"));
+        eprintln!(
+            "[WD 批量] {stem}: {width}x{height} text={}",
+            text.trim().replace('\n', ", ")
+        );
+    }
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_mobile_sync() {
+    let mut harness = Harness::new();
+    let source = test_image_source();
+    let bytes = std::fs::read(&source).expect("读取测试图");
+    let part = reqwest::blocking::multipart::Part::bytes(bytes)
+        .file_name("xyz-mobile-test.png")
+        .mime_str("image/png")
+        .expect("mime");
+    let params = json!({
+        "model": "wd-v1-4-moat-tagger-v2",
+        "threshold": 0.35,
+        "character_threshold": 0.85,
+        "replace_underscore": true,
+        "trailing_comma": true,
+        "exclude_tags": "",
+        "device": "GPU",
+    })
+    .to_string();
+    let form = reqwest::blocking::multipart::Form::new()
+        .part("image", part)
+        .text("params", params);
+    let value = harness
+        .api
+        .post_multipart("/api/mobile/tasks", form)
+        .expect("提交手机同步任务");
+    let id = value
+        .get("id")
+        .and_then(Value::as_str)
+        .expect("缺少任务 id")
+        .to_owned();
+    eprintln!("[手机同步] task id = {id}");
+    let mut tags = String::new();
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let mut done = false;
+    while Instant::now() < deadline {
+        harness.state.refresh_mobile_tasks(&harness.ctx);
+        let _ = harness.pump(Duration::from_secs(10), |state| {
+            !state.tagging_tab.mobile_loading
+        });
+        if let Some(task) = harness
+            .state
+            .tagging_tab
+            .mobile_tasks
+            .iter()
+            .find(|task| task.id == id)
+        {
+            if task.status == "done" || task.status == "error" {
+                eprintln!(
+                    "[手机同步] status={} tags={}",
+                    task.status,
+                    task.tags.replace('\n', ", ")
+                );
+                assert_eq!(task.status, "done", "手机同步任务失败：{:?}", task.error);
+                assert!(!task.tags.trim().is_empty(), "手机同步没有返回标签");
+                tags = task.tags.clone();
+                done = true;
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert!(done, "手机同步任务超时");
+    harness.state.default_tab.params.positive_prompt.clear();
+    harness
+        .state
+        .apply_mobile_tags(&harness.ctx, &tags, "default");
+    assert!(
+        !harness.state.default_tab.params.positive_prompt.is_empty(),
+        "应用手机标签后正向提示词为空"
+    );
+    harness.state.remove_mobile_task(&harness.ctx, &id);
+    let removed = harness.pump(Duration::from_secs(10), |state| {
+        !state
+            .tagging_tab
+            .mobile_tasks
+            .iter()
+            .any(|task| task.id == id)
+    });
+    assert!(removed, "删除手机任务失败");
+    harness.state.fetch_mobile_info(&harness.ctx);
+    let info_loaded = harness.pump(Duration::from_secs(10), |state| {
+        !state.tagging_tab.mobile_info_loading
+    });
+    assert!(info_loaded, "获取手机连接信息超时");
+    let info = harness
+        .state
+        .tagging_tab
+        .mobile_info
+        .clone()
+        .expect("未获取到手机连接信息");
+    assert!(
+        info.mobile_url.contains("/mobile"),
+        "手机地址异常：{}",
+        info.mobile_url
+    );
+    eprintln!("[手机同步] mobileUrl = {}", info.mobile_url);
+}
+
+#[test]
+#[ignore = "真实提交：需要本地服务（不依赖 ComfyUI 生成）"]
+fn real_submit_notes_crud() {
+    let mut harness = Harness::new();
+    harness.state.active_tab = TabId::Notes;
+    harness.state.open_notes(&harness.ctx);
+    let loaded = harness.pump(Duration::from_secs(20), |state| {
+        state.notes.loaded && !state.notes.loading
+    });
+    assert!(loaded, "记事本加载超时");
+    let before = harness.state.notes.notes.len();
+    let now = harness.now();
+    let id = harness.state.notes.add_note(now);
+    {
+        let note = harness.state.notes.active_mut().expect("新建笔记未激活");
+        note.title = "静默测试笔记".to_owned();
+        note.content = "masterpiece, best quality".to_owned();
+        note.tags = vec!["测试".to_owned()];
+    }
+    harness.state.notes.touch(now);
+    harness.state.save_notes(&harness.ctx, false);
+    let saved = harness.pump(Duration::from_secs(20), |state| {
+        !state.notes.saving && !state.notes.dirty
+    });
+    assert!(
+        saved,
+        "笔记保存超时：dirty={} saving={}",
+        harness.state.notes.dirty, harness.state.notes.saving
+    );
+    let remote = harness.api.get_json("/api/notes").expect("读取笔记");
+    let (notes, _) = crate::screens::notes::parse_notes_response(&remote).expect("解析笔记");
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.id == id && note.title == "静默测试笔记"),
+        "保存后远端没有新笔记"
+    );
+    harness.state.notes.loaded = false;
+    harness.state.open_notes(&harness.ctx);
+    let reloaded = harness.pump(Duration::from_secs(20), |state| {
+        state.notes.loaded && !state.notes.loading
+    });
+    assert!(reloaded, "记事本重新加载超时");
+    assert!(
+        harness.state.notes.notes.iter().any(|note| {
+            note.id == id
+                && note.content == "masterpiece, best quality"
+                && note.tags == vec!["测试".to_owned()]
+        }),
+        "重新加载后笔记内容不一致"
+    );
+    harness.state.notes.delete_note(&id, harness.now());
+    harness.state.save_notes(&harness.ctx, false);
+    let deleted = harness.pump(Duration::from_secs(20), |state| {
+        !state.notes.saving && !state.notes.dirty
+    });
+    assert!(deleted, "删除笔记保存超时");
+    let remote = harness.api.get_json("/api/notes").expect("读取笔记");
+    let (notes, _) = crate::screens::notes::parse_notes_response(&remote).expect("解析笔记");
+    assert!(
+        !notes.iter().any(|note| note.id == id),
+        "删除后远端仍有笔记"
+    );
+    assert_eq!(notes.len(), before, "笔记数量未恢复");
+    eprintln!("[记事本] CRUD ok，远端共 {} 条", notes.len());
+}
+
+#[test]
+#[ignore = "真实提交：需要本地服务（不依赖 ComfyUI 生成）"]
+fn real_submit_wallpaper_local() {
+    let mut harness = Harness::new();
+    let source = test_image_source();
+    let scratch = project_root().join(".scratch");
+    std::fs::create_dir_all(&scratch).expect("创建 .scratch");
+    let path = scratch.join("xyz-wallpaper-test.png");
+    let image = image::open(&source)
+        .expect("读取测试图")
+        .thumbnail(320, 320);
+    image.save(&path).expect("写入测试壁纸");
+    let reference = crate::theme_panel::upload_wallpaper(&harness.api, &path).expect("上传壁纸");
+    eprintln!("[本地壁纸] ref = {reference}");
+    let before_id = xyz_ui::theme::get_active_theme(&harness.state.theme_library)
+        .id
+        .clone();
+    harness.state.theme_panel_ensure_editable(&harness.ctx);
+    let after = xyz_ui::theme::get_active_theme(&harness.state.theme_library).clone();
+    assert_ne!(after.id, before_id, "内置主题未自动复制为可编辑主题");
+    assert!(xyz_ui::theme::is_theme_editable(&after));
+    harness
+        .state
+        .theme_panel_patch_active(&harness.ctx, |theme| {
+            theme.wallpaper.kind = xyz_ui::theme::WallpaperKind::File;
+            theme.wallpaper.reference = Some(reference.clone());
+            theme.wallpaper.url = None;
+        });
+    let loaded = harness.pump(Duration::from_secs(20), |state| state.wallpaper.is_some());
+    assert!(
+        loaded,
+        "本地壁纸未加载：url={} toasts={:?}",
+        harness.state.wallpaper_url,
+        harness.toast_messages()
+    );
+    assert!(
+        harness.state.wallpaper_url.contains(&reference),
+        "壁纸 URL 异常：{}",
+        harness.state.wallpaper_url
+    );
+    harness
+        .state
+        .theme_panel_patch_active(&harness.ctx, |theme| {
+            theme.wallpaper.kind = xyz_ui::theme::WallpaperKind::None;
+            theme.wallpaper.reference = None;
+            theme.wallpaper.url = None;
+        });
+    let cleared = harness.pump(Duration::from_secs(20), |state| state.wallpaper.is_none());
+    assert!(cleared, "移除壁纸后仍保留纹理");
+    eprintln!("[本地壁纸] 上传 / 应用 / 移除 ok");
 }

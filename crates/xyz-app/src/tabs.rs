@@ -1,4 +1,4 @@
-//! 16 个页签与侧栏分组（对齐 `constants/index.ts`：`generationTabs` / `toolTabs` / `slotsTab` / `navGroups`）。
+//! 15 个页签与侧栏分组（对齐 `constants/index.ts`：`generationTabs` / `toolTabs` / `slotsTab` / `navGroups`）。
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TabId {
@@ -6,7 +6,6 @@ pub enum TabId {
     Multi,
     Highres,
     Anima,
-    Sheet,
     Wd14,
     Text,
     Xyz,
@@ -20,25 +19,23 @@ pub enum TabId {
     Notes,
 }
 
-/// 数字键 1–9 的顺序：`generationTabs + slotsTab + toolTabs`（与源项目 `digitTabs` 一致）。
-pub const DIGIT_TABS: [TabId; 9] = [
+/// 数字键 1–8 的顺序：`generationTabs + slotsTab + toolTabs`（三视图已按用户要求移除）。
+pub const DIGIT_TABS: [TabId; 8] = [
     TabId::Default,
     TabId::Multi,
     TabId::Highres,
     TabId::Anima,
-    TabId::Sheet,
     TabId::Wd14,
     TabId::Text,
     TabId::Xyz,
     TabId::Slots,
 ];
 
-pub const ALL_TABS: [TabId; 16] = [
+pub const ALL_TABS: [TabId; 15] = [
     TabId::Default,
     TabId::Multi,
     TabId::Highres,
     TabId::Anima,
-    TabId::Sheet,
     TabId::Wd14,
     TabId::Text,
     TabId::Xyz,
@@ -59,7 +56,6 @@ impl TabId {
             TabId::Multi => "multi",
             TabId::Highres => "highres",
             TabId::Anima => "anima",
-            TabId::Sheet => "sheet",
             TabId::Wd14 => "wd14",
             TabId::Text => "text",
             TabId::Xyz => "xyz",
@@ -80,7 +76,6 @@ impl TabId {
             TabId::Multi => "多人工作流",
             TabId::Highres => "高清修复",
             TabId::Anima => "Anima 生图",
-            TabId::Sheet => "三视图",
             TabId::Wd14 => "WD1.4",
             TabId::Text => "文字特效",
             TabId::Xyz => "XYZ 控制器",
@@ -101,7 +96,6 @@ impl TabId {
             TabId::Multi => "UserRound",
             TabId::Highres => "ImageUp",
             TabId::Anima => "Sparkles",
-            TabId::Sheet => "Columns3",
             TabId::Wd14 => "ScanSearch",
             TabId::Text => "Type",
             TabId::Xyz => "SlidersHorizontal",
@@ -150,7 +144,6 @@ pub const NAV_GROUPS: &[NavGroup] = &[
             TabId::Multi,
             TabId::Highres,
             TabId::Anima,
-            TabId::Sheet,
             TabId::Dataset,
         ],
     },
@@ -189,7 +182,7 @@ mod tests {
         let mut ids: Vec<&str> = ALL_TABS.iter().map(|t| t.id()).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 16);
+        assert_eq!(ids.len(), 15);
         for tab in ALL_TABS {
             assert_eq!(TabId::from_id(tab.id()), Some(tab));
             assert!(!tab.label().is_empty());
@@ -207,7 +200,7 @@ mod tests {
                 seen.push(*tab);
             }
         }
-        assert_eq!(seen.len(), 16);
+        assert_eq!(seen.len(), 15);
         for tab in ALL_TABS {
             assert!(seen.contains(&tab), "missing tab {:?}", tab);
         }
@@ -216,7 +209,8 @@ mod tests {
     #[test]
     fn digit_order_matches_source() {
         assert_eq!(DIGIT_TABS[0], TabId::Default);
-        assert_eq!(DIGIT_TABS[5], TabId::Wd14);
-        assert_eq!(DIGIT_TABS[8], TabId::Slots);
+        assert_eq!(DIGIT_TABS[4], TabId::Wd14);
+        assert_eq!(DIGIT_TABS[7], TabId::Slots);
+        assert!(!ALL_TABS.iter().any(|tab| tab.id() == "sheet"));
     }
 }

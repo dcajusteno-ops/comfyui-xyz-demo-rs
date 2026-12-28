@@ -36,7 +36,6 @@ use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::prompt::{
     PromptState, PromptsData, TagBlockTarget, TranslationTarget, WildcardFile, WildcardSaveError,
 };
-use crate::screens::sheet::{self as sheet_screen, SheetTabState, SHEET_PARAMS_KEY};
 use crate::screens::tagging::{
     self as tagging_screen, FolderBrowseData, MobileInfo, MobileTask, QrMatrix, TaggingJob,
     TaggingJobKind, TaggingTabState, CL_BATCH_PARAMS_KEY, CL_SINGLE_PARAMS_KEY, WD14_PARAMS_KEY,
@@ -54,7 +53,6 @@ use crate::tabs::TabId;
 use crate::theme_panel::ThemePanelState;
 use xyz_core::lora_manager::{LoraExampleMedia, LoraManagerSettings};
 use xyz_core::prompt::PromptEntry;
-use xyz_core::sheet::SheetLoraItem;
 use xyz_core::tagging::{append_prompt_text, split_tags};
 use xyz_core::wheel::PromptRecord;
 use xyz_core::xyz::{build_xyz_combinations, template_label, XyzAxis, XyzCombination, XyzLoraRef};
@@ -174,7 +172,10 @@ pub enum AppEvent {
         key: String,
         result: Result<ColorImage, String>,
     },
-    ReferenceUploaded(Result<String, String>),
+    ReferenceUploaded {
+        target: String,
+        result: Result<String, String>,
+    },
     Wildcards(BTreeMap<String, Vec<String>>),
     NotesLoaded(Result<Value, String>),
     NotesSaved {
@@ -202,8 +203,7 @@ pub enum AppEvent {
         result: Result<(String, String), String>,
         drawn: (i64, i64),
     },
-    SheetLoras(Result<Vec<SheetLoraItem>, String>),
-    SheetReferenceUploaded(Result<String, String>),
+    HandwritingBase(Result<Vec<u8>, String>),
     XyzLibrary(Result<Vec<String>, String>),
     XyzReviewProgress {
         done: usize,
@@ -377,7 +377,6 @@ pub struct AppState {
     pub highres_tab: HighresTabState,
     pub multi_tab: MultiTabState,
     pub anima_tab: AnimaTabState,
-    pub sheet_tab: SheetTabState,
     pub xyz_tab: XyzTabState,
     pub xyz_queue: XyzQueueState,
     pub tagging_tab: TaggingTabState,
@@ -472,7 +471,6 @@ impl AppState {
             highres_tab: HighresTabState::default(),
             multi_tab: MultiTabState::default(),
             anima_tab: AnimaTabState::default(),
-            sheet_tab: SheetTabState::default(),
             xyz_tab: XyzTabState::default(),
             xyz_queue: XyzQueueState::default(),
             tagging_tab: TaggingTabState::default(),
@@ -563,23 +561,6 @@ impl AppState {
                     self.anima_tab.params = parsed;
                 }
             }
-            self.sheet_tab.params = match data.get(SHEET_PARAMS_KEY) {
-                Some(params) => {
-                    serde_json::from_value::<xyz_core::sheet::SheetParams>(params.clone())
-                        .unwrap_or_else(|_| {
-                            xyz_core::sheet::default_sheet_params(
-                                &self.anima_tab.params,
-                                &self.default_tab.params,
-                                &self.highres_tab.params,
-                            )
-                        })
-                }
-                None => xyz_core::sheet::default_sheet_params(
-                    &self.anima_tab.params,
-                    &self.default_tab.params,
-                    &self.highres_tab.params,
-                ),
-            };
             if let Some(params) = data.get(WD14_PARAMS_KEY) {
                 if let Ok(parsed) =
                     serde_json::from_value::<xyz_core::tagging::Wd14Params>(params.clone())
@@ -732,11 +713,24 @@ impl AppState {
         );
     }
 
+    /// 文字特效 / 手写层提交前归一化：字体为空时回退到 ComfyUI 字体列表第一项
+    /// （`DrawTextAdvanced.font` 是枚举，空串会被 ComfyUI 400 拒绝）。
+    fn normalized_draw_text(&self) -> Option<xyz_core::workflow::DrawTextParams> {
+        let mut dt = self.default_tab.params.draw_text.clone()?;
+        if dt.font.trim().is_empty() {
+            if let Some(first) = self.default_tab.options.fonts.first() {
+                dt.font = first.clone();
+            }
+        }
+        Some(dt)
+    }
+
     pub fn start_default_generation(&mut self, ctx: &Context) {
         if self.progress.running {
             return;
         }
-        let params = self.default_tab.params.clone();
+        let mut params = self.default_tab.params.clone();
+        params.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_default_prompt(&params, &self.wildcards);
         let meta = crate::screens::default::default_job_meta(&params);
         self.progress = ProgressState {
@@ -809,12 +803,6 @@ impl AppState {
         }
     }
 
-    pub fn persist_sheet_params(&mut self) {
-        if let Ok(value) = serde_json::to_value(&self.sheet_tab.params) {
-            self.persist(SHEET_PARAMS_KEY, value);
-        }
-    }
-
     pub fn persist_wd14_params(&mut self) {
         if let Ok(value) = serde_json::to_value(&self.tagging_tab.wd14) {
             self.persist(WD14_PARAMS_KEY, value);
@@ -847,79 +835,13 @@ impl AppState {
         }
     }
 
-    pub fn load_sheet_loras(&mut self, ctx: &Context) {
-        if self.sheet_tab.lora_loading {
-            return;
-        }
-        self.sheet_tab.lora_loading = true;
-        self.sheet_tab.lora_error = None;
-        sheet_screen::spawn_load_sheet_loras(ctx, self);
-    }
-
-    pub fn upload_sheet_reference(&mut self, ctx: &Context, path: std::path::PathBuf) {
-        self.sheet_tab.upload_busy = true;
-        self.sheet_tab.upload_error.clear();
-        sheet_screen::spawn_upload_sheet_reference(ctx, self, path);
-    }
-
-    pub fn start_sheet_generation(&mut self, ctx: &Context) {
-        if self.progress.running {
-            return;
-        }
-        let mut params = self.sheet_tab.params.clone();
-        anima_screen::normalize_model_stack(
-            &mut params.anima.model_stack,
-            &self.default_tab.options,
-        );
-        anima_screen::normalize_name(
-            &mut params.sdxl.base.checkpoint,
-            &self.default_tab.options.checkpoints,
-        );
-        let override_name = params
-            .lora
-            .override_map
-            .get(&params.mode)
-            .map(String::as_str);
-        let resolved = xyz_core::sheet::resolve_sheet_lora(
-            &params.mode,
-            &self.sheet_tab.lora_items,
-            override_name,
-        );
-        let prompt = xyz_core::sheet::build_sheet_prompt(
-            &params,
-            Some(&resolved.reference),
-            self.default_tab.params.draw_text.clone(),
-            &self.wildcards,
-            self.default_tab.options.anima_caps,
-        );
-        let meta = sheet_screen::sheet_job_meta(&params);
-        self.progress = ProgressState {
-            running: true,
-            value: 0.0,
-            max: 1.0,
-            node: None,
-            label: "已进入队列".to_owned(),
-            prompt_id: None,
-            batch: None,
-        };
-        self.preview = None;
-        generation::spawn_generation(
-            &self.runtime,
-            self.api.base().to_owned(),
-            prompt,
-            meta,
-            self.tx.clone(),
-            ctx.clone(),
-        );
-    }
-
     pub fn start_anima_generation(&mut self, ctx: &Context) {
         if self.progress.running {
             return;
         }
         let mut params = self.anima_tab.params.clone();
         anima_screen::normalize_model_stack(&mut params.model_stack, &self.default_tab.options);
-        params.base.draw_text = self.default_tab.params.draw_text.clone();
+        params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_anima_prompt(
             &params,
             &BTreeMap::new(),
@@ -979,7 +901,7 @@ impl AppState {
             return;
         }
         let mut params = self.multi_tab.params.clone();
-        params.base.draw_text = self.default_tab.params.draw_text.clone();
+        params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_multi_prompt(&params, &self.wildcards);
         let meta = multi_screen::multi_job_meta(&params);
         self.progress = ProgressState {
@@ -1008,7 +930,7 @@ impl AppState {
             return;
         }
         let mut params = self.highres_tab.params.clone();
-        params.base.draw_text = self.default_tab.params.draw_text.clone();
+        params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_highres_prompt(&params, &self.wildcards);
         let meta = highres_screen::highres_job_meta(&params);
         self.progress = ProgressState {
@@ -1058,9 +980,15 @@ impl AppState {
         );
     }
 
-    pub fn upload_handwriting(&mut self, ctx: &Context, drawn: (i64, i64), strokes: Vec<HwStroke>) {
+    pub fn upload_handwriting(
+        &mut self,
+        ctx: &Context,
+        drawn: (i64, i64),
+        strokes: Vec<HwStroke>,
+        base: Option<egui::ColorImage>,
+    ) {
         self.text_tab.uploading = true;
-        text_screen::spawn_upload_handwriting(ctx, self, drawn, strokes);
+        text_screen::spawn_upload_handwriting(ctx, self, drawn, strokes, base);
     }
 
     pub fn start_wd14(&mut self, ctx: &Context) {
@@ -1947,7 +1875,7 @@ impl AppState {
     }
 
     pub fn upload_reference_image(&mut self, ctx: &Context, path: std::path::PathBuf) {
-        crate::screens::default::spawn_upload_reference(ctx, self, path);
+        crate::screens::default::spawn_upload_reference(ctx, self, path, "default");
     }
 
     /// 进入记事本页签：拉取 `/api/notes`（每次进入都刷新，对齐前端 `useEffect([tab])`）。
@@ -2830,6 +2758,19 @@ impl AppState {
         self.set_theme_library(ctx, library, true);
     }
 
+    /// 当前主题不可编辑（内置 / 预置）时，复制成一份可编辑副本并应用。
+    /// 壁纸等编辑入口在只读主题上直接改动时调用，避免「点了没反应」。
+    pub fn theme_panel_ensure_editable(&mut self, ctx: &Context) {
+        let active = theme::get_active_theme(&self.theme_library).clone();
+        if theme::is_theme_editable(&active) {
+            return;
+        }
+        let now = notes::now_ms();
+        let name = theme::next_theme_name(&self.theme_library.themes);
+        let copy = theme::duplicate_theme(&active, &name, theme::new_theme_id(now), now);
+        self.theme_panel_upsert(ctx, copy, true);
+    }
+
     pub fn theme_panel_upsert(&mut self, ctx: &Context, theme_def: ThemeDefinition, apply: bool) {
         let mut library = self.theme_library.clone();
         if let Some(existing) = library.themes.iter_mut().find(|t| t.id == theme_def.id) {
@@ -3083,30 +3024,47 @@ impl AppState {
                     }
                 }
             }
-            AppEvent::ReferenceUploaded(Ok(name)) => {
-                if let Some(img2img) = self.default_tab.params.img2img.as_mut() {
-                    img2img.image_name = name.clone();
-                }
-                self.persist_default_params();
-                self.push_toast(ToastKind::Success, "参考图已上传", name, now);
-            }
-            AppEvent::ReferenceUploaded(Err(err)) => {
-                self.push_toast(ToastKind::Error, "参考图上传失败", err, now)
-            }
-            AppEvent::SheetLoras(result) => {
-                self.sheet_tab.lora_loading = false;
-                self.sheet_tab.lora_loaded = true;
-                match result {
-                    Ok(items) => {
-                        self.sheet_tab.lora_items = items;
-                        self.sheet_tab.lora_error = None;
+            AppEvent::ReferenceUploaded { target, result } => match result {
+                Ok(name) => {
+                    match target.as_str() {
+                        "multi" => {
+                            let img2img = self
+                                .multi_tab
+                                .params
+                                .base
+                                .img2img
+                                .get_or_insert_with(Default::default);
+                            img2img.image_name = name.clone();
+                            self.persist_multi_params();
+                        }
+                        "highres" => {
+                            let img2img = self
+                                .highres_tab
+                                .params
+                                .base
+                                .img2img
+                                .get_or_insert_with(Default::default);
+                            img2img.image_name = name.clone();
+                            self.persist_highres_params();
+                        }
+                        "anima" => {
+                            self.anima_tab.params.img2img.image_name = name.clone();
+                            self.persist_anima_params();
+                        }
+                        _ => {
+                            let img2img = self
+                                .default_tab
+                                .params
+                                .img2img
+                                .get_or_insert_with(Default::default);
+                            img2img.image_name = name.clone();
+                            self.persist_default_params();
+                        }
                     }
-                    Err(err) => {
-                        self.sheet_tab.lora_items.clear();
-                        self.sheet_tab.lora_error = Some(err);
-                    }
+                    self.push_toast(ToastKind::Success, "参考图已上传", name, now);
                 }
-            }
+                Err(err) => self.push_toast(ToastKind::Error, "参考图上传失败", err, now),
+            },
             AppEvent::XyzLibrary(result) => {
                 self.xyz_tab.library_loading = false;
                 self.xyz_tab.library_loaded = true;
@@ -3126,22 +3084,6 @@ impl AppState {
                     self.xyz_tab.review.insights = outcome.insights;
                     self.xyz_tab.review.samples = outcome.samples;
                     self.xyz_tab.review.reviewed_at = crate::screens::notes::now_ms() as u64;
-                }
-            }
-            AppEvent::SheetReferenceUploaded(result) => {
-                self.sheet_tab.upload_busy = false;
-                match result {
-                    Ok(name) => {
-                        self.sheet_tab.params.reference.enabled = true;
-                        self.sheet_tab.params.reference.image_name = name.clone();
-                        self.sheet_tab.upload_error.clear();
-                        self.persist_sheet_params();
-                        self.push_toast(ToastKind::Success, "参考图已上传", name, now);
-                    }
-                    Err(err) => {
-                        self.sheet_tab.upload_error = err.clone();
-                        self.push_toast(ToastKind::Error, "参考图上传失败", err, now);
-                    }
                 }
             }
             AppEvent::TaggingUploaded { kind, result } => match result {
@@ -3273,6 +3215,12 @@ impl AppState {
                         hw.drawn_width = Some(drawn.0 as f64);
                         hw.drawn_height = Some(drawn.1 as f64);
                         self.text_tab.board = None;
+                        let url = format!(
+                            "/comfy/api/view?filename={}&type=input",
+                            xyz_core::exampleimages::query_escape(&image_name)
+                        );
+                        self.textures.remove(&url);
+                        self.failed_images.remove(&url);
                         self.persist_default_params();
                         self.push_toast(ToastKind::Success, "手写层已上传", image_name, now);
                     }
@@ -3281,6 +3229,17 @@ impl AppState {
                             board.error = err.clone();
                         }
                         self.push_toast(ToastKind::Error, "手写层上传失败", err, now);
+                    }
+                }
+            }
+            AppEvent::HandwritingBase(result) => {
+                if let Some(board) = self.text_tab.board.as_mut() {
+                    match result {
+                        Ok(bytes) => board.set_base(ctx, bytes),
+                        Err(err) => {
+                            board.base_loading = false;
+                            board.error = err;
+                        }
                     }
                 }
             }
@@ -3874,6 +3833,24 @@ mod xyz_tests {
     }
 
     #[test]
+    fn theme_panel_ensure_editable_duplicates_builtin_theme() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let before = theme::get_active_theme(&state.theme_library).clone();
+        assert!(!theme::is_theme_editable(&before));
+        let count = state.theme_library.themes.len();
+        state.theme_panel_ensure_editable(&ctx);
+        let after = theme::get_active_theme(&state.theme_library).clone();
+        assert_ne!(after.id, before.id);
+        assert!(theme::is_theme_editable(&after));
+        assert_eq!(state.theme_library.themes.len(), count + 1);
+        // 已是可编辑主题时不再复制
+        state.theme_panel_ensure_editable(&ctx);
+        assert_eq!(state.theme_library.themes.len(), count + 1);
+        assert_eq!(theme::get_active_theme(&state.theme_library).id, after.id);
+    }
+
+    #[test]
     fn apply_ui_state_reads_xyz_target_and_axes() {
         let mut state = test_state();
         let ctx = egui::Context::default();
@@ -4440,16 +4417,9 @@ mod xyz_tests {
         state.lora_insert(&ctx, &item, "multi", 1.0);
         state.lora_insert(&ctx, &item, "highres", 1.0);
         state.lora_insert(&ctx, &item, "anima", 1.0);
-        state.lora_insert(&ctx, &item, "sheet", 1.0);
         assert_eq!(state.multi_tab.params.base.loras.len(), 1);
         assert_eq!(state.highres_tab.params.base.loras.len(), 1);
         assert_eq!(state.anima_tab.params.base.loras.len(), 1);
-        assert_eq!(state.sheet_tab.params.anima.base.loras.len(), 1);
-        assert!(state.sheet_tab.params.sdxl.base.loras.is_empty());
-
-        state.sheet_tab.params.mode = "sdxl".to_owned();
-        state.lora_insert(&ctx, &item, "sheet", 1.0);
-        assert_eq!(state.sheet_tab.params.sdxl.base.loras.len(), 1);
 
         state.lora_insert(&ctx, &item, "dataset", 1.0);
         assert_eq!(state.dataset_tab.params.anima.base.loras.len(), 1);
@@ -4494,14 +4464,6 @@ mod xyz_tests {
         state.lora_apply_trigger_words(&ctx, "anima", &["f".to_owned()]);
         assert_eq!(state.highres_tab.params.base.positive_prompt, "e");
         assert_eq!(state.anima_tab.params.base.positive_prompt, "f");
-
-        state.sheet_tab.params.character_prompt = "silver hair".to_owned();
-        state.lora_apply_trigger_words(&ctx, "sheet", &["g".to_owned()]);
-        assert_eq!(state.sheet_tab.params.character_prompt, "silver hair, g");
-        assert_eq!(
-            state.notification_log.first().map(|r| r.message.as_str()),
-            Some("已追加到 三视图 角色描述")
-        );
 
         state.lora_apply_trigger_words(&ctx, "dataset", &["h".to_owned()]);
         assert_eq!(state.dataset_tab.params.trigger, "h");

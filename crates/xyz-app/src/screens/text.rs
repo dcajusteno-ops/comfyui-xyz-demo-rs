@@ -16,8 +16,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized_w, checkbox, divider, field, gradient_button_w, modal, modal_actions,
-    muted_label, number_input, pill, rounded_image, select, slider_f32, text_input, ButtonKind,
-    ButtonSize, UiCtx,
+    muted_label, number_input, pill, rounded_image, rounded_rect, select, slider_f32, text_input,
+    ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -120,6 +120,11 @@ pub struct HandwritingBoard {
     pub color: Color32,
     pub opacity: f32,
     pub error: String,
+    /// 重画场景：已上传手写层彩图（PNG 字节 + 解码后的图像/纹理），保存时作为底层与笔迹合成。
+    pub base_png: Option<Vec<u8>>,
+    pub base_image: Option<egui::ColorImage>,
+    pub base_tex: Option<egui::TextureHandle>,
+    pub base_loading: bool,
 }
 
 impl Default for HandwritingBoard {
@@ -132,6 +137,10 @@ impl Default for HandwritingBoard {
             color: Color32::WHITE,
             opacity: 100.0,
             error: String::new(),
+            base_png: None,
+            base_image: None,
+            base_tex: None,
+            base_loading: false,
         }
     }
 }
@@ -144,10 +153,31 @@ impl HandwritingBoard {
     pub fn clear(&mut self) {
         self.strokes.clear();
         self.current = None;
+        self.base_png = None;
+        self.base_image = None;
+        self.base_tex = None;
+        self.base_loading = false;
     }
 
     pub fn has_content(&self) -> bool {
-        !self.strokes.is_empty()
+        !self.strokes.is_empty() || self.base_image.is_some()
+    }
+
+    /// 把上一次上传的手写层彩图读回画布底层（对齐 TS `initialImageUrl` 回显）。
+    pub fn set_base(&mut self, ctx: &Context, png: Vec<u8>) {
+        self.base_loading = false;
+        match xyz_media::decode_image(&png) {
+            Ok(image) => {
+                self.base_tex = Some(ctx.load_texture(
+                    "handwriting-base",
+                    image.clone(),
+                    egui::TextureOptions::LINEAR,
+                ));
+                self.base_image = Some(image);
+                self.base_png = Some(png);
+            }
+            Err(err) => self.error = format!("读取上一次手写层失败：{err}"),
+        }
     }
 }
 
@@ -288,8 +318,29 @@ impl Layer<'_> {
 }
 
 /// 把笔迹渲染成直通 alpha 的 RGBA 图层（透明底 + 彩色笔迹，橡皮擦除 alpha）。
-pub fn render_handwriting_layers(width: u32, height: u32, strokes: &[HwStroke]) -> Vec<u8> {
+/// `base` 为上一次手写层彩图（重画场景）：先按画布尺寸拉伸铺底，再叠加笔迹/擦除。
+pub fn render_handwriting_layers(
+    width: u32,
+    height: u32,
+    strokes: &[HwStroke],
+    base: Option<&egui::ColorImage>,
+) -> Vec<u8> {
     let mut buf = vec![0u8; (width as usize) * (height as usize) * 4];
+    if let Some(base) = base {
+        let [bw, bh] = base.resolution();
+        let (bw, bh) = (bw.max(1), bh.max(1));
+        let raw = base.as_raw();
+        for y in 0..height as usize {
+            let sy = (((y as f32 + 0.5) * bh as f32 / height as f32).floor() as usize).min(bh - 1);
+            for x in 0..width as usize {
+                let sx =
+                    (((x as f32 + 0.5) * bw as f32 / width as f32).floor() as usize).min(bw - 1);
+                let src = (sy * bw + sx) * 4;
+                let dst = (y * width as usize + x) * 4;
+                buf[dst..dst + 4].copy_from_slice(&raw[src..src + 4]);
+            }
+        }
+    }
     {
         let mut layer = Layer {
             buf: &mut buf,
@@ -323,11 +374,12 @@ pub fn render_handwriting_pngs(
     width: u32,
     height: u32,
     strokes: &[HwStroke],
+    base: Option<&egui::ColorImage>,
 ) -> Result<(Vec<u8>, Vec<u8>), String> {
     if width == 0 || height == 0 {
         return Err("画布尺寸无效".to_owned());
     }
-    let layer = render_handwriting_layers(width, height, strokes);
+    let layer = render_handwriting_layers(width, height, strokes, base);
     let mut color_buf = vec![0u8; layer.len()];
     let mut mask_buf = vec![0u8; layer.len()];
     for (i, px) in layer.as_chunks::<4>().0.iter().enumerate() {
@@ -379,8 +431,9 @@ pub fn upload_handwriting(
     width: u32,
     height: u32,
     strokes: &[HwStroke],
+    base: Option<&egui::ColorImage>,
 ) -> Result<(String, String), String> {
-    let (color_png, mask_png) = render_handwriting_pngs(width, height, strokes)?;
+    let (color_png, mask_png) = render_handwriting_pngs(width, height, strokes, base)?;
     let image_name = upload_png(api, color_png, "xyz_handwriting.png")?;
     let mask_name = upload_png(api, mask_png, "xyz_handwriting_mask.png")?;
     Ok((image_name, mask_name))
@@ -391,14 +444,36 @@ pub fn spawn_upload_handwriting(
     state: &AppState,
     drawn: (i64, i64),
     strokes: Vec<HwStroke>,
+    base: Option<egui::ColorImage>,
 ) {
     let api = state.api.clone();
     let tx = state.tx.clone();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let result =
-            upload_handwriting(&api, drawn.0.max(1) as u32, drawn.1.max(1) as u32, &strokes);
+        let result = upload_handwriting(
+            &api,
+            drawn.0.max(1) as u32,
+            drawn.1.max(1) as u32,
+            &strokes,
+            base.as_ref(),
+        );
         let _ = tx.send(AppEvent::HandwritingUploaded { result, drawn });
+        ctx.request_repaint();
+    });
+}
+
+/// 重画场景：读取已上传的手写层彩图（`/comfy/api/view`）作为画布底层。
+pub fn spawn_load_handwriting_base(ctx: &Context, state: &AppState, image_name: String) {
+    let api = state.api.clone();
+    let tx = state.tx.clone();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let url = format!(
+            "/comfy/api/view?filename={}&type=input",
+            xyz_core::exampleimages::query_escape(&image_name)
+        );
+        let result = api.get_bytes(&url);
+        let _ = tx.send(AppEvent::HandwritingBase(result));
         ctx.request_repaint();
     });
 }
@@ -538,6 +613,12 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     );
     let (canvas_w, canvas_h) = resolve_canvas_size(&dt, default_size, Some(highres_size));
     let mut changed = false;
+    if dt.enabled && dt.font.trim().is_empty() {
+        if let Some(first) = state.default_tab.options.fonts.first() {
+            dt.font = first.clone();
+            changed = true;
+        }
+    }
 
     // 启用 + 同步尺寸
     card(ui, &theme, |ui| {
@@ -668,10 +749,16 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         hw_changed = true;
     }
     if hw_changed {
-        dt.handwriting = Some(hw);
+        dt.handwriting = Some(hw.clone());
+        changed = true;
     }
     if open_board {
-        state.text_tab.board = Some(HandwritingBoard::default());
+        let mut board = HandwritingBoard::default();
+        if !hw.image_name.is_empty() {
+            board.base_loading = true;
+            spawn_load_handwriting_base(&ctx, state, hw.image_name.clone());
+        }
+        state.text_tab.board = Some(board);
     }
     ui.add_space(8.0);
 
@@ -1106,31 +1193,70 @@ fn preview_canvas(
 ) -> bool {
     let w = canvas_w.max(1) as f32;
     let h = canvas_h.max(1) as f32;
-    let avail_w = ui.available_width();
-    let max_w = avail_w.min(560.0);
-    let max_h = 300.0;
-    let scale = (max_w / w).min(max_h / h);
-    let size = Vec2::new((w * scale).max(120.0), (h * scale).max(120.0));
+    let avail_w = ui.available_width().max(200.0);
     let mut changed = false;
 
-    ui.horizontal(|ui| {
-        muted_label(ui, theme, "文字位置视觉调整 (点击/拖拽紫色准星)");
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            muted_label(
-                ui,
-                theme,
-                &format!("当前画布比例: {canvas_w} x {canvas_h} ({:.2}:1)", w / h),
-            );
-        });
-    });
-    ui.add_space(6.0);
-    let (outer, _) = ui.allocate_exact_size(Vec2::new(avail_w, size.y + 16.0), Sense::hover());
-    let rect = Rect::from_center_size(outer.center(), size);
+    // 容器（对齐 TS `.draw-text-canvas-container`：圆角 12、边框、surface-alt 底 + 顶部工具栏）
+    let toolbar_h = 34.0_f32;
+    let pad = 40.0_f32;
+    let inner_w = (avail_w - pad * 2.0).max(120.0);
+    let (cw, ch) = if w >= h {
+        let cw = inner_w.min(800.0);
+        (cw, (cw * h / w).max(60.0))
+    } else {
+        let ch = 450.0_f32.min(inner_w * h / w).max(60.0);
+        ((ch * w / h).max(60.0), ch)
+    };
+    let wrapper_h = (ch + pad * 2.0).max(400.0);
+    let total_h = toolbar_h + wrapper_h;
+    let (outer, _) = ui.allocate_exact_size(Vec2::new(avail_w, total_h), Sense::hover());
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, 10.0, theme.surface_alt());
-    let cell = 20.0;
-    let cols = (size.x / cell).ceil() as i32;
-    let rows = (size.y / cell).ceil() as i32;
+    rounded_rect(
+        &painter,
+        outer,
+        12,
+        theme.surface_alt(),
+        Some(Stroke::new(1.0, theme.border())),
+    );
+    let toolbar = Rect::from_min_size(outer.min, Vec2::new(avail_w, toolbar_h));
+    painter.rect_filled(
+        toolbar,
+        egui::CornerRadius {
+            nw: 12,
+            ne: 12,
+            sw: 0,
+            se: 0,
+        },
+        theme.surface(),
+    );
+    painter.line_segment(
+        [toolbar.left_bottom(), toolbar.right_bottom()],
+        Stroke::new(1.0, theme.border()),
+    );
+    painter.text(
+        egui::pos2(toolbar.left() + 16.0, toolbar.center().y),
+        Align2::LEFT_CENTER,
+        "文字位置视觉调整 (点击/拖拽紫色准星)",
+        fonts::bold(13.0),
+        theme.muted(),
+    );
+    painter.text(
+        egui::pos2(toolbar.right() - 16.0, toolbar.center().y),
+        Align2::RIGHT_CENTER,
+        format!("当前画布比例: {canvas_w} x {canvas_h} ({:.2}:1)", w / h),
+        fonts::regular(13.0),
+        theme.muted(),
+    );
+
+    let wrapper = Rect::from_min_max(Pos2::new(outer.left(), toolbar.bottom()), outer.max);
+    let rect = Rect::from_center_size(wrapper.center(), Vec2::new(cw, ch));
+    let scale = cw / w;
+
+    // 棋盘格底（20px 格，surface / surface-alt 交替）
+    painter.rect_filled(rect, 0.0, theme.surface_alt());
+    let cell = 20.0_f32;
+    let cols = (cw / cell).ceil() as i32;
+    let rows = (ch / cell).ceil() as i32;
     for row in 0..rows {
         for col in 0..cols {
             if (row + col) % 2 == 0 {
@@ -1149,12 +1275,12 @@ fn preview_canvas(
     }
     if let Some(bg) = parse_hex_color(&dt.background_color) {
         if bg.a() > 0 {
-            painter.rect_filled(rect, 10.0, bg);
+            painter.rect_filled(rect, 0.0, bg);
         }
     }
     painter.rect_stroke(
         rect,
-        10.0,
+        0.0,
         Stroke::new(2.0, theme.border_strong()),
         StrokeKind::Inside,
     );
@@ -1218,6 +1344,21 @@ fn preview_canvas(
         (_, "bottom") => Align2::LEFT_BOTTOM,
         _ => Align2::LEFT_TOP,
     };
+    // TS 文本块有 4px 8px 内边距：对齐点落在内边距外沿，文字内容相应内缩。
+    let text_anchor = Pos2::new(
+        anchor.x
+            + match dt.horizontal_align.as_str() {
+                "center" => 0.0,
+                "right" => -8.0,
+                _ => 8.0,
+            },
+        anchor.y
+            + match dt.vertical_align.as_str() {
+                "center" => 0.0,
+                "bottom" => -4.0,
+                _ => 4.0,
+            },
+    );
     let angle = (dt.rotation as f32).to_radians();
     let shadow = ui.painter().layout_no_wrap(
         preview_text.to_owned(),
@@ -1227,7 +1368,7 @@ fn preview_canvas(
     let shadow_offset = anchor2.pos_in_rect(&shadow.rect).to_vec2();
     painter.add(Shape::Text(
         TextShape::new(
-            anchor + Vec2::new(0.0, 2.0) - shadow_offset,
+            text_anchor + Vec2::new(0.0, 2.0) - shadow_offset,
             shadow,
             Color32::from_black_alpha(200),
         )
@@ -1238,22 +1379,26 @@ fn preview_canvas(
             .layout_no_wrap(preview_text.to_owned(), fonts::regular(font_size), color);
     let offset = anchor2.pos_in_rect(&galley.rect).to_vec2();
     painter.add(Shape::Text(
-        TextShape::new(anchor - offset, galley, color).with_angle_and_anchor(angle, anchor2),
+        TextShape::new(text_anchor - offset, galley, color).with_angle_and_anchor(angle, anchor2),
     ));
+    // 准星（对齐 TS `.text-anchor`：24×24 圆、#ff00ff 底、白色 2px 描边、白色十字、洋红辉光）
     painter.circle_filled(
         anchor,
-        12.0,
-        Color32::from_rgba_unmultiplied(124, 92, 255, 90),
+        19.0,
+        Color32::from_rgba_unmultiplied(255, 0, 255, 46),
     );
-    painter.circle_stroke(anchor, 12.0, Stroke::new(2.0, theme.accent()));
+    painter.circle_filled(anchor, 12.0, Color32::from_rgb(255, 0, 255));
+    painter.circle_stroke(anchor, 12.0, Stroke::new(2.0, Color32::WHITE));
+    let cross = Color32::from_white_alpha(204);
     painter.line_segment(
-        [anchor - Vec2::new(6.0, 0.0), anchor + Vec2::new(6.0, 0.0)],
-        Stroke::new(1.5, Color32::WHITE),
+        [anchor - Vec2::new(11.0, 0.0), anchor + Vec2::new(11.0, 0.0)],
+        Stroke::new(2.0, cross),
     );
     painter.line_segment(
-        [anchor - Vec2::new(0.0, 6.0), anchor + Vec2::new(0.0, 6.0)],
-        Stroke::new(1.5, Color32::WHITE),
+        [anchor - Vec2::new(0.0, 11.0), anchor + Vec2::new(0.0, 11.0)],
+        Stroke::new(2.0, cross),
     );
+    ui.add_space(4.0);
     muted_label(
         ui,
         theme,
@@ -1346,6 +1491,23 @@ fn board_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, canvas_w: i6
                 Stroke::new(1.0, theme.border()),
                 StrokeKind::Inside,
             );
+            if let Some(tex) = board.base_tex.as_ref() {
+                painter.image(
+                    tex.id(),
+                    rect,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+            if board.base_loading {
+                painter.text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    "读取上一次手写层…",
+                    fonts::regular(12.0),
+                    theme.muted(),
+                );
+            }
             let to_screen =
                 |(x, y): (f32, f32)| Pos2::new(rect.left() + x * size.x, rect.top() + y * size.y);
             for stroke in board.strokes.iter().chain(board.current.iter()) {
@@ -1455,8 +1617,9 @@ fn board_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, canvas_w: i6
 
     if save {
         let strokes = board.strokes.clone();
+        let base = board.base_image.clone();
         state.text_tab.board = Some(board);
-        state.upload_handwriting(ctx, (canvas_w, canvas_h), strokes);
+        state.upload_handwriting(ctx, (canvas_w, canvas_h), strokes, base);
         return;
     }
     if outcome.closed || cancel {
@@ -1544,13 +1707,13 @@ mod tests {
     #[test]
     fn handwriting_layers_render_color_and_mask_pngs() {
         let strokes = vec![stroke(vec![(0.2, 0.5), (0.8, 0.5)], 0.05, [255, 0, 0, 255])];
-        let layer = render_handwriting_layers(64, 32, &strokes);
+        let layer = render_handwriting_layers(64, 32, &strokes, None);
         let center = ((16 * 64 + 32) * 4) as usize;
         assert_eq!(&layer[center..center + 4], &[255, 0, 0, 255]);
         let corner = 0usize;
         assert_eq!(layer[corner + 3], 0);
 
-        let (color_png, mask_png) = render_handwriting_pngs(64, 32, &strokes).unwrap();
+        let (color_png, mask_png) = render_handwriting_pngs(64, 32, &strokes, None).unwrap();
         assert!(color_png.starts_with(&[0x89, b'P', b'N', b'G']));
         assert!(mask_png.starts_with(&[0x89, b'P', b'N', b'G']));
         let color = image::load_from_memory(&color_png).unwrap().to_rgba8();
@@ -1569,14 +1732,56 @@ mod tests {
         let mut eraser = stroke(vec![(0.5, 0.5)], 0.4, [0, 0, 0, 255]);
         eraser.erase = true;
         strokes.push(eraser);
-        let layer = render_handwriting_layers(32, 32, &strokes);
+        let layer = render_handwriting_layers(32, 32, &strokes, None);
         let center = ((16 * 32 + 16) * 4) as usize;
         assert_eq!(layer[center + 3], 0);
     }
 
     #[test]
+    fn handwriting_base_layer_is_composited_under_strokes() {
+        let base = egui::ColorImage::new([8, 8], vec![Color32::from_rgb(10, 20, 30); 64]);
+        let strokes = vec![stroke(vec![(0.5, 0.5)], 0.2, [255, 0, 0, 255])];
+        let layer = render_handwriting_layers(16, 16, &strokes, Some(&base));
+        // 左上角没有笔迹：保留底层颜色（按画布尺寸拉伸）
+        assert_eq!(&layer[0..4], &[10, 20, 30, 255]);
+        // 中心被红色笔迹覆盖
+        let center = ((8 * 16 + 8) * 4) as usize;
+        assert_eq!(&layer[center..center + 4], &[255, 0, 0, 255]);
+        // 无底层时左上角透明
+        let plain = render_handwriting_layers(16, 16, &strokes, None);
+        assert_eq!(plain[3], 0);
+        // 导出 PNG 同样带上底层
+        let (color_png, mask_png) = render_handwriting_pngs(16, 16, &strokes, Some(&base)).unwrap();
+        let color = image::load_from_memory(&color_png).unwrap().to_rgba8();
+        let mask = image::load_from_memory(&mask_png).unwrap().to_rgba8();
+        assert_eq!(color.get_pixel(0, 0).0, [10, 20, 30, 255]);
+        assert_eq!(mask.get_pixel(0, 0).0, [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn handwriting_board_clear_drops_base_and_has_content_tracks_base() {
+        let mut board = HandwritingBoard::default();
+        assert!(!board.has_content());
+        let ctx = Context::default();
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            4,
+            4,
+            image::Rgba([255, 255, 255, 255]),
+        ))
+        .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        board.set_base(&ctx, png);
+        assert!(board.has_content());
+        assert!(board.base_image.is_some());
+        board.clear();
+        assert!(!board.has_content());
+        assert!(board.base_image.is_none());
+    }
+
+    #[test]
     fn handwriting_rejects_empty_canvas() {
-        assert!(render_handwriting_pngs(0, 32, &[]).is_err());
+        assert!(render_handwriting_pngs(0, 32, &[], None).is_err());
     }
 
     #[test]
@@ -1622,7 +1827,7 @@ mod tests {
             0.05,
             [255, 255, 255, 255],
         )];
-        let (image, mask) = upload_handwriting(&api, 64, 32, &strokes).unwrap();
+        let (image, mask) = upload_handwriting(&api, 64, 32, &strokes, None).unwrap();
         assert_eq!(image, "xyz_handwriting.png");
         assert_eq!(mask, "xyz_handwriting_mask.png");
         let seen = seen.lock().unwrap();

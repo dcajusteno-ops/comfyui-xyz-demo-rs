@@ -848,53 +848,55 @@ pub fn show_notifications(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         for item in &log {
-                            let color = match item.kind {
-                                ToastKind::Success => theme.success(),
-                                ToastKind::Error => theme.danger(),
-                                ToastKind::Warning => theme.warning(),
-                                ToastKind::Info => theme.info(),
+                            let border = match item.kind {
+                                ToastKind::Success => {
+                                    egui::Color32::from_rgba_unmultiplied(16, 185, 129, 102)
+                                }
+                                ToastKind::Error => {
+                                    egui::Color32::from_rgba_unmultiplied(239, 68, 68, 102)
+                                }
+                                ToastKind::Warning => {
+                                    egui::Color32::from_rgba_unmultiplied(245, 158, 11, 102)
+                                }
+                                ToastKind::Info => {
+                                    egui::Color32::from_rgba_unmultiplied(59, 130, 246, 102)
+                                }
                             };
+                            let height = if item.message.is_empty() { 48.0 } else { 70.0 };
                             let (rect, _) = ui.allocate_exact_size(
-                                Vec2::new(ui.available_width(), 40.0),
+                                Vec2::new(ui.available_width(), height),
                                 Sense::hover(),
                             );
                             let painter = ui.painter().clone();
                             rounded_rect(
                                 &painter,
                                 rect,
-                                8,
-                                theme.surface_alt(),
-                                Some(Stroke::new(1.0, theme.border())),
-                            );
-                            painter.rect_filled(
-                                Rect::from_min_size(
-                                    rect.left_top() + Vec2::new(0.0, 6.0),
-                                    Vec2::new(3.0, rect.height() - 12.0),
-                                ),
-                                2,
-                                color,
+                                12,
+                                theme.toast_bg(),
+                                Some(Stroke::new(1.0, border)),
                             );
                             painter.text(
-                                egui::pos2(rect.left() + 12.0, rect.top() + 14.0),
-                                Align2::LEFT_CENTER,
-                                ellipsize(ui, &item.title, fonts::bold(12.0), rect.width() - 24.0),
-                                fonts::bold(12.0),
-                                theme.text(),
+                                egui::pos2(rect.left() + 16.0, rect.top() + 14.0),
+                                Align2::LEFT_TOP,
+                                ellipsize(ui, &item.title, fonts::bold(16.0), rect.width() - 32.0),
+                                fonts::bold(16.0),
+                                theme.toast_text(),
                             );
                             if !item.message.is_empty() {
                                 painter.text(
-                                    egui::pos2(rect.left() + 12.0, rect.top() + 29.0),
-                                    Align2::LEFT_CENTER,
+                                    egui::pos2(rect.left() + 16.0, rect.top() + 40.0),
+                                    Align2::LEFT_TOP,
                                     ellipsize(
                                         ui,
                                         &item.message,
-                                        fonts::regular(11.0),
-                                        rect.width() - 24.0,
+                                        fonts::regular(13.0),
+                                        rect.width() - 32.0,
                                     ),
-                                    fonts::regular(11.0),
-                                    theme.muted(),
+                                    fonts::regular(13.0),
+                                    theme.toast_muted(),
                                 );
                             }
+                            ui.add_space(8.0);
                         }
                     });
             }

@@ -1,6 +1,6 @@
 //! 参数树（`WardrobeTree.tsx` / `WardrobeSectionRow.tsx` / `WardrobeFieldRow.tsx` / `WardrobeOptionDrawer.tsx`）。
 
-use egui::{Align, Layout, Sense, Ui, Vec2};
+use egui::{Align, Layout, Sense, Stroke, Ui, Vec2};
 use xyz_core::wardrobe::levels::{
     option_level, section_eligible, section_floor_level, section_max_level,
 };
@@ -8,8 +8,9 @@ use xyz_core::wardrobe::rng::clamp_prob;
 use xyz_core::wardrobe::weights::{field_weight, section_weight, WEIGHT_MAX};
 use xyz_core::wardrobe::{Field, Section, WardrobeData};
 use xyz_ui::fonts;
+use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button_sized, checkbox, muted_label, rounded_rect, slider_f32, text_input, text_width,
+    button_sized, checkbox, muted_label, rounded_rect, slider_compact, text_input, text_width,
     ButtonKind, ButtonSize, UiCtx,
 };
 
@@ -102,6 +103,46 @@ pub fn tree_rows(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, lv: i64) -> 
     changed
 }
 
+/// 权重数值（对齐 TS `.wd-weight-value`：26px 右对齐 10.5px muted）。
+fn weight_value(ui: &mut Ui, theme: &Theme, weight: f64) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(26.0, 18.0), Sense::hover());
+    ui.painter().text(
+        rect.right_center(),
+        egui::Align2::RIGHT_CENTER,
+        format!("{weight:.1}"),
+        fonts::regular(10.5),
+        theme.muted(),
+    );
+}
+
+/// 字段锁按钮（对齐 TS `.wd-lock`：24×24 圆角 6；锁定 = 强调色图标 + 强调色描边 + accent-soft 底）。
+fn lock_button(ui: &mut Ui, cx: &mut UiCtx, theme: &Theme, locked: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    let painter = ui.painter().clone();
+    if locked {
+        rounded_rect(
+            &painter,
+            rect,
+            6,
+            theme.accent_soft(),
+            Some(Stroke::new(1.0, theme.accent())),
+        );
+    } else if resp.hovered() {
+        rounded_rect(&painter, rect, 6, theme.surface_hover(), None);
+    }
+    cx.icon(
+        ui,
+        if locked { "Lock" } else { "LockOpen" },
+        rect.shrink(5.0),
+        if locked {
+            theme.accent()
+        } else {
+            theme.muted()
+        },
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 fn section_row(
     ui: &mut Ui,
     cx: &mut UiCtx,
@@ -176,17 +217,15 @@ fn section_row(
                     .color(theme.muted()),
             );
             let mut w = weight as f32;
-            let resp = slider_f32(ui, &theme, &mut w, 0.0..=3.0, "", 84.0);
-            if resp.changed() && allowed {
+            let resp = ui.add_enabled_ui(allowed, |ui| {
+                slider_compact(ui, &theme, &mut w, 0.0..=3.0, 84.0)
+            });
+            if resp.inner.changed() && allowed {
                 let value = ((w as f64) * 10.0).round() / 10.0;
                 wui.weights.sections.insert(section.id.clone(), value);
                 changed = true;
             }
-            ui.label(
-                egui::RichText::new(format!("{weight:.1}"))
-                    .font(fonts::regular(11.0))
-                    .color(theme.muted()),
-            );
+            weight_value(ui, &theme, weight);
             let mut on = enabled;
             let cb = checkbox(ui, &theme, &mut on, "");
             if cb.changed() && allowed {
@@ -295,26 +334,11 @@ fn field_row(
             changed = true;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let lock_label = if locked {
-                "解锁字段"
-            } else {
-                "锁定字段"
-            };
-            let lock_resp = button_sized(
-                ui,
-                cx,
-                ButtonKind::Ghost,
-                ButtonSize::Sm,
-                "",
-                Some(if locked { "Lock" } else { "LockOpen" }),
-                true,
-            )
-            .on_hover_text(if locked {
+            let lock_resp = lock_button(ui, cx, &theme, locked).on_hover_text(if locked {
                 "已锁定：本次不参与随机"
             } else {
                 "锁定该字段（留给上游给值）"
             });
-            let _ = lock_label;
             if lock_resp.clicked() {
                 if locked {
                     wui.locks.retain(|k| k != &field.key);
@@ -324,27 +348,27 @@ fn field_row(
                 changed = true;
             }
             if !is_role {
-                ui.label(
-                    egui::RichText::new(format!("{weight:.1}"))
-                        .font(fonts::regular(11.0))
-                        .color(theme.muted()),
-                );
+                weight_value(ui, &theme, weight);
                 let mut w = weight as f32;
-                let resp = slider_f32(ui, &theme, &mut w, 0.0..=3.0, "", 84.0);
+                let resp = slider_compact(ui, &theme, &mut w, 0.0..=3.0, 84.0);
                 if resp.changed() {
                     let value = ((w as f64) * 10.0).round() / 10.0;
                     wui.weights.fields.insert(field.key.clone(), value);
                     changed = true;
                 }
             }
-            ui.label(
-                egui::RichText::new(if is_role {
-                    "角色库"
-                } else {
-                    &probability_text
-                })
-                .font(fonts::regular(10.5))
-                .color(theme.muted()),
+            let prob_text = if is_role {
+                "角色库".to_owned()
+            } else {
+                probability_text.clone()
+            };
+            let (prob_rect, _) = ui.allocate_exact_size(Vec2::new(46.0, 18.0), Sense::hover());
+            ui.painter().text(
+                prob_rect.right_center(),
+                egui::Align2::RIGHT_CENTER,
+                prob_text,
+                fonts::regular(10.5),
+                theme.muted(),
             );
         });
     });
@@ -478,7 +502,7 @@ fn option_drawer(
                 .on_hover_text(format!("{zh} / {en}"));
                 let mut w = weight as f32;
                 let resp = ui.add_enabled_ui(!locked, |ui| {
-                    slider_f32(ui, &theme, &mut w, 0.0..=3.0, "", 84.0)
+                    slider_compact(ui, &theme, &mut w, 0.0..=3.0, 84.0)
                 });
                 if resp.inner.changed() {
                     let value = ((w as f64) * 10.0).round() / 10.0;
@@ -493,11 +517,7 @@ fn option_drawer(
                     }
                     changed = true;
                 }
-                ui.label(
-                    egui::RichText::new(format!("{weight:.1}"))
-                        .font(fonts::regular(11.0))
-                        .color(theme.muted()),
-                );
+                weight_value(ui, &theme, weight);
                 let force_resp = button_sized(
                     ui,
                     cx,

@@ -879,7 +879,7 @@ fn img2img_panel(
                                     .pick_file()
                                 {
                                     crate::screens::default::spawn_upload_reference(
-                                        ctx, state, path,
+                                        ctx, state, path, "anima",
                                     );
                                 }
                             }

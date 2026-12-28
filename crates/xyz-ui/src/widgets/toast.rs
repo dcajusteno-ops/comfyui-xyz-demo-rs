@@ -89,87 +89,121 @@ impl ToastStack {
     }
 
     /// 在右上角绘制所有 toast（先移除过期项，再绘制剩余项）。
+    ///
+    /// 对齐 TS `ToastViewport` / `.toast`：图标在左（20px，上移 2px）、内容居中（标题 16px 粗体 +
+    /// 消息 13px）、关闭按钮在右（24×24，X 14px）；圆角 12、内边距 14×16、按类型着色描边。
     pub fn render(&mut self, ctx: &Context, theme: &Theme, icons: &mut IconCache, now: f64) {
         self.tick(now);
         if self.toasts.is_empty() {
             return;
         }
+        let viewport_w = 420.0_f32.min(ctx.content_rect().width() - 40.0).max(200.0);
         let mut to_close: Vec<u64> = Vec::new();
         Area::new(Id::unique("xyz-toast-viewport"))
             .order(Order::Foreground)
             .anchor(Align2::RIGHT_TOP, Vec2::new(-24.0, 24.0))
             .interactable(true)
             .show(ctx, |ui| {
-                ui.set_width(420.0);
+                ui.set_width(viewport_w);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
                     for toast in &self.toasts {
-                        let (fg, icon) = match toast.kind {
-                            ToastKind::Info => (theme.info(), "Info"),
-                            ToastKind::Success => (theme.success(), "CheckCircle2"),
-                            ToastKind::Error => (theme.danger(), "XCircle"),
-                            ToastKind::Warning => (theme.warning(), "AlertTriangle"),
+                        let (fg, icon, border) = match toast.kind {
+                            ToastKind::Info => (
+                                theme.info(),
+                                "Info",
+                                Color32::from_rgba_unmultiplied(59, 130, 246, 102),
+                            ),
+                            ToastKind::Success => (
+                                theme.success(),
+                                "CheckCircle2",
+                                Color32::from_rgba_unmultiplied(16, 185, 129, 102),
+                            ),
+                            ToastKind::Error => (
+                                theme.danger(),
+                                "X",
+                                Color32::from_rgba_unmultiplied(239, 68, 68, 102),
+                            ),
+                            ToastKind::Warning => (
+                                theme.warning(),
+                                "AlertTriangle",
+                                Color32::from_rgba_unmultiplied(245, 158, 11, 102),
+                            ),
                         };
                         let frame = Frame::new()
                             .fill(theme.toast_bg())
-                            .stroke(Stroke::new(1.0, theme.toast_border()))
-                            .corner_radius(CornerRadius::same(10))
-                            .inner_margin(Margin::symmetric(14, 10))
+                            .stroke(Stroke::new(1.0, border))
+                            .corner_radius(CornerRadius::same(12))
+                            .inner_margin(Margin::symmetric(16, 14))
                             .shadow(egui::Shadow {
-                                offset: [0, 6],
-                                blur: 18,
+                                offset: [0, 8],
+                                blur: 24,
                                 spread: 0,
                                 color: Color32::from_black_alpha(if theme.is_dark() {
-                                    90
+                                    128
                                 } else {
-                                    36
+                                    20
                                 }),
                             });
                         frame.show(ui, |ui| {
-                            ui.set_width(392.0);
-                            ui.horizontal(|ui| {
+                            let inner_w = viewport_w - 32.0;
+                            ui.set_width(inner_w);
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
                                 let (icon_rect, _) =
-                                    ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
+                                    ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::hover());
                                 let painter = ui.painter().clone();
-                                icons.draw(ctx, &painter, icon, icon_rect, fg);
+                                icons.draw(
+                                    ctx,
+                                    &painter,
+                                    icon,
+                                    icon_rect.translate(Vec2::new(0.0, 2.0)),
+                                    fg,
+                                );
+                                ui.add_space(12.0);
+                                let content_w = (inner_w - 20.0 - 12.0 - 4.0 - 24.0).max(60.0);
                                 ui.vertical(|ui| {
-                                    ui.label(
-                                        RichText::new(&toast.title)
-                                            .font(fonts::bold(13.0))
-                                            .color(theme.toast_text()),
+                                    ui.set_width(content_w);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&toast.title)
+                                                .font(fonts::bold(16.0))
+                                                .color(theme.toast_text()),
+                                        )
+                                        .wrap_mode(egui::TextWrapMode::Wrap),
                                     );
                                     if !toast.message.is_empty() {
-                                        ui.label(
-                                            RichText::new(&toast.message)
-                                                .font(fonts::regular(12.0))
-                                                .color(theme.toast_muted()),
+                                        ui.add_space(4.0);
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&toast.message)
+                                                    .font(fonts::regular(13.0))
+                                                    .color(theme.toast_muted()),
+                                            )
+                                            .wrap_mode(egui::TextWrapMode::Wrap),
                                         );
                                     }
                                 });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Min),
-                                    |ui| {
-                                        let (close_rect, close_resp) = ui.allocate_exact_size(
-                                            Vec2::splat(20.0),
-                                            egui::Sense::click(),
-                                        );
-                                        let color = if close_resp.hovered() {
-                                            theme.toast_text()
-                                        } else {
-                                            theme.toast_muted()
-                                        };
-                                        let painter = ui.painter().clone();
-                                        icons.draw(
-                                            ctx,
-                                            &painter,
-                                            "X",
-                                            close_rect.shrink(4.0),
-                                            color,
-                                        );
-                                        if close_resp.clicked() {
-                                            to_close.push(toast.id);
-                                        }
-                                    },
-                                );
+                                ui.add_space(4.0);
+                                let (close_rect, close_resp) =
+                                    ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+                                let hovered = close_resp.hovered();
+                                if hovered {
+                                    crate::widgets::rounded_rect(
+                                        &painter,
+                                        close_rect,
+                                        6,
+                                        theme.surface_hover(),
+                                        None,
+                                    );
+                                }
+                                let color = if hovered {
+                                    theme.toast_text()
+                                } else {
+                                    theme.toast_muted()
+                                };
+                                icons.draw(ctx, &painter, "X", close_rect.shrink(5.0), color);
+                                if close_resp.clicked() {
+                                    to_close.push(toast.id);
+                                }
                             });
                         });
                         ui.add_space(10.0);

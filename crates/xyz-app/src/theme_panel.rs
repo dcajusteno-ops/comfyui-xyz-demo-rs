@@ -877,7 +877,8 @@ fn wallpaper_tab(
         (WallpaperKind::File, "本地上传"),
         (WallpaperKind::Url, "图片 URL"),
     ];
-    if xyz_ui::widgets::segmented(ui, &theme, &mut kind, &options) && editable {
+    if xyz_ui::widgets::segmented(ui, &theme, &mut kind, &options) {
+        state.theme_panel_ensure_editable(&ctx);
         state.theme_panel_patch_active(&ctx, |t| {
             t.wallpaper.kind = kind;
             if kind == WallpaperKind::None {
@@ -885,6 +886,14 @@ fn wallpaper_tab(
                 t.wallpaper.url = None;
             }
         });
+    }
+    if !editable {
+        ui.add_space(6.0);
+        muted_label(
+            ui,
+            &theme,
+            "当前是内置 / 预置主题：修改壁纸会自动复制成一份可编辑主题并应用。",
+        );
     }
     ui.add_space(8.0);
     match wallpaper.kind {
@@ -934,7 +943,7 @@ fn wallpaper_tab(
                 ButtonSize::Sm,
                 "选择文件",
                 Some("Upload"),
-                editable && !busy,
+                !busy,
             )
             .clicked()
             {
@@ -952,7 +961,8 @@ fn wallpaper_tab(
         WallpaperKind::Url => {
             let mut url = wallpaper.url.clone().unwrap_or_default();
             let resp = text_input(ui, &theme, &mut url, "https://…", 360.0);
-            if resp.changed() && editable {
+            if resp.changed() {
+                state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| {
                     t.wallpaper.url = Some(url.clone());
                 });
@@ -1004,7 +1014,8 @@ fn wallpaper_tab(
                     Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     Color32::WHITE,
                 );
-                if icon_button(ui, cx, "Trash2", None, "移除壁纸", false, editable).clicked() {
+                if icon_button(ui, cx, "Trash2", None, "移除壁纸", false, true).clicked() {
+                    state.theme_panel_ensure_editable(&ctx);
                     state.theme_panel_patch_active(&ctx, |t| {
                         t.wallpaper.kind = WallpaperKind::None;
                         t.wallpaper.reference = None;
@@ -1029,7 +1040,8 @@ fn wallpaper_tab(
                 (WallpaperFit::Contain, "完整显示（留边）"),
                 (WallpaperFit::Auto, "原始尺寸"),
             ];
-            if select(ui, &theme, "wallpaper-fit", &mut fit, &options, 180.0) && editable {
+            if select(ui, &theme, "wallpaper-fit", &mut fit, &options, 180.0) {
+                state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| t.wallpaper.fit = fit);
             }
         });
@@ -1044,8 +1056,9 @@ fn wallpaper_tab(
                 fonts::regular(12.0),
                 theme.text(),
             );
-            if slider_f32(ui, &theme, &mut dim, 0.0..=1.0, "", 240.0).changed() && editable {
+            if slider_f32(ui, &theme, &mut dim, 0.0..=1.0, "", 240.0).changed() {
                 let value = (dim * 20.0).round() / 20.0;
+                state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| t.wallpaper.dim = value);
             }
         });
@@ -1065,16 +1078,17 @@ fn wallpaper_tab(
                 fonts::regular(12.0),
                 theme.text(),
             );
-            if slider_f32(ui, &theme, &mut alpha, 0.3..=1.0, "", 240.0).changed() && editable {
+            if slider_f32(ui, &theme, &mut alpha, 0.3..=1.0, "", 240.0).changed() {
                 let value = (alpha * 50.0).round() / 50.0;
+                state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| t.wallpaper.surface_alpha = value);
             }
         });
         muted_label(ui, &theme, "越低壁纸越透出来；过低会影响可读性");
         ui.add_space(6.0);
         let mut blur = wallpaper.blur;
-        if checkbox(ui, &theme, &mut blur, "主面板毛玻璃（backdrop blur）").changed() && editable
-        {
+        if checkbox(ui, &theme, &mut blur, "主面板毛玻璃（backdrop blur）").changed() {
+            state.theme_panel_ensure_editable(&ctx);
             state.theme_panel_patch_active(&ctx, |t| t.wallpaper.blur = blur);
         }
     }

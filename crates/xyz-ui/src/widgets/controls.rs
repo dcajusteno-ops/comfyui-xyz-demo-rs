@@ -234,6 +234,58 @@ pub fn segmented_fill_cols<T: PartialEq + Clone>(
     changed
 }
 
+/// 单按钮开关（对齐 TS `Img2ImgControls` 的 `.segmented` 单按钮 toggle：
+/// `gridTemplateColumns: minmax(110px, 150px)`；激活 = 强调色实底 + 白字，点击切换 `on`）。
+pub fn toggle_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    on: &mut bool,
+    label: &str,
+    width: f32,
+) -> Response {
+    let height = 36.0_f32;
+    let w = width.clamp(110.0, 150.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, height), Sense::click());
+    let painter = ui.painter().clone();
+    let hovered = response.hovered();
+    let (fill, stroke, fg) = if *on {
+        (
+            if hovered {
+                theme.accent_hover()
+            } else {
+                theme.accent()
+            },
+            None,
+            theme.white(),
+        )
+    } else if hovered {
+        (
+            theme.surface_hover(),
+            Some(Stroke::new(1.0, theme.accent())),
+            theme.text(),
+        )
+    } else {
+        (
+            theme.surface_alt(),
+            Some(Stroke::new(1.0, theme.border())),
+            theme.text(),
+        )
+    };
+    rounded_rect(&painter, rect, 8, fill, stroke);
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        fonts::regular(13.0),
+        fg,
+    );
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    if response.clicked() {
+        *on = !*on;
+    }
+    response
+}
+
 /// 多选分段网格（对齐 TS `.segmented` 的开关用法：每个按钮独立切换，激活 = 强调色实底 + 白字）。
 pub fn toggle_grid(ui: &mut Ui, theme: &Theme, items: &mut [(&str, bool)]) -> bool {
     if items.is_empty() {

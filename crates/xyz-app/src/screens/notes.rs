@@ -11,10 +11,11 @@ use egui::{
 };
 use serde_json::{json, Value};
 use xyz_ui::fonts;
+use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, divider, ellipsize, icon_button, modal, modal_actions, muted_label, pill,
-    rounded_image, rounded_rect, section_title, text_area, text_input, text_width, ButtonKind,
-    ButtonSize, UiCtx,
+    rounded_image, rounded_rect, section_title, text_input, text_width, ButtonKind, ButtonSize,
+    UiCtx,
 };
 
 use crate::state::AppState;
@@ -116,6 +117,11 @@ pub struct NotesState {
     pub last_conflict_toast: f64,
     pub thumbs: Vec<(String, egui::TextureHandle)>,
     pub preview_tex: Option<(String, egui::TextureHandle)>,
+    pub zoom: f32,
+    pub show_snippets: bool,
+    pub fullscreen: bool,
+    pub confirm_clear: bool,
+    pub cursor: Option<usize>,
 }
 
 impl Default for NotesState {
@@ -139,6 +145,11 @@ impl Default for NotesState {
             last_conflict_toast: -1.0e9,
             thumbs: Vec::new(),
             preview_tex: None,
+            zoom: 16.0,
+            show_snippets: false,
+            fullscreen: false,
+            confirm_clear: false,
+            cursor: None,
         }
     }
 }
@@ -294,6 +305,64 @@ pub fn format_time(ms: i64) -> String {
     )
 }
 
+/// 快捷片段（对齐 TS `RichTextEditor.tsx` 的 `COMMON_SNIPPETS`）。
+pub const COMMON_SNIPPETS: [(&str, &str); 4] = [
+    ("大师级", "masterpiece, best quality, highres, "),
+    ("写实", "photorealistic, ultra detailed, 8k uhd, "),
+    (
+        "二次元",
+        "anime style, vibrant colors, ",
+    ),
+    (
+        "负面提示词",
+        "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, ",
+    ),
+];
+
+/// 本地时间 `YYYY-MM-DD HH:mm:ss`（时间戳片段用）。
+pub fn format_datetime(ms: i64) -> String {
+    let offset = time::OffsetDateTime::now_local()
+        .map(|dt| dt.offset())
+        .unwrap_or(time::UtcOffset::UTC);
+    let Ok(dt) = time::OffsetDateTime::from_unix_timestamp(ms / 1000) else {
+        return String::new();
+    };
+    let dt = dt.to_offset(offset);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        dt.year(),
+        u8::from(dt.month()),
+        dt.day(),
+        dt.hour(),
+        dt.minute(),
+        dt.second()
+    )
+}
+
+/// 清理格式：去掉 HTML 标签、还原 `&nbsp;` 并 trim（对齐 TS `cleanupHtml`）。
+pub fn cleanup_html(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut in_tag = false;
+    let mut chars = value.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_tag {
+            if ch == '>' {
+                in_tag = false;
+            }
+            continue;
+        }
+        if ch == '<' {
+            let next = chars.peek().copied();
+            if next.is_some_and(|c| c.is_ascii_alphabetic() || c == '/' || c == '!') {
+                in_tag = true;
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out.replace("&nbsp;", " ").trim().to_owned()
+}
+
 pub fn show_header(_ui: &mut Ui, _cx: &mut UiCtx, _state: &mut AppState) {}
 
 pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
@@ -303,6 +372,30 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     if state.notes.saving && state.notes.saving_until > 0.0 && now > state.notes.saving_until {
         state.notes.saving = false;
         state.notes.saving_until = 0.0;
+    }
+    if state.notes.fullscreen && state.notes.active_index().is_some() {
+        let rect = ctx.content_rect();
+        egui::Area::new(Id::unique("notes-fullscreen"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.min)
+            .show(&ctx, |ui| {
+                ui.set_width(rect.width());
+                ui.set_height(rect.height());
+                let painter = ui.painter().clone();
+                painter.rect_filled(rect, 0.0, theme.surface_alt());
+                egui::Frame::new()
+                    .fill(theme.surface_alt())
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.set_width(rect.width() - 40.0);
+                        ui.set_height(rect.height() - 40.0);
+                        editor(ui, cx, state, now);
+                    });
+            });
+        confirm_delete_modal(&ctx, cx, state, now);
+        confirm_clear_modal(&ctx, cx, state, now);
+        preview_modal(&ctx, cx, state);
+        return;
     }
     let total_h = (ctx.content_rect().height() - 150.0).max(360.0);
     ui.horizontal(|ui| {
@@ -325,6 +418,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         );
     });
     confirm_delete_modal(&ctx, cx, state, now);
+    confirm_clear_modal(&ctx, cx, state, now);
     preview_modal(&ctx, cx, state);
 }
 
@@ -732,18 +826,291 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
             ui.add_space(8.0);
             let area_w = ui.available_width();
             let area_h = (ui.available_height() - 150.0).max(180.0);
-            let rows = ((area_h / 20.0) as usize).max(6);
-            let resp = ScrollArea::vertical()
+            let mut save_now = false;
+            let mut clear_now = false;
+            let mut import_now = false;
+            let mut export_now = false;
+            let mut insert_at_cursor: Option<String> = None;
+            let mut replace_content: Option<String> = None;
+            let mut zoom = state.notes.zoom;
+            let mut show_snippets = state.notes.show_snippets;
+            let mut fullscreen = state.notes.fullscreen;
+            egui::Frame::new()
+                .fill(theme.surface_alt())
+                .stroke(Stroke::new(1.0, theme.border()))
+                .corner_radius(10)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Primary,
+                            ButtonSize::Sm,
+                            "复制到 ComfyUI",
+                            Some("Copy"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            ctx.copy_text(content.clone());
+                        }
+                        toolbar_divider(ui, &theme);
+                        if button_sized(
+                            ui,
+                            cx,
+                            if show_snippets {
+                                ButtonKind::Primary
+                            } else {
+                                ButtonKind::Ghost
+                            },
+                            ButtonSize::Sm,
+                            "快捷片段",
+                            Some("Sparkles"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            show_snippets = !show_snippets;
+                        }
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "时间戳",
+                            Some("Clock"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            insert_at_cursor = Some(format!("\n[{}]\n", format_datetime(now_ms())));
+                        }
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "清理格式",
+                            Some("Eraser"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            replace_content = Some(cleanup_html(&content));
+                        }
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "清空内容",
+                            Some("Trash2"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            clear_now = true;
+                        }
+                        toolbar_divider(ui, &theme);
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "导出",
+                            Some("Download"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            export_now = true;
+                        }
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "导入",
+                            Some("Upload"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            import_now = true;
+                        }
+                        toolbar_divider(ui, &theme);
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "",
+                            Some("Type"),
+                            zoom > 12.0,
+                        )
+                        .on_hover_text("缩小字号")
+                        .clicked()
+                        {
+                            zoom = (zoom - 2.0).max(12.0);
+                        }
+                        ui.label(
+                            egui::RichText::new(format!("{zoom:.0}"))
+                                .font(fonts::regular(12.0))
+                                .color(theme.muted()),
+                        );
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "",
+                            Some("Type"),
+                            zoom < 32.0,
+                        )
+                        .on_hover_text("放大字号")
+                        .clicked()
+                        {
+                            zoom = (zoom + 2.0).min(32.0);
+                        }
+                        let saving = state.notes.saving;
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Secondary,
+                            ButtonSize::Sm,
+                            if saving { "已存" } else { "保存" },
+                            Some(if saving { "CheckCircle2" } else { "Save" }),
+                            !saving,
+                        )
+                        .clicked()
+                        {
+                            save_now = true;
+                        }
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "",
+                            Some(if fullscreen { "Minimize" } else { "Maximize" }),
+                            true,
+                        )
+                        .on_hover_text(if fullscreen {
+                            "退出全屏"
+                        } else {
+                            "全屏模式"
+                        })
+                        .clicked()
+                        {
+                            fullscreen = !fullscreen;
+                        }
+                    });
+                    if show_snippets {
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for (label, value) in COMMON_SNIPPETS {
+                                if button_sized(
+                                    ui,
+                                    cx,
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Sm,
+                                    label,
+                                    Some("Zap"),
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    insert_at_cursor = Some(value.to_owned());
+                                }
+                            }
+                        });
+                    }
+                });
+            ui.add_space(8.0);
+            let rows = ((area_h / (zoom * 1.8)).max(6.0)) as usize;
+            let output = ScrollArea::vertical()
                 .id_salt("note-content")
                 .max_height(area_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    text_area(ui, &theme, &mut content, "开始记录…", rows, area_w - 12.0)
+                    egui::TextEdit::multiline(&mut content)
+                        .hint_text(
+                            egui::RichText::new("在这里记录您的提示词（Prompt）...")
+                                .color(theme.muted()),
+                        )
+                        .desired_width(area_w - 12.0)
+                        .desired_rows(rows)
+                        .font(fonts::mono(zoom))
+                        .text_color(theme.text())
+                        .frame(
+                            egui::Frame::new()
+                                .fill(theme.surface())
+                                .stroke(Stroke::new(1.0, theme.border()))
+                                .corner_radius(12)
+                                .inner_margin(egui::Margin::same(20)),
+                        )
+                        .show(ui)
                 })
                 .inner;
-            if resp.changed() {
+            if output.response.changed() {
                 changed = true;
             }
+            state.notes.cursor = output
+                .cursor_range
+                .map(|range| usize::from(range.primary.index));
+            let count_text = format!(
+                "{} 字符 | {} 单词",
+                content.chars().count(),
+                content.split_whitespace().count()
+            );
+            ui.painter().text(
+                output.response.rect.right_top() + Vec2::new(-20.0, 10.0),
+                Align2::RIGHT_TOP,
+                count_text,
+                fonts::regular(11.0),
+                theme.muted(),
+            );
+            if let Some(text) = replace_content {
+                if text != content {
+                    content = text;
+                    changed = true;
+                }
+            }
+            if let Some(text) = insert_at_cursor {
+                let char_idx = state.notes.cursor.unwrap_or(content.chars().count());
+                let byte_idx = content
+                    .char_indices()
+                    .nth(char_idx)
+                    .map(|(b, _)| b)
+                    .unwrap_or(content.len());
+                content.insert_str(byte_idx, &text);
+                changed = true;
+            }
+            if clear_now {
+                state.notes.confirm_clear = true;
+            }
+            if save_now {
+                state.save_notes(&ctx, false);
+            }
+            if export_now {
+                export_note(&content, &title);
+            }
+            if import_now {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("文本", &["txt"])
+                    .pick_file()
+                {
+                    if let Ok(text) = std::fs::read_to_string(&path) {
+                        content = text;
+                        changed = true;
+                    }
+                }
+            }
+            state.notes.zoom = zoom;
+            state.notes.show_snippets = show_snippets;
+            state.notes.fullscreen = fullscreen;
 
             ui.add_space(8.0);
             let (row, _) =
@@ -859,11 +1226,86 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
 }
 
 fn pick_image(ctx: &Context, state: &mut AppState) {
+    let remaining = state
+        .notes
+        .active_index()
+        .map(|idx| MAX_IMAGES_PER_NOTE.saturating_sub(state.notes.notes[idx].images.len()))
+        .unwrap_or(0);
+    if remaining == 0 {
+        return;
+    }
     let picked = rfd::FileDialog::new()
         .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
-        .pick_file();
-    if let Some(path) = picked {
-        state.add_note_image(ctx, path);
+        .pick_files();
+    if let Some(paths) = picked {
+        for path in paths.into_iter().take(remaining) {
+            state.add_note_image(ctx, path);
+        }
+    }
+}
+
+fn toolbar_divider(ui: &mut Ui, theme: &Theme) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 20.0), Sense::hover());
+    ui.painter().line_segment(
+        [rect.left_center(), rect.right_center()],
+        Stroke::new(1.0, theme.border()),
+    );
+}
+
+fn export_note(content: &str, title: &str) {
+    let name = if title.trim().is_empty() {
+        "note.txt".to_owned()
+    } else {
+        format!("{}.txt", title.trim())
+    };
+    if let Some(path) = rfd::FileDialog::new()
+        .add_filter("文本", &["txt"])
+        .set_file_name(name)
+        .save_file()
+    {
+        let _ = std::fs::write(path, content);
+    }
+}
+
+fn confirm_clear_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
+    if !state.notes.confirm_clear {
+        return;
+    }
+    let theme = cx.theme.clone();
+    let (outcome, result) = modal(
+        ctx,
+        cx,
+        Id::unique("note-clear-modal"),
+        "清空内容",
+        420.0,
+        |ui, cx: &mut UiCtx| {
+            muted_label(ui, &theme, "确定要清空当前笔记的正文吗？此操作不可撤销。");
+            modal_actions(ui, |ui| {
+                if button(ui, cx, ButtonKind::Danger, "清空", Some("Trash2"), true).clicked() {
+                    Some(true)
+                } else if button(ui, cx, ButtonKind::Secondary, "取消", None, true).clicked() {
+                    Some(false)
+                } else {
+                    None
+                }
+            })
+        },
+    );
+    match result.flatten() {
+        Some(true) => {
+            if let Some(note) = state.notes.active_mut() {
+                note.content.clear();
+            }
+            state.notes.touch(now);
+            state.notes.confirm_clear = false;
+            state.save_notes(ctx, false);
+        }
+        Some(false) => state.notes.confirm_clear = false,
+        None => {
+            if outcome.closed || !outcome.open {
+                state.notes.confirm_clear = false;
+            }
+        }
     }
 }
 
@@ -1091,6 +1533,25 @@ mod tests {
         assert_eq!(id.len(), 10);
         assert!(id.chars().all(|c| c.is_ascii_alphanumeric()));
         assert_ne!(id, new_note_id());
+    }
+
+    #[test]
+    fn cleanup_html_strips_tags_and_nbsp() {
+        assert_eq!(
+            cleanup_html("<p>hello&nbsp;<b>world</b></p> "),
+            "hello world"
+        );
+        assert_eq!(cleanup_html("plain text"), "plain text");
+        assert_eq!(cleanup_html("  a < b  "), "a < b");
+    }
+
+    #[test]
+    fn datetime_includes_seconds_and_snippets_match_ts() {
+        let text = format_datetime(1_700_000_000_000);
+        assert_eq!(text.len(), 19, "格式应为 YYYY-MM-DD HH:mm:ss：{text}");
+        assert_eq!(COMMON_SNIPPETS.len(), 4);
+        assert_eq!(COMMON_SNIPPETS[0].0, "大师级");
+        assert!(COMMON_SNIPPETS[3].1.starts_with("lowres, bad anatomy"));
     }
 
     #[test]

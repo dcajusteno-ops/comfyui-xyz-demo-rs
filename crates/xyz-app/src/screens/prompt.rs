@@ -118,8 +118,6 @@ pub enum TagBlockTarget {
     HighresNegative,
     AnimaPositive,
     AnimaNegative,
-    SheetCharacter,
-    SheetNegative,
 }
 
 /// 翻译结果回填目标。
@@ -1187,18 +1185,6 @@ impl AppState {
         let (positive, negative) = self.prompt.editor.final_prompts();
         let tab = self.active_tab;
         match tab {
-            TabId::Sheet => {
-                let params = &mut self.sheet_tab.params;
-                params.character_prompt = append_with_comma(&params.character_prompt, &positive);
-                if params.mode == "anima" {
-                    params.anima.base.negative_prompt =
-                        append_with_comma(&params.anima.base.negative_prompt, &negative);
-                } else {
-                    params.sdxl.base.negative_prompt =
-                        append_with_comma(&params.sdxl.base.negative_prompt, &negative);
-                }
-                self.persist_sheet_params();
-            }
             TabId::Dataset => {
                 let params = &mut self.dataset_tab.params;
                 params.character_prompt = append_with_comma(&params.character_prompt, &positive);
@@ -1354,17 +1340,6 @@ impl AppState {
                 }
                 self.persist_dataset_params();
             }
-            TabId::Sheet => {
-                let params = &mut self.sheet_tab.params;
-                if positive {
-                    params.character_prompt = apply(&params.character_prompt);
-                } else if params.mode == "anima" {
-                    params.anima.base.negative_prompt = apply(&params.anima.base.negative_prompt);
-                } else {
-                    params.sdxl.base.negative_prompt = apply(&params.sdxl.base.negative_prompt);
-                }
-                self.persist_sheet_params();
-            }
             TabId::Multi => {
                 let params = &mut self.multi_tab.params;
                 if positive {
@@ -1421,16 +1396,6 @@ impl AppState {
         match tab {
             TabId::Dataset => {
                 let params = &self.dataset_tab.params;
-                if positive {
-                    params.character_prompt.clone()
-                } else if params.mode == "anima" {
-                    params.anima.base.negative_prompt.clone()
-                } else {
-                    params.sdxl.base.negative_prompt.clone()
-                }
-            }
-            TabId::Sheet => {
-                let params = &self.sheet_tab.params;
                 if positive {
                     params.character_prompt.clone()
                 } else if params.mode == "anima" {
@@ -3078,7 +3043,7 @@ fn editor_middle(
             "prompt-editor-per-page",
             &mut per,
             &per_opts,
-            90.0,
+            116.0,
         ) {
             state.prompt.editor.items_per_page = per;
             state.prompt.editor.page = 1;
@@ -5231,15 +5196,6 @@ mod tests {
         state.prompt_sidebar_select(&ctx, "neg", false);
         assert_eq!(state.multi_tab.params.base.negative_prompt, "neg");
 
-        state.active_tab = TabId::Sheet;
-        state.sheet_tab.params.mode = "anima".to_owned();
-        state.sheet_tab.params.character_prompt = "char".to_owned();
-        state.sheet_tab.params.anima.base.negative_prompt.clear();
-        state.prompt_sidebar_select(&ctx, "hair", true);
-        assert_eq!(state.sheet_tab.params.character_prompt, "char, hair");
-        state.prompt_sidebar_select(&ctx, "bad", false);
-        assert_eq!(state.sheet_tab.params.anima.base.negative_prompt, "bad");
-
         state.active_tab = TabId::Dataset;
         state.dataset_tab.params.mode = "sdxl".to_owned();
         state.dataset_tab.params.character_prompt = "c".to_owned();
@@ -5278,14 +5234,6 @@ mod tests {
         state.prompt_editor_apply(&ctx);
         assert_eq!(state.multi_tab.params.global_prompt, "g");
         assert!(state.multi_tab.params.base.negative_prompt.is_empty());
-
-        state.active_tab = TabId::Sheet;
-        state.sheet_tab.params.mode = "anima".to_owned();
-        state.sheet_tab.params.character_prompt.clear();
-        state.sheet_tab.params.anima.base.negative_prompt.clear();
-        state.prompt_editor_apply(&ctx);
-        assert_eq!(state.sheet_tab.params.character_prompt, "g");
-        assert_eq!(state.sheet_tab.params.anima.base.negative_prompt, "");
     }
 
     #[test]

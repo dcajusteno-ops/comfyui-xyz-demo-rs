@@ -46,28 +46,25 @@ pub const LORA_SIDEBAR_COLLAPSED_KEY: &str = "comfyui_lora_sidebar_collapsed";
 pub const LORA_MODEL_TYPES: [(&str, &str); 2] = [("loras", "LoRA"), ("embeddings", "Embedding")];
 pub const LORA_DENSITIES: [(&str, &str); 3] =
     [("compact", "紧凑"), ("medium", "中等"), ("large", "大图")];
-pub const LORA_CARD_TARGETS: [(&str, &str); 6] = [
+pub const LORA_CARD_TARGETS: [(&str, &str); 5] = [
     ("default", "默认"),
     ("multi", "多人"),
     ("highres", "高修"),
     ("anima", "Anima"),
-    ("sheet", "三视"),
     ("dataset", "数据"),
 ];
-pub const LORA_DETAIL_TARGETS: [(&str, &str); 6] = [
+pub const LORA_DETAIL_TARGETS: [(&str, &str); 5] = [
     ("default", "默认"),
     ("multi", "多人"),
     ("highres", "高修"),
     ("anima", "Anima"),
-    ("sheet", "三视图"),
     ("dataset", "数据集"),
 ];
-pub const LORA_TRIGGER_TARGETS: [(&str, &str); 5] = [
+pub const LORA_TRIGGER_TARGETS: [(&str, &str); 4] = [
     ("default", "默认"),
     ("multi", "多人"),
     ("highres", "高修"),
     ("anima", "Anima"),
-    ("sheet", "三视"),
 ];
 
 pub fn lora_target_label(target: &str) -> &'static str {
@@ -76,7 +73,6 @@ pub fn lora_target_label(target: &str) -> &'static str {
         "multi" => "多人工作流",
         "highres" => "高清修复",
         "anima" => "Anima 生图",
-        "sheet" => "三视图",
         "dataset" => "数据集工作台",
         "wardrobe" => "造型台",
         _ => "未知目标",
@@ -1131,14 +1127,6 @@ impl AppState {
                 merge_lora(&mut self.anima_tab.params.base.loras, selection);
                 self.persist_anima_params();
             }
-            "sheet" => {
-                if self.sheet_tab.params.mode == "anima" {
-                    merge_lora(&mut self.sheet_tab.params.anima.base.loras, selection);
-                } else {
-                    merge_lora(&mut self.sheet_tab.params.sdxl.base.loras, selection);
-                }
-                self.persist_sheet_params();
-            }
             "dataset" => {
                 if self.dataset_tab.params.mode == "anima" {
                     merge_lora(&mut self.dataset_tab.params.anima.base.loras, selection);
@@ -1180,17 +1168,6 @@ impl AppState {
         let text = words.join(", ");
         let label = lora_target_label(target);
         match target {
-            "sheet" => {
-                let current = self.sheet_tab.params.character_prompt.trim().to_owned();
-                self.sheet_tab.params.character_prompt = join_prompt(&current, &text);
-                self.persist_sheet_params();
-                self.push_toast(
-                    ToastKind::Success,
-                    "触发词已应用",
-                    "已追加到 三视图 角色描述",
-                    now,
-                );
-            }
             "dataset" => {
                 let current = self.dataset_tab.params.trigger.trim().to_owned();
                 self.dataset_tab.params.trigger = if current.is_empty() {
@@ -4892,7 +4869,6 @@ mod tests {
     #[test]
     fn target_labels_and_example_type() {
         assert_eq!(lora_target_label("default"), "默认生图");
-        assert_eq!(lora_target_label("sheet"), "三视图");
         assert_eq!(lora_target_label("dataset"), "数据集工作台");
         assert_eq!(lora_target_label("wardrobe"), "造型台");
         assert_eq!(lora_target_label("other"), "未知目标");

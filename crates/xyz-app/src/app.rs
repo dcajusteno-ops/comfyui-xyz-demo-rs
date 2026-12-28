@@ -199,6 +199,21 @@ impl XyzApp {
             }
             _ => {}
         }
+        if std::env::var("XYZ_SHOTS_TOAST").is_ok() {
+            let now = ctx.input(|i| i.time);
+            self.state.push_toast(
+                ToastKind::Success,
+                "已并入造型台上一轮",
+                "内容分区已更新，画师与额外词保留",
+                now,
+            );
+            self.state.push_toast(
+                ToastKind::Info,
+                "词库拼接台是空的",
+                "先去 Anima 词库挑词 / 抽卡，或直接在这里手填",
+                now,
+            );
+        }
         if std::env::var("XYZ_SHOTS_MOBILE_TASKS").is_ok() {
             self.state.seed_mobile_tasks_for_shots();
         }
@@ -264,7 +279,6 @@ impl XyzApp {
                     TabId::Multi => self.state.start_multi_generation(ctx),
                     TabId::Highres => self.state.start_highres_generation(ctx),
                     TabId::Anima => self.state.start_anima_generation(ctx),
-                    TabId::Sheet => self.state.start_sheet_generation(ctx),
                     _ => {}
                 }
             }
