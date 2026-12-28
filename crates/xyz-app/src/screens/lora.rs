@@ -937,7 +937,7 @@ impl AppState {
     }
 
     pub fn tick_lora(&mut self, ctx: &Context, now: f64) {
-        let on_tab = self.active_tab == TabId::Loras;
+        let on_tab = self.active_tab == TabId::Loras || self.simple_lora.target.is_some();
         if on_tab && !self.lora_tab.loaded_once && !self.lora_tab.loading {
             self.lora_refresh(ctx);
         }
@@ -2664,6 +2664,7 @@ fn card(
     card_w: f32,
     cover_h: f32,
     density: &str,
+    simple: Option<&str>,
 ) {
     let settings = state.lora_settings();
     let footer_h = if density == "compact" { 56.0 } else { 62.0 };
@@ -2875,7 +2876,50 @@ fn card(
             sub_clicked = true;
         }
     }
-    if hovered && !is_blurred {
+    if hovered && !is_blurred && simple.is_some() {
+        let label = simple.unwrap_or("");
+        let qf = fonts::regular(11.0);
+        let text = format!("添加到{label}");
+        let width = text_width(ui, &text, qf.clone()) + 14.0;
+        let btn = Rect::from_min_size(
+            egui::pos2(cover.right() - 8.0 - width, cover.bottom() - 8.0 - 20.0),
+            Vec2::new(width, 20.0),
+        );
+        let b_resp = ui.interact(
+            btn,
+            Id::unique(("lora-card-simple", item.file_path.as_str())),
+            Sense::click(),
+        );
+        let bg = if b_resp.hovered() {
+            theme.accent()
+        } else {
+            Color32::from_rgba_unmultiplied(0, 0, 0, 158)
+        };
+        rounded_rect(
+            &painter,
+            btn,
+            5,
+            bg,
+            Some(Stroke::new(
+                1.0,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 56),
+            )),
+        );
+        painter.text(
+            btn.center(),
+            Align2::CENTER_CENTER,
+            &text,
+            qf.clone(),
+            Color32::WHITE,
+        );
+        if b_resp.clicked() {
+            if let Some(target) = state.simple_lora.target.clone() {
+                state.lora_insert(ctx, item, &target, 1.0);
+                state.simple_lora.target = None;
+            }
+            sub_clicked = true;
+        }
+    } else if hovered && !is_blurred {
         let qf = fonts::regular(11.0);
         let mut x = cover.right() - 8.0;
         let mut y = cover.bottom() - 8.0 - 20.0;
@@ -2985,6 +3029,7 @@ fn grid(
     theme: &Theme,
     ctx: &Context,
     width: f32,
+    simple: Option<&str>,
 ) {
     let items = state.lora_tab.result.items.clone();
     let density = state.lora_tab.density.clone();
@@ -3018,7 +3063,9 @@ fn grid(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap_x;
             for item in &items[index..row_end] {
-                card(ui, cx, state, theme, ctx, item, card_w, cover_h, &density);
+                card(
+                    ui, cx, state, theme, ctx, item, card_w, cover_h, &density, simple,
+                );
             }
         });
         ui.add_space(gap_y);
@@ -3026,6 +3073,7 @@ fn grid(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn model_area(
     ui: &mut Ui,
     cx: &mut UiCtx,
@@ -3034,6 +3082,7 @@ fn model_area(
     ctx: &Context,
     height: f32,
     width: f32,
+    simple: Option<&str>,
 ) {
     ui.allocate_ui_with_layout(
         Vec2::new(width, height),
@@ -3050,12 +3099,17 @@ fn model_area(
             let grid_h = (height - used - 46.0).max(120.0);
             let has_more = state.lora_tab.result.page < state.lora_tab.result.total_pages;
             let loading = state.lora_tab.loading;
+            let scroll_id = if simple.is_some() {
+                "lora-simple-grid-scroll"
+            } else {
+                "lora-grid-scroll"
+            };
             let output = egui::ScrollArea::vertical()
-                .id_salt("lora-grid-scroll")
+                .id_salt(scroll_id)
                 .max_height(grid_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    grid(ui, cx, state, theme, ctx, width - 4.0);
+                    grid(ui, cx, state, theme, ctx, width - 4.0, simple);
                 });
             let near_bottom = output.content_size.y
                 - output.state.clamped_offset().y
@@ -3090,7 +3144,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         sidebar(ui, cx, state, &theme, &ctx, width, side_h);
         ui.add_space(10.0);
         let rest_h = (browser_h - side_h - 10.0).max(240.0);
-        model_area(ui, cx, state, &theme, &ctx, rest_h, width);
+        model_area(ui, cx, state, &theme, &ctx, rest_h, width, None);
     } else {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -3103,6 +3157,62 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                 &ctx,
                 browser_h,
                 (width - 230.0 - 12.0).max(300.0),
+                None,
+            );
+        });
+    }
+}
+
+/// 简易 LoRA 管理器面板（对齐 TS `LoraManagerPanel isSimple`）：完整浏览器（文件夹侧栏 +
+/// 筛选行 + 摘要 + 卡片网格 + 加载更多），卡片悬停只显示一个「添加到 X」按钮，点击插入后关闭弹窗。
+pub(crate) fn simple_panel(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    width: f32,
+    height: f32,
+) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let label = state
+        .simple_lora
+        .target
+        .clone()
+        .map(|target| lora_target_label(&target).to_owned())
+        .unwrap_or_default();
+    // 对齐 TS `isSimple`：只隐藏「LoRA 管理器」标题，保留模型类型切换与工具栏。
+    let mut model_type = state.lora_tab.model_type.clone();
+    let options: Vec<(String, &str)> = LORA_MODEL_TYPES
+        .iter()
+        .map(|(id, label)| ((*id).to_owned(), *label))
+        .collect();
+    if segmented(ui, &theme, &mut model_type, &options) {
+        state.lora_change_model_type(&ctx, &model_type);
+    }
+    ui.add_space(8.0);
+    toolbar(ui, cx, state, &theme, &ctx);
+    ui.add_space(10.0);
+    let browser_h = (height - 96.0).max(200.0);
+    let collapsed = ui.ctx().content_rect().width() <= 1120.0;
+    if collapsed {
+        let side_h = 220.0_f32.min((browser_h * 0.4).max(120.0));
+        sidebar(ui, cx, state, &theme, &ctx, width, side_h);
+        ui.add_space(10.0);
+        let rest_h = (browser_h - side_h - 10.0).max(240.0);
+        model_area(ui, cx, state, &theme, &ctx, rest_h, width, Some(&label));
+    } else {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            sidebar(ui, cx, state, &theme, &ctx, 230.0, browser_h);
+            model_area(
+                ui,
+                cx,
+                state,
+                &theme,
+                &ctx,
+                browser_h,
+                (width - 230.0 - 12.0).max(300.0),
+                Some(&label),
             );
         });
     }

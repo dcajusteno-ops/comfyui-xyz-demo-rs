@@ -44,7 +44,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **图片圆角**：新增 `rounded_image`（mesh 每角半径），Anima 词库画廊 / 造型台角色卡 / LoRA 卡片 / 数据集 / 记事本 / 主题壁纸 / 文字特效 / 输出预览等 12 处封面统一圆角；Anima 词库画廊同行卡片等高。
 - **文本框样式**：工作台画师搜索框与词库搜索框去掉双边框；数据集轴词池、三视图只读预览 / 禁用图片名、造型台禁用 id 改为标准输入框样式。
 - **Anima 生图 400 修复**：模型名按 basename 回退匹配并归一化（旧数据 `silvermoonmixAnima_v2329BTurbo.safetensors` → ComfyUI 选项 `anima\silvermoonmixAnima_v2329BTurbo.safetensors`）；真实 ComfyUI 0.50.0 实测 1024×1536 / 8 步生成成功。
-- **LoRA 卡片式选择器**：对齐 TS `LoraChips`（预览圆角、复选、移除、强度滑杆 -2..2 同步 clip、数值框、拖拽重排、点击预览打开详情、NSFW 遮罩、空态）；「添加 LoRA」改为简易 LoRA 管理器弹窗；覆盖默认 / 多人 / 高修 / Anima / 三视图 / 数据集 / 造型台。
+- **LoRA 卡片式选择器**：对齐 TS `LoraChips`（预览圆角、复选、移除、强度滑杆 -2..2 同步 clip、数值框、拖拽重排、点击预览打开详情、NSFW 遮罩、空态）；「添加 LoRA」改为简易 LoRA 管理器弹窗（对齐 TS `LoraManagerPanel isSimple`：完整浏览器 + 卡片「添加到 X」按钮）；覆盖默认 / 多人 / 高修 / Anima / 三视图 / 数据集 / 造型台。
 - **通知自动关闭**：toast 到期自动消失（此前不会）。
 - **NoobAI 原生完整页面**：原「打开浏览器」占位页替换为原生移植的完整 NoobAI 页面（顶栏 / 角色 / 画师 / 场景服装 / 细节 / 拼装 / 右栏结果台 / 生成台 / 字典抽屉 / 生图设置 / LoRA 选择器 / 灯箱），数据走 NoobAI 服务 `/api/*`，与网页版共用 `data/noobai-*.json`。
 - **窗口居中**：启动时按主屏工作区居中窗口（对齐 Go 版），不再被 Windows 级联推到屏幕下方。

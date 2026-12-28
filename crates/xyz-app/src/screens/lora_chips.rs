@@ -13,18 +13,14 @@ use xyz_core::lora_manager::{
 };
 use xyz_core::workflow::LoraSelection;
 use xyz_ui::fonts;
-use xyz_ui::widgets::{
-    button, button_sized, modal, modal_actions, muted_label, rounded_image, rounded_rect,
-    text_input, ButtonKind, ButtonSize, UiCtx,
-};
+use xyz_ui::widgets::{modal, rounded_image, rounded_rect, UiCtx};
 
 use crate::state::AppState;
 
-/// 「简易 LoRA 管理器」弹窗状态（目标面板 + 搜索词）。
+/// 「简易 LoRA 管理器」弹窗状态（目标面板；搜索/筛选复用 LoRA 页签的 `lora_tab.query`，与 TS 一致）。
 #[derive(Default)]
 pub struct SimpleLoraState {
     pub target: Option<String>,
-    pub query: String,
 }
 
 #[derive(Default)]
@@ -581,102 +577,36 @@ pub fn lora_chips(
 }
 
 /// 「简易 LoRA 管理器」弹窗（对齐 TS `simpleLoraTarget` → `LoraManagerPanel isSimple`）：
-/// 搜索 + 列表 + 「添加」按钮；插入后关闭并 toast。
+/// 90vw（上限 1400）/ 85vh 的完整 LoRA 浏览器（文件夹侧栏 + 筛选行 + 摘要 + 卡片网格 + 加载更多），
+/// 卡片悬停只显示一个「添加到 X」按钮，点击插入后关闭弹窗。
 pub fn simple_lora_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     let Some(target) = state.simple_lora.target.clone() else {
         return;
     };
-    let theme = cx.theme.clone();
     let label = crate::screens::lora::lora_target_label(&target);
     let title = format!("简易 LoRA 管理器 · 添加到「{label}」");
-    let mut close = false;
-    let mut insert: Option<LoraItem> = None;
+    let win = ctx.content_rect();
+    let width = (win.width() * 0.9).clamp(520.0, 1400.0);
+    let body_h = (win.height() * 0.85 - 110.0).clamp(320.0, (win.height() - 150.0).max(320.0));
     let (outcome, _) = modal(
         ctx,
         cx,
         Id::unique("simple-lora-modal"),
         &title,
-        720.0,
+        width,
         |ui, cx| {
-            if !state.lora_tab.loaded_once && !state.lora_tab.loading {
-                state.lora_refresh(ctx);
-            }
-            let mut query = state.simple_lora.query.clone();
-            if text_input(ui, &theme, &mut query, "搜索 LoRA", ui.available_width()).changed() {
-                state.simple_lora.query = query;
-            }
-            let q = state.simple_lora.query.trim().to_lowercase();
-            ui.add_space(4.0);
-            if state.lora_tab.loading && state.lora_tab.result.items.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(14.0));
-                    muted_label(ui, &theme, "正在加载 LoRA 列表…");
-                });
-            }
-            let items: Vec<LoraItem> = state
-                .lora_tab
-                .result
-                .items
-                .iter()
-                .filter(|item| {
-                    q.is_empty()
-                        || item.model_name.to_lowercase().contains(&q)
-                        || item.file_name.to_lowercase().contains(&q)
-                })
-                .cloned()
-                .collect();
-            if items.is_empty() && !state.lora_tab.loading {
-                muted_label(ui, &theme, "没有匹配的 LoRA");
-            }
-            egui::ScrollArea::vertical()
-                .id_salt("simple-lora-scroll")
-                .max_height(360.0)
-                .show(ui, |ui| {
-                    for item in &items {
-                        ui.horizontal(|ui| {
-                            let label = if item.model_name.is_empty() {
-                                item.file_name.clone()
-                            } else {
-                                item.model_name.clone()
-                            };
-                            let shown =
-                                xyz_ui::widgets::ellipsize(ui, &label, fonts::regular(12.5), 480.0);
-                            ui.label(
-                                egui::RichText::new(shown)
-                                    .font(fonts::regular(12.5))
-                                    .color(theme.text()),
-                            )
-                            .on_hover_text(&item.file_path);
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if button_sized(
-                                    ui,
-                                    cx,
-                                    ButtonKind::Primary,
-                                    ButtonSize::Sm,
-                                    "添加",
-                                    None,
-                                    true,
-                                )
-                                .clicked()
-                                {
-                                    insert = Some(item.clone());
-                                }
-                            });
-                        });
-                    }
-                });
-            modal_actions(ui, |ui| {
-                if button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked() {
-                    close = true;
-                }
-            });
+            let inner_w = ui.available_width();
+            ui.allocate_ui_with_layout(
+                Vec2::new(inner_w, body_h),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_width(inner_w);
+                    crate::screens::lora::simple_panel(ui, cx, state, inner_w, body_h);
+                },
+            );
         },
     );
-    if let Some(item) = insert {
-        state.lora_insert(ctx, &item, &target, 1.0);
-        state.simple_lora.target = None;
-    }
-    if close || outcome.closed || !outcome.open {
+    if outcome.closed || !outcome.open {
         state.simple_lora.target = None;
     }
 }

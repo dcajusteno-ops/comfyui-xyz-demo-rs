@@ -77,7 +77,7 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 - **画廊卡片等高**：Anima 词库画廊按行取最大正文高度（`gallery_body_h`），同行卡片不再高低不齐。
 - **文本框样式**：工作台画师搜索框与词库搜索框的 TextEdit 加 `Frame::NONE`（修复双边框）；数据集轴词池、三视图只读预览 / 禁用图片名、造型台禁用 id 改为标准 input frame。
 - **Anima 生图 400 修复**：模型名按 basename 回退匹配（`match_option` / `normalize_model_stack` / `normalize_name`），旧数据只存 `silvermoonmixAnima_v2329BTurbo.safetensors` 时自动归一化为 ComfyUI 选项 `anima\silvermoonmixAnima_v2329BTurbo.safetensors`；Anima / 三视图 / 数据集 / 造型台生成入口统一归一化。真实 ComfyUI 0.50.0 实测 Anima 1024×1536 / 8 步生成成功。
-- **LoRA 卡片式选择器**：新增 `screens/lora_chips.rs`（对齐 TS `LoraChips`）：网格 `minmax(300px, 1fr)`、100 高卡片、97×97 预览圆角 8、名称 / 复选 / 移除 / 强度滑杆（-2..2 step 0.05，同步 clip）/ 数值框、悬停拖拽重排、点击预览打开全局详情、NSFW 遮罩 + Show、视频占位、空态虚线框；「添加 LoRA」改为打开简易 LoRA 管理器弹窗（搜索 + 列表 + 添加）；替换默认 / 多人 / 高修 / Anima / 三视图 / 数据集 / 造型台的 LoRA 行编辑。
+- **LoRA 卡片式选择器**：新增 `screens/lora_chips.rs`（对齐 TS `LoraChips`）：网格 `minmax(300px, 1fr)`、100 高卡片、97×97 预览圆角 8、名称 / 复选 / 移除 / 强度滑杆（-2..2 step 0.05，同步 clip）/ 数值框、悬停拖拽重排、点击预览打开全局详情、NSFW 遮罩 + Show、视频占位、空态虚线框；「添加 LoRA」改为打开简易 LoRA 管理器弹窗（对齐 TS `LoraManagerPanel isSimple`：90vw/85vh 完整浏览器 = 文件夹侧栏 + 筛选行 + 摘要 + 卡片网格 + 加载更多，卡片悬停显示「添加到 X」按钮，点击插入后关闭）；替换默认 / 多人 / 高修 / Anima / 三视图 / 数据集 / 造型台的 LoRA 行编辑。
 - **通知自动关闭**：`ToastStack::render` 开头调用 `tick(now)`，toast 到期自动消失。
 - **NoobAI 原生完整页面**：删除原「打开浏览器」占位页，新建 `screens/noobai/{mod,modals,tabs}.rs`（约 9,200 行）原生移植 `assets/noobai` 完整页面：顶栏（品牌 / 档位 6 按钮 / seed / 抽一次 / 词库字典）、五页签（角色 / 画师 / 场景服装 / 细节 / 拼装）、右栏结果台（固定 seed / 复制 / 自检 / 负向提示词 / 中文摘要）+ 生成台（一键生图 / 连抽 / 停止 / 进度 / 结果网格 / 灯箱）、字典抽屉、生图设置弹窗、LoRA 选择器弹窗；数据走 NoobAI 服务 `/api/*`，与网页版共用同一份 `data/noobai-*.json`。
 - **窗口居中**：启动时按主屏工作区居中窗口（对齐 Go 版 `Center: true`），修复多次启动后窗口被 Windows 级联推到屏幕下方、底部按钮不可见的问题。

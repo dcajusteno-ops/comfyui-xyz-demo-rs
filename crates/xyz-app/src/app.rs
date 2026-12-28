@@ -192,6 +192,11 @@ impl XyzApp {
                 self.state.seed_queue_panel_for_shots();
                 self.modal = Some(ModalKind::Queue);
             }
+            Ok("simple-lora") => {
+                let target = std::env::var("XYZ_SHOTS_SIMPLE_LORA_TARGET")
+                    .unwrap_or_else(|_| "anima".to_owned());
+                self.state.simple_lora.target = Some(target);
+            }
             _ => {}
         }
         if std::env::var("XYZ_SHOTS_MOBILE_TASKS").is_ok() {
@@ -1522,8 +1527,10 @@ impl XyzApp {
             TabId::Dataset => self.state.dataset_ready(),
             TabId::Noobai => self.state.noobai.data_loaded,
             _ => true,
-        } && !(matches!(self.modal, Some(ModalKind::Launcher))
-            && self.state.modals.launcher.loading)
+        } && !(self.state.simple_lora.target.is_some()
+            && (!self.state.lora_tab.loaded_once || self.state.lora_tab.loading))
+            && !(matches!(self.modal, Some(ModalKind::Launcher))
+                && self.state.modals.launcher.loading)
             && !(matches!(self.modal, Some(ModalKind::LoraSettings))
                 && self.state.lora_tab.settings.loading)
             && !(matches!(self.modal, Some(ModalKind::PromptEditor))
