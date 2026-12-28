@@ -73,6 +73,61 @@ pub fn outer_to_inner_logical(outer_w: i32, outer_h: i32) -> (f32, f32) {
     )
 }
 
+/// 主屏工作区（扣除任务栏）内居中一个 `inner_w × inner_h`（逻辑点）客户区的窗口左上角位置
+/// （逻辑点，对齐 Go 版 WebView2 窗口的 `Center: true`）。
+pub fn center_position_logical(inner_w: f32, inner_h: f32) -> (f32, f32) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let dpi = unsafe { GetDpiForSystem() }.max(96);
+    let scale = dpi as f32 / 96.0;
+    let mut work = RECT::default();
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut work as *mut RECT as *mut core::ffi::c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .is_ok();
+    let (wx, wy, ww, wh) = if ok && work.right > work.left && work.bottom > work.top {
+        (
+            work.left as f32,
+            work.top as f32,
+            (work.right - work.left) as f32,
+            (work.bottom - work.top) as f32,
+        )
+    } else {
+        let (sw, sh) = primary_screen_size();
+        (0.0, 0.0, sw as f32, sh as f32)
+    };
+    let mut rect = RECT::default();
+    let ok = unsafe {
+        AdjustWindowRectExForDpi(
+            &mut rect,
+            WS_OVERLAPPEDWINDOW,
+            false,
+            WINDOW_EX_STYLE(0),
+            dpi,
+        )
+    }
+    .is_ok();
+    let (chrome_w, chrome_h) = if ok {
+        (
+            (rect.right - rect.left) as f32,
+            (rect.bottom - rect.top) as f32,
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    let outer_w = inner_w * scale + chrome_w;
+    let outer_h = inner_h * scale + chrome_h;
+    let x = wx + ((ww - outer_w) / 2.0).max(0.0);
+    let y = wy + ((wh - outer_h) / 2.0).max(0.0);
+    (x / scale, y / scale)
+}
+
 /// 读取上次窗口尺寸并钳制到主屏（95% 宽 / 92% 高）。
 pub fn load_window_size(state_file: &Path) -> (i32, i32) {
     let (mut width, mut height) = (DEFAULT_WIDTH, DEFAULT_HEIGHT);
@@ -182,6 +237,18 @@ mod tests {
         assert!(h > 200.0 && h <= 1000.0 / scale, "{h}");
         let (small_w, small_h) = outer_to_inner_logical(300, 300);
         assert!(small_w >= 200.0 && small_h >= 200.0);
+    }
+
+    #[test]
+    fn center_position_is_within_work_area() {
+        let (sw, sh) = primary_screen_size();
+        let scale = dpi_scale();
+        let (x, y) = center_position_logical(1200.0, 700.0);
+        assert!(x >= 0.0 && y >= 0.0, "{x},{y}");
+        assert!(x * scale < sw as f32, "{x}");
+        assert!(y * scale < sh as f32, "{y}");
+        let (ox, oy) = center_position_logical(sw as f32 / scale, sh as f32 / scale);
+        assert!(ox >= 0.0 && oy >= 0.0);
     }
 
     /// 移植 Go `winstate_test.go` 的 `TestLoadWindowSize`：恢复 / 钳制 / 容错。

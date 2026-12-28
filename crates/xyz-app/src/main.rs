@@ -195,9 +195,11 @@ fn run_native_ui(
             }
         }
     }
+    let position = window::center_position_logical(size[0], size[1]);
     let viewport = egui::ViewportBuilder::default()
         .with_title(APP_TITLE)
         .with_inner_size(size)
+        .with_position(position)
         .with_min_inner_size([window::MIN_WIDTH as f32, window::MIN_HEIGHT as f32]);
     let options = eframe::NativeOptions {
         viewport,
