@@ -54,6 +54,7 @@ use crate::theme_panel::ThemePanelState;
 use xyz_core::lora_manager::{LoraExampleMedia, LoraManagerSettings};
 use xyz_core::prompt::PromptEntry;
 use xyz_core::tagging::{append_prompt_text, split_tags};
+use xyz_core::watermark::{normalize_watermark_auto, normalize_watermark_params, WatermarkParams};
 use xyz_core::wheel::PromptRecord;
 use xyz_core::xyz::{build_xyz_combinations, template_label, XyzAxis, XyzCombination, XyzLoraRef};
 
@@ -61,6 +62,7 @@ pub const KEY_ACTIVE_TAB: &str = "comfyui_active_tab";
 pub const KEY_SIDEBAR_COLLAPSED: &str = "comfyui_xyz_sidebar_collapsed";
 pub const KEY_SIDEBAR_GROUPS: &str = "comfyui_sidebar_groups";
 pub const KEY_WATERMARK_AUTO: &str = "comfyui_xyz_watermark_auto";
+pub const KEY_WATERMARK_PARAMS: &str = "comfyui_xyz_watermark_params";
 pub const KEY_WELCOME_SEEN: &str = "comfyui_xyz_welcome_seen";
 pub const KEY_WINDOW_APPEARANCE: &str = "comfyui_xyz_window_appearance";
 
@@ -204,6 +206,18 @@ pub enum AppEvent {
         drawn: (i64, i64),
     },
     HandwritingBase(Result<Vec<u8>, String>),
+    WatermarkBaked {
+        key: String,
+        result: Result<(String, String), String>,
+    },
+    WatermarkSource {
+        source: String,
+        result: Result<ColorImage, String>,
+    },
+    WatermarkPreview {
+        key: String,
+        result: Result<ColorImage, String>,
+    },
     XyzLibrary(Result<Vec<String>, String>),
     XyzReviewProgress {
         done: usize,
@@ -338,6 +352,28 @@ pub struct NotificationRecord {
     pub message: String,
 }
 
+/// 自动水印烙入状态（不持久化：每次启动按当前参数重新烘焙）。
+#[derive(Debug, Clone, Default)]
+pub struct WatermarkBakeState {
+    pub pending_key: Option<String>,
+    pub pending_since: f64,
+    pub uploading: bool,
+    pub baked_key: Option<String>,
+}
+
+/// 文字水印弹窗状态（灯箱入口，手动对单张图操作）。
+pub struct WatermarkModalState {
+    pub source: String,
+    pub base: Option<ColorImage>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub preview: Option<egui::TextureHandle>,
+    pub preview_key: Option<String>,
+    pub rendering: bool,
+    pub pending_key: Option<String>,
+    pub pending_since: f64,
+}
+
 pub struct AppState {
     pub api: LocalApi,
     pub runtime: tokio::runtime::Handle,
@@ -361,6 +397,10 @@ pub struct AppState {
     pub last_write_flush: f64,
     pub welcome_seen: bool,
     pub watermark_auto: bool,
+    pub watermark_params: WatermarkParams,
+    pub watermark_baked: bool,
+    pub watermark_bake: WatermarkBakeState,
+    pub watermark_modal: Option<WatermarkModalState>,
     pub hwnd: isize,
     pub last_appearance: Option<Appearance>,
     pub default_tab: DefaultTabState,
@@ -455,6 +495,10 @@ impl AppState {
             last_write_flush: 0.0,
             welcome_seen: false,
             watermark_auto: false,
+            watermark_params: WatermarkParams::default(),
+            watermark_baked: false,
+            watermark_bake: WatermarkBakeState::default(),
+            watermark_modal: None,
             hwnd: 0,
             last_appearance: None,
             default_tab: DefaultTabState::default(),
@@ -519,8 +563,11 @@ impl AppState {
                     .map(str::to_owned)
                     .collect();
             }
-            if let Some(auto) = data.get(KEY_WATERMARK_AUTO).and_then(Value::as_bool) {
-                self.watermark_auto = auto;
+            if let Some(auto) = data.get(KEY_WATERMARK_AUTO) {
+                self.watermark_auto = normalize_watermark_auto(auto);
+            }
+            if let Some(params) = data.get(KEY_WATERMARK_PARAMS) {
+                self.watermark_params = normalize_watermark_params(params);
             }
             if let Some(seen) = data.get(KEY_WELCOME_SEEN).and_then(Value::as_bool) {
                 self.welcome_seen = seen;
@@ -989,6 +1036,248 @@ impl AppState {
     ) {
         self.text_tab.uploading = true;
         text_screen::spawn_upload_handwriting(ctx, self, drawn, strokes, base);
+    }
+
+    /// 自动水印参数指纹（文字 / 字号 / 颜色 / 不透明度 / 位置 / 边距 / 旋转 / 渲染尺寸）。
+    pub fn watermark_bake_key(&self) -> String {
+        let p = &self.watermark_params;
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}x{}",
+            p.text,
+            p.font_size,
+            p.color,
+            p.opacity,
+            p.position,
+            p.margin,
+            p.rotation,
+            self.default_tab.params.width.max(1),
+            self.default_tab.params.height.max(1),
+        )
+    }
+
+    fn watermark_bake_config(
+        &self,
+        uploaded: Option<(String, String)>,
+    ) -> xyz_core::workflow::WatermarkBakeConfig {
+        let p = &self.watermark_params;
+        let (enabled, image_name, mask_name, render_width, render_height) = match uploaded {
+            Some((image_name, mask_name)) => (
+                true,
+                image_name,
+                mask_name,
+                Some(self.default_tab.params.width as f64),
+                Some(self.default_tab.params.height as f64),
+            ),
+            None => (false, String::new(), String::new(), None, None),
+        };
+        xyz_core::workflow::WatermarkBakeConfig {
+            enabled,
+            text: p.text.clone(),
+            image_name,
+            mask_name,
+            font_size: p.font_size,
+            color: p.color.clone(),
+            opacity: p.opacity,
+            position: p.position.clone(),
+            margin: p.margin,
+            rotation: p.rotation,
+            render_width,
+            render_height,
+        }
+    }
+
+    /// 把水印烙入配置写进默认 / 多人 / 高修参数（Anima 与 XYZ 构建时借用默认的 drawText）。
+    fn write_watermark_config(&mut self, uploaded: Option<(String, String)>) {
+        let config = self.watermark_bake_config(uploaded);
+        let patch = |dt: &mut Option<xyz_core::workflow::DrawTextParams>| {
+            let entry = dt.get_or_insert_with(xyz_core::workflow::DrawTextParams::default);
+            entry.watermark = Some(config.clone());
+        };
+        patch(&mut self.default_tab.params.draw_text);
+        patch(&mut self.multi_tab.params.base.draw_text);
+        patch(&mut self.highres_tab.params.base.draw_text);
+        self.persist_default_params();
+        self.persist_multi_params();
+        self.persist_highres_params();
+    }
+
+    /// 自动水印烘焙：auto 开且文字非空时渲染双图上传并写进工作流配置；关闭 / 失败写 disabled。
+    pub fn tick_watermark_bake(&mut self, ctx: &Context, now: f64) {
+        let desired = self.watermark_auto && !self.watermark_params.text.trim().is_empty();
+        if !desired {
+            if self.watermark_baked
+                || self.watermark_bake.uploading
+                || self.watermark_bake.pending_key.is_some()
+                || self.watermark_bake.baked_key.is_some()
+            {
+                self.watermark_bake = WatermarkBakeState::default();
+                self.watermark_baked = false;
+                self.write_watermark_config(None);
+            }
+            return;
+        }
+        if self.watermark_bake.uploading {
+            return;
+        }
+        let key = self.watermark_bake_key();
+        if self.watermark_baked && self.watermark_bake.baked_key.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        if self.watermark_bake.pending_key.as_deref() != Some(key.as_str()) {
+            self.watermark_bake.pending_key = Some(key);
+            self.watermark_bake.pending_since = now;
+            return;
+        }
+        if now - self.watermark_bake.pending_since < 0.6 {
+            return;
+        }
+        if self.connection.status != ConnectionStatus::Online {
+            return;
+        }
+        let width = self.default_tab.params.width.max(1) as u32;
+        let height = self.default_tab.params.height.max(1) as u32;
+        let params = self.watermark_params.clone();
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        self.watermark_bake.uploading = true;
+        self.watermark_bake.pending_key = None;
+        std::thread::spawn(move || {
+            let result = crate::watermark::bake_layers(&api, width, height, &params);
+            let _ = tx.send(AppEvent::WatermarkBaked { key, result });
+            ctx.request_repaint();
+        });
+    }
+
+    /// 前端叠加回退：auto 开但尚未烙入（烘焙中 / 失败 / 离线）时，输出图在显示层叠加水印。
+    pub fn watermark_overlay_active(&self) -> bool {
+        self.watermark_auto
+            && !self.watermark_baked
+            && !self.watermark_params.text.trim().is_empty()
+    }
+
+    pub fn watermark_overlay_key(&self, path: &str) -> String {
+        let key = self.watermark_bake_key();
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for byte in key.as_bytes() {
+            hash ^= *byte as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        format!("{path}#wm-{hash:016x}")
+    }
+
+    pub fn ensure_watermarked_image(&mut self, ctx: &Context, path: &str) {
+        let key = self.watermark_overlay_key(path);
+        if self.textures.contains(&key)
+            || self.pending_images.contains(&key)
+            || self.failed_images.contains(&key)
+        {
+            return;
+        }
+        self.pending_images.insert(key.clone());
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let source = path.to_owned();
+        let params = self.watermark_params.clone();
+        std::thread::spawn(move || {
+            let bytes = if source.starts_with("http://") || source.starts_with("https://") {
+                api.get_url_status(&source, 20).and_then(|(status, bytes)| {
+                    if (200..300).contains(&status) {
+                        Ok(bytes)
+                    } else {
+                        Err(format!("{source} HTTP {status}"))
+                    }
+                })
+            } else {
+                api.get_bytes(&source)
+            };
+            let result = bytes
+                .and_then(|bytes| decode_image(&bytes))
+                .and_then(|image| {
+                    crate::watermark::apply_watermark_to_color_image(&image, &params)
+                });
+            let _ = tx.send(AppEvent::Image { key, result });
+            ctx.request_repaint();
+        });
+    }
+
+    /// 打开文字水印弹窗（灯箱入口）：读取源图并准备预览。
+    pub fn open_watermark_modal(&mut self, ctx: &Context, source: &str) {
+        self.watermark_modal = Some(WatermarkModalState {
+            source: source.to_owned(),
+            base: None,
+            loading: true,
+            error: None,
+            preview: None,
+            preview_key: None,
+            rendering: false,
+            pending_key: None,
+            pending_since: 0.0,
+        });
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let url = source.to_owned();
+        std::thread::spawn(move || {
+            let bytes = if url.starts_with("http://") || url.starts_with("https://") {
+                api.get_url_status(&url, 20).and_then(|(status, bytes)| {
+                    if (200..300).contains(&status) {
+                        Ok(bytes)
+                    } else {
+                        Err(format!("读取图片失败：{status}"))
+                    }
+                })
+            } else {
+                api.get_bytes(&url)
+            };
+            let result = bytes.and_then(|bytes| decode_image(&bytes));
+            let _ = tx.send(AppEvent::WatermarkSource {
+                source: url,
+                result,
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn close_watermark_modal(&mut self) {
+        self.watermark_modal = None;
+    }
+
+    /// 水印弹窗预览：参数变化后防抖 120ms 在后台合成，结果通过 `WatermarkPreview` 回传。
+    pub fn tick_watermark_modal(&mut self, ctx: &Context, now: f64) {
+        let key = self.watermark_bake_key();
+        let Some(modal) = self.watermark_modal.as_mut() else {
+            return;
+        };
+        let Some(base) = modal.base.clone() else {
+            return;
+        };
+        if modal.rendering {
+            return;
+        }
+        if modal.preview_key.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        if modal.pending_key.as_deref() != Some(key.as_str()) {
+            modal.pending_key = Some(key);
+            modal.pending_since = now;
+            return;
+        }
+        if now - modal.pending_since < 0.12 {
+            return;
+        }
+        let params = self.watermark_params.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        modal.rendering = true;
+        modal.pending_key = None;
+        let key2 = key.clone();
+        std::thread::spawn(move || {
+            let result = crate::watermark::apply_watermark_to_color_image(&base, &params);
+            let _ = tx.send(AppEvent::WatermarkPreview { key: key2, result });
+            ctx.request_repaint();
+        });
     }
 
     pub fn start_wd14(&mut self, ctx: &Context) {
@@ -3239,6 +3528,68 @@ impl AppState {
                         Err(err) => {
                             board.base_loading = false;
                             board.error = err;
+                        }
+                    }
+                }
+            }
+            AppEvent::WatermarkBaked { key, result } => {
+                self.watermark_bake.uploading = false;
+                let desired = self.watermark_auto && !self.watermark_params.text.trim().is_empty();
+                if desired && self.watermark_bake_key() == key {
+                    match result {
+                        Ok((image_name, mask_name)) => {
+                            self.watermark_baked = true;
+                            self.watermark_bake.baked_key = Some(key);
+                            self.write_watermark_config(Some((image_name, mask_name)));
+                        }
+                        Err(err) => {
+                            self.watermark_baked = false;
+                            self.watermark_bake.baked_key = None;
+                            self.write_watermark_config(None);
+                            self.push_toast(
+                                ToastKind::Error,
+                                "自动水印烙入失败",
+                                format!(
+                                    "回退为仅前端叠加；请检查 ComfyUI 连接后重新调整水印参数（{err}）"
+                                ),
+                                now,
+                            );
+                        }
+                    }
+                }
+            }
+            AppEvent::WatermarkSource { source, result } => {
+                if let Some(modal) = self.watermark_modal.as_mut() {
+                    if modal.source == source {
+                        modal.loading = false;
+                        match result {
+                            Ok(image) => {
+                                modal.base = Some(image);
+                                modal.error = None;
+                                modal.pending_key = None;
+                                modal.preview_key = None;
+                            }
+                            Err(err) => modal.error = Some(err),
+                        }
+                    }
+                }
+            }
+            AppEvent::WatermarkPreview { key, result } => {
+                let current_key = self.watermark_bake_key();
+                if let Some(modal) = self.watermark_modal.as_mut() {
+                    modal.rendering = false;
+                    if current_key == key {
+                        match result {
+                            Ok(image) => {
+                                modal.preview = Some(ctx.load_texture(
+                                    "watermark-preview",
+                                    image,
+                                    egui::TextureOptions::LINEAR,
+                                ));
+                                modal.preview_key = Some(key);
+                                modal.error = None;
+                            }
+                            Err(err) => modal.error = Some(err),
                         }
                     }
                 }

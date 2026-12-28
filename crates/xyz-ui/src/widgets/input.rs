@@ -97,16 +97,15 @@ pub fn slider_f32(
     }
     let painter = ui.painter().clone();
     let track = egui::Rect::from_min_size(
-        egui::pos2(rect.left(), rect.center().y - 2.0),
-        egui::vec2(track_w, 4.0),
+        egui::pos2(rect.left(), rect.center().y - 3.0),
+        egui::vec2(track_w, 6.0),
     );
-    crate::widgets::rounded_rect(&painter, track, 2, theme.surface_hover(), None);
+    crate::widgets::rounded_rect(&painter, track, 3, theme.surface_hover(), None);
     let t = ((*value - min) / span).clamp(0.0, 1.0);
-    let fill = egui::Rect::from_min_size(track.min, egui::vec2((track_w * t).max(4.0), 4.0));
-    crate::widgets::rounded_rect(&painter, fill, 2, theme.accent(), None);
+    let fill = egui::Rect::from_min_size(track.min, egui::vec2((track_w * t).max(6.0), 6.0));
+    crate::widgets::rounded_rect(&painter, fill, 3, theme.accent(), None);
     let knob = egui::pos2(rect.left() + track_w * t, rect.center().y);
-    painter.circle_filled(knob, 7.0, theme.white());
-    painter.circle_stroke(knob, 7.0, Stroke::new(2.0, theme.accent()));
+    painter.circle_filled(knob, 7.5, theme.accent());
     let box_rect = egui::Rect::from_min_size(
         egui::pos2(rect.right() - value_w, rect.center().y - 12.0),
         egui::vec2(value_w, 24.0),
@@ -159,16 +158,15 @@ pub fn slider_compact(
     }
     let painter = ui.painter().clone();
     let track = Rect::from_min_size(
-        egui::pos2(rect.left() + pad, rect.center().y - 2.0),
-        egui::vec2(track_w, 4.0),
+        egui::pos2(rect.left() + pad, rect.center().y - 3.0),
+        egui::vec2(track_w, 6.0),
     );
-    rounded_rect(&painter, track, 2, theme.surface_hover(), None);
+    rounded_rect(&painter, track, 3, theme.surface_hover(), None);
     let t = ((*value - min) / span).clamp(0.0, 1.0);
-    let fill = Rect::from_min_size(track.min, egui::vec2((track_w * t).max(4.0), 4.0));
-    rounded_rect(&painter, fill, 2, theme.accent(), None);
+    let fill = Rect::from_min_size(track.min, egui::vec2((track_w * t).max(6.0), 6.0));
+    rounded_rect(&painter, fill, 3, theme.accent(), None);
     let knob = egui::pos2(rect.left() + pad + track_w * t, rect.center().y);
-    painter.circle_filled(knob, 6.5, theme.white());
-    painter.circle_stroke(knob, 6.5, Stroke::new(2.0, theme.accent()));
+    painter.circle_filled(knob, 7.0, theme.accent());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

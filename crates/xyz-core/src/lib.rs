@@ -19,6 +19,7 @@ pub mod tagging;
 pub mod translation;
 pub mod wardrobe;
 pub mod wardrobe_workbench;
+pub mod watermark;
 pub mod wheel;
 pub mod window_appearance;
 pub mod workflow;

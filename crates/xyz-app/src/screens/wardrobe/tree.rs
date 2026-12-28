@@ -187,7 +187,15 @@ fn section_row(
                 chev_rect,
                 theme.muted(),
             );
-            let title_w = (ui.available_width() - 300.0).max(60.0);
+            let meta = if section.id == "canon" {
+                format!("{} 字段 · 场景含 L0", section.fields.len())
+            } else {
+                format!("{} 字段 · L{floor}–L{max}", section.fields.len())
+            };
+            let spacing = ui.spacing().item_spacing.x;
+            let meta_w = text_width(ui, &meta, fonts::regular(10.5));
+            let fixed_w = 16.0 + meta_w + 84.0 + 26.0 + 16.0 + spacing * 5.0;
+            let title_w = (ui.available_width() - fixed_w).max(40.0);
             let (title_rect, title_resp) =
                 ui.allocate_exact_size(Vec2::new(title_w, 20.0), Sense::click());
             let title = xyz_ui::widgets::ellipsize(ui, &section.title, fonts::bold(12.5), title_w);
@@ -206,11 +214,6 @@ fn section_row(
                 }
                 changed = true;
             }
-            let meta = if section.id == "canon" {
-                format!("{} 字段 · 场景含 L0", section.fields.len())
-            } else {
-                format!("{} 字段 · L{floor}–L{max}", section.fields.len())
-            };
             ui.label(
                 egui::RichText::new(meta)
                     .font(fonts::regular(10.5))
@@ -284,7 +287,14 @@ fn field_row(
     };
 
     ui.horizontal(|ui| {
-        let name_w = (ui.available_width() - 230.0).max(70.0);
+        let spacing = ui.spacing().item_spacing.x;
+        let star_w = if field.req {
+            text_width(ui, "*", fonts::regular(12.0)) + spacing
+        } else {
+            0.0
+        };
+        let fixed_w = 24.0 + 26.0 + 84.0 + 46.0 + spacing * 4.0 + star_w;
+        let name_w = (ui.available_width() - fixed_w).max(70.0);
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(name_w, 20.0), Sense::click());
         let mut x = rect.left();
         if !is_role {

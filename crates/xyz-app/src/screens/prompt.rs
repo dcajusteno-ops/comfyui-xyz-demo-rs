@@ -1785,6 +1785,7 @@ pub fn prompt_tag_blocks(
     let ctx = ui.ctx().clone();
     let mut new_value: Option<String> = None;
     let mut translate_request: Option<(usize, String)> = None;
+    let row_w = ui.available_width();
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
         let blocks = match target {
@@ -1805,11 +1806,51 @@ pub fn prompt_tag_blocks(
                 .unwrap_or(0.0);
             let btn_w = 22.0;
             let buttons = if adjustable { 3 } else { 1 };
-            let total_w = 12.0 + word_w + weight_w + 8.0 + btn_w * buttons as f32;
+            let buttons_w = btn_w * buttons as f32;
+            let max_text_w = (row_w - 12.0 - 8.0 - buttons_w).max(80.0);
+            let natural_w = word_w + weight_w;
+            let wrapped = if natural_w > max_text_w {
+                let mut job = egui::text::LayoutJob::default();
+                job.wrap.max_width = max_text_w;
+                job.wrap.max_rows = 8;
+                job.wrap.overflow_character = Some('…');
+                job.append(
+                    &tag.word,
+                    0.0,
+                    egui::TextFormat {
+                        font_id: fonts::regular(13.0),
+                        color: theme.text(),
+                        ..Default::default()
+                    },
+                );
+                if let Some(weight) = &weight_text {
+                    job.append(
+                        &format!(" {weight}"),
+                        0.0,
+                        egui::TextFormat {
+                            font_id: fonts::bold(12.0),
+                            color: theme.accent(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                Some(ui.painter().layout_job(job))
+            } else {
+                None
+            };
+            let text_w = wrapped
+                .as_ref()
+                .map(|g| g.size().x.min(max_text_w))
+                .unwrap_or(natural_w);
+            let chip_h = wrapped
+                .as_ref()
+                .map(|g| (g.size().y + 10.0).max(28.0))
+                .unwrap_or(28.0);
+            let total_w = (12.0 + text_w + 8.0 + buttons_w).min(row_w);
             let translation = blocks.and_then(|b| b.translations.get(&index)).cloned();
-            let height = 28.0 + if translation.is_some() { 16.0 } else { 0.0 };
+            let height = chip_h + if translation.is_some() { 16.0 } else { 0.0 };
             let (rect, _) = ui.allocate_exact_size(Vec2::new(total_w, height), Sense::hover());
-            let chip = Rect::from_min_size(rect.min, Vec2::new(total_w, 28.0));
+            let chip = Rect::from_min_size(rect.min, Vec2::new(total_w, chip_h));
             let painter = ui.painter().clone();
             rounded_rect(
                 &painter,
@@ -1818,23 +1859,28 @@ pub fn prompt_tag_blocks(
                 theme.surface_alt(),
                 Some(Stroke::new(1.0, theme.border())),
             );
-            painter.text(
-                egui::pos2(chip.left() + 6.0, chip.center().y),
-                egui::Align2::LEFT_CENTER,
-                &tag.word,
-                fonts::regular(13.0),
-                theme.text(),
-            );
-            if let Some(weight) = &weight_text {
+            if let Some(galley) = wrapped {
+                let pos = egui::pos2(chip.left() + 6.0, chip.center().y - galley.size().y / 2.0);
+                painter.galley(pos, galley, theme.text());
+            } else {
                 painter.text(
-                    egui::pos2(chip.left() + 6.0 + word_w + 4.0, chip.center().y),
+                    egui::pos2(chip.left() + 6.0, chip.center().y),
                     egui::Align2::LEFT_CENTER,
-                    weight,
-                    fonts::bold(12.0),
-                    theme.accent(),
+                    &tag.word,
+                    fonts::regular(13.0),
+                    theme.text(),
                 );
+                if let Some(weight) = &weight_text {
+                    painter.text(
+                        egui::pos2(chip.left() + 6.0 + word_w + 4.0, chip.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        weight,
+                        fonts::bold(12.0),
+                        theme.accent(),
+                    );
+                }
             }
-            let x = chip.right() - btn_w * buttons as f32;
+            let x = chip.right() - buttons_w;
             painter.line_segment(
                 [
                     egui::pos2(x, chip.top() + 1.0),

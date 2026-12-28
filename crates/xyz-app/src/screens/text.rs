@@ -413,7 +413,7 @@ pub fn parse_upload_name(value: &Value) -> Result<String, String> {
         .ok_or_else(|| "上传响应缺少 name".to_owned())
 }
 
-fn upload_png(api: &LocalApi, bytes: Vec<u8>, name: &str) -> Result<String, String> {
+pub(crate) fn upload_png(api: &LocalApi, bytes: Vec<u8>, name: &str) -> Result<String, String> {
     let part = reqwest::blocking::multipart::Part::bytes(bytes)
         .file_name(name.to_owned())
         .mime_str("image/png")

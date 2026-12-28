@@ -108,6 +108,23 @@ impl Harness {
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .unwrap_or_else(|| json!({"data": {}, "revision": 0}));
         harness.state.apply_ui_state(&harness.ctx, &value);
+        // 真实 ui-state 的当前页签 / 自动水印随用户操作变化：测试统一从默认生图 + 关闭水印开始。
+        harness.state.active_tab = TabId::Default;
+        // 真实 ui-state 可能开着自动水印：测试统一从关闭状态开始，避免影响其它用例的工作流。
+        harness.state.connection.status = crate::state::ConnectionStatus::Online;
+        harness.state.watermark_auto = false;
+        harness.state.watermark_params = xyz_core::watermark::WatermarkParams::default();
+        harness.state.watermark_baked = false;
+        harness.state.watermark_bake = crate::state::WatermarkBakeState::default();
+        for dt in [
+            &mut harness.state.default_tab.params.draw_text,
+            &mut harness.state.multi_tab.params.base.draw_text,
+            &mut harness.state.highres_tab.params.base.draw_text,
+        ] {
+            if let Some(dt) = dt.as_mut() {
+                dt.watermark = None;
+            }
+        }
         let loaded = harness.pump(Duration::from_secs(30), |state| {
             state.default_tab.options_loaded
         });
@@ -130,6 +147,8 @@ impl Harness {
             self.state.tick_lora(&self.ctx, now);
             self.state.tick_wardrobe(&self.ctx, now);
             self.state.tick_notes(&self.ctx, now);
+            self.state.tick_watermark_bake(&self.ctx, now);
+            self.state.tick_watermark_modal(&self.ctx, now);
             if done(&self.state) {
                 return true;
             }
@@ -651,6 +670,90 @@ fn real_submit_draw_text() {
         result.title(),
         result.images[0].filename
     );
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_auto_watermark() {
+    let mut harness = Harness::new();
+    prepare_default(&mut harness);
+    harness.state.watermark_auto = true;
+    harness.state.watermark_params = xyz_core::watermark::WatermarkParams {
+        text: "测试水印".to_owned(),
+        font_size: 72.0,
+        color: "#FF0000".to_owned(),
+        opacity: 100.0,
+        position: "bottom-right".to_owned(),
+        margin: 24.0,
+        rotation: 0.0,
+    };
+    let ok = harness.pump(Duration::from_secs(30), |state| state.watermark_baked);
+    assert!(ok, "自动水印烘焙超时：{:?}", harness.toast_messages());
+    let config = harness
+        .state
+        .default_tab
+        .params
+        .draw_text
+        .as_ref()
+        .and_then(|d| d.watermark.clone())
+        .expect("默认参数缺少水印配置");
+    assert!(config.enabled);
+    assert_eq!(config.image_name, "xyz_watermark.png");
+    assert_eq!(config.mask_name, "xyz_watermark_mask.png");
+    assert_eq!(config.text, "测试水印");
+    for (label, dt) in [
+        (
+            "多人",
+            harness.state.multi_tab.params.base.draw_text.as_ref(),
+        ),
+        (
+            "高修",
+            harness.state.highres_tab.params.base.draw_text.as_ref(),
+        ),
+    ] {
+        let wm = dt.and_then(|d| d.watermark.as_ref());
+        assert!(wm.is_some_and(|w| w.enabled), "{label} 参数缺少水印配置");
+    }
+    let prompt = xyz_core::workflow::build_default_prompt(
+        &harness.state.default_tab.params,
+        &harness.state.wildcards,
+    );
+    assert!(
+        prompt.contains_key("wm_load") && prompt.contains_key("wm_mix"),
+        "工作流缺少水印节点"
+    );
+    let color = harness
+        .api
+        .get_bytes("/comfy/api/view?filename=xyz_watermark.png&type=input")
+        .expect("读取水印彩图");
+    let mask = harness
+        .api
+        .get_bytes("/comfy/api/view?filename=xyz_watermark_mask.png&type=input")
+        .expect("读取水印 mask");
+    assert_ne!(color, mask, "彩图与 mask 不应相同");
+    let result = run_default(&mut harness, "自动水印", 300);
+    eprintln!(
+        "[自动水印] {} -> {}",
+        result.title(),
+        result.images[0].filename
+    );
+    // 关闭自动水印：配置写回 disabled，工作流不再插入水印节点
+    harness.state.watermark_auto = false;
+    let ok = harness.pump(Duration::from_secs(5), |state| {
+        state
+            .default_tab
+            .params
+            .draw_text
+            .as_ref()
+            .and_then(|d| d.watermark.as_ref())
+            .is_some_and(|w| !w.enabled)
+    });
+    assert!(ok, "关闭自动水印后未写回 disabled 配置");
+    let prompt = xyz_core::workflow::build_default_prompt(
+        &harness.state.default_tab.params,
+        &harness.state.wildcards,
+    );
+    assert!(!prompt.contains_key("wm_load"), "关闭后工作流仍含水印节点");
 }
 
 #[test]

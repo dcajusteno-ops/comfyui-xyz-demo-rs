@@ -197,6 +197,27 @@ impl XyzApp {
                     .unwrap_or_else(|_| "anima".to_owned());
                 self.state.simple_lora.target = Some(target);
             }
+            Ok("watermark") => {
+                let source = std::env::var("XYZ_SHOTS_WATERMARK_SOURCE").unwrap_or_else(|_| {
+                    "/comfy/api/view?filename=ComfyUI_00014_.png&type=output&subfolder=%E9%BB%98%E8%AE%A4%E7%94%9F%E5%9B%BE%5C2026-12-28".to_owned()
+                });
+                self.state.watermark_params = xyz_core::watermark::WatermarkParams {
+                    text: "千 玖".to_owned(),
+                    font_size: 72.0,
+                    color: "#FFFFFF".to_owned(),
+                    opacity: 80.0,
+                    position: "bottom-right".to_owned(),
+                    margin: 24.0,
+                    rotation: 0.0,
+                };
+                self.state.open_watermark_modal(ctx, &source);
+            }
+            Ok("lightbox") => {
+                let source = std::env::var("XYZ_SHOTS_WATERMARK_SOURCE").unwrap_or_else(|_| {
+                    "/comfy/api/view?filename=ComfyUI_00014_.png&type=output&subfolder=%E9%BB%98%E8%AE%A4%E7%94%9F%E5%9B%BE%5C2026-12-28".to_owned()
+                });
+                self.state.lightbox = Some(source);
+            }
             _ => {}
         }
         if std::env::var("XYZ_SHOTS_TOAST").is_ok() {
@@ -1175,6 +1196,15 @@ impl XyzApp {
             self.state.watermark_auto = watermark_auto;
             self.state
                 .persist(KEY_WATERMARK_AUTO, serde_json::Value::Bool(watermark_auto));
+            if watermark_auto && self.state.watermark_params.text.trim().is_empty() {
+                let now = ui.input(|i| i.time);
+                self.state.push_toast(
+                    ToastKind::Info,
+                    "自动水印已开启，但水印文字为空",
+                    "点击输出图 → 顶部水印按钮设置文字后才会生效",
+                    now,
+                );
+            }
         }
         let body = Rect::from_min_max(
             egui::pos2(card.left() + 16.0, header.bottom() + 16.0),
@@ -1256,9 +1286,29 @@ impl XyzApp {
                     });
                     for image in &result.images {
                         state.ensure_image(&ctx, &image.path);
+                        let overlay = state.watermark_overlay_active();
+                        let display_key = if overlay {
+                            state.ensure_watermarked_image(&ctx, &image.path);
+                            state.watermark_overlay_key(&image.path)
+                        } else {
+                            image.path.clone()
+                        };
                         let w = ui.available_width().min(body.width());
-                        if let Some(tex) = state.textures.get(&image.path) {
-                            let size = tex.resolution_vec2();
+                        let tex_info = state
+                            .textures
+                            .get(&display_key)
+                            .map(|tex| (tex.id(), tex.resolution_vec2()))
+                            .or_else(|| {
+                                if overlay {
+                                    None
+                                } else {
+                                    state
+                                        .textures
+                                        .get(&image.path)
+                                        .map(|tex| (tex.id(), tex.resolution_vec2()))
+                                }
+                            });
+                        if let Some((tex_id, size)) = tex_info {
                             let full_h = if size.x > 0.0 { w * size.y / size.x } else { w };
                             let h = full_h.min(440.0);
                             let (rect, resp) =
@@ -1272,7 +1322,7 @@ impl XyzApp {
                                 Rect::from_center_size(rect.center(), Vec2::new(draw_w, h));
                             widgets::rounded_image(
                                 ui.painter(),
-                                tex.id(),
+                                tex_id,
                                 img_rect,
                                 egui::CornerRadius::same(6),
                                 Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
@@ -1442,35 +1492,16 @@ impl XyzApp {
     }
 
     fn modals(&mut self, ctx: &Context) {
+        if self.state.watermark_modal.is_some() {
+            let theme = self.state.theme.clone();
+            let mut cx = UiCtx::new(&theme, &mut self.icons);
+            crate::screens::watermark_modal::show(ctx, &mut cx, &mut self.state);
+            return;
+        }
         if let Some(path) = self.state.lightbox.clone() {
-            let mut close = false;
-            egui::Area::new(Id::unique("lightbox"))
-                .order(Order::Foreground)
-                .fixed_pos(egui::pos2(0.0, 0.0))
-                .show(ctx, |ui| {
-                    let screen = ctx.content_rect();
-                    ui.set_min_size(screen.size());
-                    let painter = ui.painter().clone();
-                    painter.rect_filled(screen, CornerRadius::ZERO, Color32::from_black_alpha(230));
-                    if let Some(tex) = self.state.textures.get(&path) {
-                        let size = tex.resolution_vec2();
-                        let avail = screen.shrink(40.0);
-                        let scale = (avail.width() / size.x)
-                            .min(avail.height() / size.y)
-                            .min(1.0);
-                        let dest = Rect::from_center_size(screen.center(), size * scale);
-                        painter.image(
-                            tex.id(),
-                            dest,
-                            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                    }
-                    let resp = ui.interact(screen, Id::unique("lightbox-close"), Sense::click());
-                    if resp.clicked() || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        close = true;
-                    }
-                });
+            let theme = self.state.theme.clone();
+            let mut cx = UiCtx::new(&theme, &mut self.icons);
+            let close = crate::screens::lightbox::show(ctx, &mut cx, &mut self.state, &path);
             if close {
                 self.state.lightbox = None;
             }
@@ -1606,6 +1637,12 @@ impl XyzApp {
                 .detail
                 .as_ref()
                 .is_some_and(|detail| detail.loading)
+            && (self
+                .state
+                .watermark_modal
+                .as_ref()
+                .is_none_or(|modal| modal.preview.is_some() || modal.error.is_some())
+                || config.frames >= 240)
             && (self.state.pending_images.is_empty()
                 || config.frames
                     >= if self.state.active_tab == TabId::AnimaLibrary {
@@ -1758,6 +1795,8 @@ impl XyzApp {
         self.state.tick_workbench(&ctx, now);
         self.state.tick_wardrobe(&ctx, now);
         self.state.tick_dataset(&ctx, now);
+        self.state.tick_watermark_bake(&ctx, now);
+        self.state.tick_watermark_modal(&ctx, now);
         if self.modal == Some(ModalKind::Queue) {
             self.state.tick_queue_panel(&ctx, now);
         }

@@ -2225,6 +2225,7 @@ fn result_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, no
                 let open = state.noobai.checks_open || passed != checks.len();
                 if fold_header(
                     ui,
+                    cx,
                     &theme,
                     "自检",
                     &format!("{passed}/{} 通过", checks.len()),
@@ -2272,7 +2273,7 @@ fn result_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, no
                 )
             };
             let neg_open = state.noobai.neg_open;
-            if fold_header(ui, &theme, "负向提示词", &neg_meta, neg_open) {
+            if fold_header(ui, cx, &theme, "负向提示词", &neg_meta, neg_open) {
                 state.noobai.neg_open = !neg_open;
             }
             if neg_open {
@@ -2358,7 +2359,7 @@ fn result_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, no
                 .unwrap_or("")
                 .to_owned();
             let cn_open = state.noobai.cn_open;
-            if fold_header(ui, &theme, "中文摘要", "", cn_open) {
+            if fold_header(ui, cx, &theme, "中文摘要", "", cn_open) {
                 state.noobai.cn_open = !cn_open;
             }
             if cn_open {
@@ -2421,7 +2422,14 @@ fn pill(ui: &mut Ui, theme: &Theme, key: &str, value: &str, warn: bool, ok: bool
     );
 }
 
-fn fold_header(ui: &mut Ui, theme: &Theme, title: &str, meta: &str, open: bool) -> bool {
+fn fold_header(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    theme: &Theme,
+    title: &str,
+    meta: &str,
+    open: bool,
+) -> bool {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
     let painter = ui.painter().clone();
@@ -2434,15 +2442,10 @@ fn fold_header(ui: &mut Ui, theme: &Theme, title: &str, meta: &str, open: bool) 
     } else {
         theme.muted()
     };
-    let cx = ui.ctx().clone();
-    let mut icons = xyz_ui::icons::IconCache::default();
-    let _ = &mut icons;
-    let _ = cx;
-    painter.text(
-        chevron.center(),
-        Align2::CENTER_CENTER,
-        if open { "▾" } else { "▸" },
-        fonts::regular(11.0),
+    cx.icon(
+        ui,
+        if open { "ChevronDown" } else { "ChevronRight" },
+        chevron,
         color,
     );
     painter.text(

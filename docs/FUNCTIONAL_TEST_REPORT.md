@@ -157,3 +157,33 @@
 - `output/Datasets/dataset/001_00003_.png`..`003_00003_.png` + 同名 `.txt`
 - `output/xyz-tag-batch-cl/batch_0.txt|.png`、`batch_1.txt|.png`；`output/xyz-tag-batch-wd/batch_0.txt|.png`、`batch_1.txt|.png`
 - ComfyUI `input/xyz-tag-batch/batch_0.png`、`batch_1.png`；`input/xyz-i2i-test.png`、`input/xyz-cl-test.png`、`input/xyz-mobile-test.png`；`input/xyz_handwriting.png` 与 `xyz_handwriting_mask.png`（被手写测试覆盖为红色笔迹）
+
+---
+
+## 9. S3.11 验证（用户 9 张截图反馈修复 + 自动水印）
+
+### 9.1 自动化检查
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 格式 | `cargo fmt --all -- --check` | 通过 |
+| Lint | `cargo clippy --workspace --all-targets --offline -- -D warnings` | 通过（0 警告） |
+| 单测 | `cargo test --workspace --offline` | 全绿（xyz-app 169 passed / 18 ignored；xyz-core 241 passed；其余 crate 全过） |
+| E2E | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-e2e-rust.ps1` | 54/54 passed（31.9s） |
+| 静默真实提交 | `cargo test -p xyz-app --offline --bin comfyui-xyz real_submit -- --ignored --nocapture --test-threads=1` | 17/18 passed（含新增 `real_submit_auto_watermark`）；`real_submit_lora_pull_all` 首跑失败：真实 `ui-state.json` 的 `comfyui_active_tab=loras` 使 `tick_lora` 触发 `LoraExampleInfo` 用 idle 状态覆盖运行中状态；修复 `Harness::new` 重置 `active_tab = TabId::Default` 后单独复跑通过（968/968，102.87s）；全套复跑留待下次 |
+
+### 9.2 截图对照（debug exe，`--shots`，数据副本 `.scratch/ui-audit/real/data`）
+
+| 场景 | 钩子 | 截图 | 结论 |
+|---|---|---|---|
+| NoobAI 页 | `shot-hook.sh fix-noobai noobai` | `.scratch/ui-audit/hook/fix-noobai/out/shell-dark.png` | 左栏 14px 内边距、卡片不贴右栏、折叠箭头为图标 |
+| 造型台 | `shot-hook.sh fix-wardrobe wardrobe` | `.scratch/ui-audit/hook/fix-wardrobe/out/shell-dark.png` | 「① 数量与质量」标题完整、滑块实心橙点 |
+| 记事本 | `shot-hook.sh fix-notes notes` | `.scratch/ui-audit/hook/fix-notes/out/shell-dark.png` | 工具栏右侧组（T 16 T / 保存 / 全屏）整体右对齐，左组换行 |
+| Anima 长标签 | `shot-hook.sh fix-anima anima` / `fix-anima2` | `.scratch/ui-audit/hook/fix-anima*/out/shell-dark.png` | 长标签块在列内换行、放大设置 3 列正常、LoRA 卡片数值框完整 |
+| 文字水印弹窗 | `shot-modal.sh watermark default 1280x800` | `.scratch/ui-audit/modal/watermark/out/shell-dark.png` | 左预览（源图 + 叠加「千 玖」白 80% 右下）、右参数栏（文字/字号/颜色/不透明度/九宫格/平铺/边距/旋转/自动开关/说明/下载+关闭）正常 |
+| 图片灯箱 | `shot-modal.sh lightbox default 1280x800` | `.scratch/ui-audit/modal/lightbox/out/shell-dark.png` | 黑 200 遮罩 + 96vw×92vh 面板 + 20px 棋盘格 + 图片 fit + 右上浮动工具栏（ZoomIn/ZoomOut/RefreshCw \| Stamp/Copy/Download \| X）正常 |
+
+### 9.3 自动水印真实提交（`real_submit_auto_watermark`）
+
+- 开启 `watermark_auto` + 参数「测试水印」72px `#FF0000` 100% 右下 margin 24 → 0.6s 防抖后后台 `bake_layers` 上传 `xyz_watermark.png` / `xyz_watermark_mask.png`（两张内容不同）→ 写 default/multi/highres `draw_text.watermark`（enabled、imageName、maskName、text 断言）→ 工作流含 `wm_load` / `wm_mix` → 真实提交 → `默认生图\2026-12-28\ComfyUI_00014_.png` 832×1216（图内右下角可见红色「测试水印」）→ 关闭 auto 后配置写回 disabled 且工作流不再含 `wm_load`。
+- 本轮真实 ComfyUI 新产生的文件（可自行删除）：`output/默认生图/2026-12-28/ComfyUI_00014_.png`、`input/xyz_watermark.png`、`input/xyz_watermark_mask.png`。

@@ -842,7 +842,33 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui| {
+                    let toolbar_w = ui.available_width();
+                    let toolbar_start = ui.cursor().min;
+                    let zoom_box_w = 24.0 + 26.0 + 24.0 + 2.0;
+                    let save_label = if state.notes.saving {
+                        "已存"
+                    } else {
+                        "保存"
+                    };
+                    let save_icon = if state.notes.saving {
+                        "CheckCircle2"
+                    } else {
+                        "Save"
+                    };
+                    let save_w =
+                        (20.0 + 16.0 + 6.0 + text_width(ui, save_label, fonts::regular(12.0)))
+                            .max(30.0);
+                    let fs_w = 30.0;
+                    let right_w = zoom_box_w + 8.0 + save_w + 8.0 + fs_w;
+                    let left_w = (toolbar_w - right_w - 8.0).max(120.0);
+                    let mut left = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(Rect::from_min_size(toolbar_start, Vec2::new(left_w, 320.0)))
+                            .layout(Layout::top_down(Align::LEFT)),
+                    );
+                    left.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                    left.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                         if button_sized(
                             ui,
                             cx,
@@ -940,73 +966,127 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                         {
                             import_now = true;
                         }
-                        toolbar_divider(ui, &theme);
-                        if button_sized(
-                            ui,
-                            cx,
-                            ButtonKind::Ghost,
-                            ButtonSize::Sm,
-                            "",
-                            Some("Type"),
-                            zoom > 12.0,
-                        )
-                        .on_hover_text("缩小字号")
-                        .clicked()
-                        {
-                            zoom = (zoom - 2.0).max(12.0);
-                        }
-                        ui.label(
-                            egui::RichText::new(format!("{zoom:.0}"))
-                                .font(fonts::regular(12.0))
-                                .color(theme.muted()),
-                        );
-                        if button_sized(
-                            ui,
-                            cx,
-                            ButtonKind::Ghost,
-                            ButtonSize::Sm,
-                            "",
-                            Some("Type"),
-                            zoom < 32.0,
-                        )
-                        .on_hover_text("放大字号")
-                        .clicked()
-                        {
-                            zoom = (zoom + 2.0).min(32.0);
-                        }
-                        let saving = state.notes.saving;
-                        if button_sized(
-                            ui,
-                            cx,
-                            ButtonKind::Secondary,
-                            ButtonSize::Sm,
-                            if saving { "已存" } else { "保存" },
-                            Some(if saving { "CheckCircle2" } else { "Save" }),
-                            !saving,
-                        )
-                        .clicked()
-                        {
-                            save_now = true;
-                        }
-                        if button_sized(
-                            ui,
-                            cx,
-                            ButtonKind::Ghost,
-                            ButtonSize::Sm,
-                            "",
-                            Some(if fullscreen { "Minimize" } else { "Maximize" }),
-                            true,
-                        )
-                        .on_hover_text(if fullscreen {
-                            "退出全屏"
-                        } else {
-                            "全屏模式"
-                        })
-                        .clicked()
-                        {
-                            fullscreen = !fullscreen;
-                        }
                     });
+                    let left_h = left.min_rect().height().max(30.0);
+                    let right_y = if left_h <= 34.0 {
+                        toolbar_start.y
+                    } else {
+                        toolbar_start.y + left_h + 6.0
+                    };
+                    let right_rect = Rect::from_min_size(
+                        egui::pos2(toolbar_start.x + toolbar_w - right_w, right_y),
+                        Vec2::new(right_w, 30.0),
+                    );
+                    let mut right = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(right_rect)
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    right.spacing_mut().item_spacing.x = 8.0;
+                    let zoom_rect =
+                        Rect::from_min_size(right.cursor().min, Vec2::new(zoom_box_w, 28.0));
+                    rounded_rect(
+                        right.painter(),
+                        zoom_rect,
+                        6,
+                        theme.surface_alt(),
+                        Some(Stroke::new(1.0, theme.border())),
+                    );
+                    let zoom_out_rect = Rect::from_min_size(
+                        zoom_rect.min + Vec2::new(1.0, 1.0),
+                        Vec2::new(24.0, 26.0),
+                    );
+                    let zoom_out =
+                        right.interact(zoom_out_rect, Id::unique("notes-zoom-out"), Sense::click());
+                    cx.icon(
+                        &right,
+                        "Type",
+                        Rect::from_center_size(zoom_out_rect.center(), Vec2::splat(13.0)),
+                        if zoom > 12.0 {
+                            if zoom_out.hovered() {
+                                theme.text()
+                            } else {
+                                theme.muted()
+                            }
+                        } else {
+                            theme.border()
+                        },
+                    );
+                    if zoom_out.clicked() && zoom > 12.0 {
+                        zoom = (zoom - 2.0).max(12.0);
+                    }
+                    let zoom_num_rect = Rect::from_min_size(
+                        zoom_rect.min + Vec2::new(25.0, 1.0),
+                        Vec2::new(26.0, 26.0),
+                    );
+                    right.painter().text(
+                        zoom_num_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        format!("{zoom:.0}"),
+                        fonts::regular(12.0),
+                        theme.muted(),
+                    );
+                    let zoom_in_rect = Rect::from_min_size(
+                        zoom_rect.min + Vec2::new(51.0, 1.0),
+                        Vec2::new(24.0, 26.0),
+                    );
+                    let zoom_in =
+                        right.interact(zoom_in_rect, Id::unique("notes-zoom-in"), Sense::click());
+                    cx.icon(
+                        &right,
+                        "Type",
+                        Rect::from_center_size(zoom_in_rect.center(), Vec2::splat(18.0)),
+                        if zoom < 32.0 {
+                            if zoom_in.hovered() {
+                                theme.text()
+                            } else {
+                                theme.muted()
+                            }
+                        } else {
+                            theme.border()
+                        },
+                    );
+                    if zoom_in.clicked() && zoom < 32.0 {
+                        zoom = (zoom + 2.0).min(32.0);
+                    }
+                    right.allocate_rect(zoom_rect, Sense::hover());
+                    let saving = state.notes.saving;
+                    if button_sized(
+                        &mut right,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        save_label,
+                        Some(save_icon),
+                        !saving,
+                    )
+                    .clicked()
+                    {
+                        save_now = true;
+                    }
+                    if button_sized(
+                        &mut right,
+                        cx,
+                        ButtonKind::Ghost,
+                        ButtonSize::Sm,
+                        "",
+                        Some(if fullscreen { "Minimize" } else { "Maximize" }),
+                        true,
+                    )
+                    .on_hover_text(if fullscreen {
+                        "退出全屏"
+                    } else {
+                        "全屏模式"
+                    })
+                    .clicked()
+                    {
+                        fullscreen = !fullscreen;
+                    }
+                    let total_h = (right_y - toolbar_start.y) + 30.0;
+                    ui.allocate_rect(
+                        Rect::from_min_size(toolbar_start, Vec2::new(toolbar_w, total_h)),
+                        Sense::hover(),
+                    );
                     if show_snippets {
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {

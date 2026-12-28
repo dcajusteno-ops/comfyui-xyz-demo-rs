@@ -70,6 +70,16 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **提示词编辑器**：分页下拉加宽到 116，完整显示「12 / 页」。
 - **静默真实提交测试**：新增 9 个 `#[ignore]` 测试（文字水印、手写水印、图生图、CL 单图、CL 批量、WD 批量、手机同步、记事本 CRUD、本地壁纸），全套 17/17 通过（真实 ComfyUI 0.50.0）；测试数据根隔离到 `.scratch/real-submit-root`，不写真实 `data/`。
 
+## 用户反馈 UI 修复 + 自动水印（S3.11）
+
+- **滑块**：改实心 accent 圆点 + 6px 圆角轨道（对齐 TS 原生 range），不再像 toggle 开关。
+- **造型台**：树标题 / 字段名宽度按实际固定宽度计算，「⑦ 姿势…」等标题完整显示。
+- **标签块溢出 + Anima 放大设置错位**：根因 `Ui::columns` 列内容溢出扩大父游标宽度；标签块改用 `LayoutJob` 在列内换行（最多 8 行、溢出 '…'），两处问题同时解决。
+- **记事本工具栏**：左组按钮换行、右组（zoom / 保存 / 全屏）整体右对齐。
+- **NoobAI 页**：左栏 14px 内边距（卡片不贴右栏边框）、折叠箭头改图标（不再 tofu）。
+- **文字水印（完整实现）**：自动水印烘焙（0.6s 防抖上传 `xyz_watermark.png` / `xyz_watermark_mask.png`，写 default/multi/highres `drawText.watermark`，工作流链尾 `wm_load`/`wm_mix` 合成；失败/关闭回退前端叠加 + toast）、灯箱（缩放/平移/水印入口/复制地址/下载/键盘）、水印弹窗（预览 + 文字/字号/颜色/不透明度/九宫格/平铺/边距/旋转/自动开关/下载 PNG）；输出面板勾选「自动水印」但文字为空时 toast 提示。
+- **测试**：`real_submit_auto_watermark` 真实提交通过（`output/默认生图/2026-12-28/ComfyUI_00014_.png` / `ComfyUI_00015_.png`）；静默真实提交首跑 17/18（`real_submit_lora_pull_all` 修复 `Harness::new` 重置 `active_tab` 后单独复跑 968/968 通过）、54/54 E2E、fmt/clippy/test 全绿。
+
 ## 回滚
 
 Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
@@ -80,6 +90,6 @@ Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
 
 ## 已知差异
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-161）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-168）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
 
 > 2026-12-28 补丁（S3.4 + S3.5 + S3.6）：补齐任务队列面板、文字特效页签「多人/高清/Anima」按钮、转盘四目标应用、默认生图「送到高修」、Anima 注入文字特效、Ctrl+Enter/Ctrl+S 全局快捷键，以及全部生成页签的标签块与 lint 徽标（P2-101）；实机验证真实 ComfyUI 生成/中断/数据集队列与中文输入；修复 150% DPI 窗口尺寸换算与堆叠布局输出面板裁切。

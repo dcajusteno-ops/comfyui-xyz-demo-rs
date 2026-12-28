@@ -110,7 +110,7 @@ pub struct HandwritingParams {
     pub drawn_height: Option<f64>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WatermarkBakeConfig {
     #[serde(default)]
@@ -121,6 +121,57 @@ pub struct WatermarkBakeConfig {
     pub image_name: String,
     #[serde(default)]
     pub mask_name: String,
+    #[serde(default = "default_watermark_font_size")]
+    pub font_size: f64,
+    #[serde(default = "default_watermark_color")]
+    pub color: String,
+    #[serde(default = "default_watermark_opacity")]
+    pub opacity: f64,
+    #[serde(default = "default_watermark_position")]
+    pub position: String,
+    #[serde(default = "default_watermark_margin")]
+    pub margin: f64,
+    #[serde(default)]
+    pub rotation: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_height: Option<f64>,
+}
+
+fn default_watermark_font_size() -> f64 {
+    32.0
+}
+fn default_watermark_color() -> String {
+    "#FFFFFF".to_owned()
+}
+fn default_watermark_opacity() -> f64 {
+    60.0
+}
+fn default_watermark_position() -> String {
+    "bottom-right".to_owned()
+}
+fn default_watermark_margin() -> f64 {
+    24.0
+}
+
+impl Default for WatermarkBakeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            text: String::new(),
+            image_name: String::new(),
+            mask_name: String::new(),
+            font_size: default_watermark_font_size(),
+            color: default_watermark_color(),
+            opacity: default_watermark_opacity(),
+            position: default_watermark_position(),
+            margin: default_watermark_margin(),
+            rotation: 0.0,
+            render_width: None,
+            render_height: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2963,6 +3014,7 @@ mod tests {
                 text: "wm".to_owned(),
                 image_name: "wm.png".to_owned(),
                 mask_name: "wm_mask.png".to_owned(),
+                ..Default::default()
             }),
             ..DrawTextParams::default()
         };
@@ -3190,6 +3242,7 @@ mod highres_tests {
                 image_name: "wm.png".to_owned(),
                 mask_name: "wm_mask.png".to_owned(),
                 text: "wm".to_owned(),
+                ..Default::default()
             }),
             ..DrawTextParams::default()
         };
@@ -3370,6 +3423,7 @@ mod multi_tests {
             text: "wm".to_owned(),
             image_name: "wm.png".to_owned(),
             mask_name: "wm_mask.png".to_owned(),
+            ..Default::default()
         });
         p.base.draw_text = Some(draw);
         let prompt = build_multi_prompt(&p, &BTreeMap::new());
@@ -3664,6 +3718,7 @@ mod anima_tests {
             text: "wm".to_owned(),
             image_name: "wm.png".to_owned(),
             mask_name: "wm_mask.png".to_owned(),
+            ..Default::default()
         });
         p.base.draw_text = Some(draw);
         let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());

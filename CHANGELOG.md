@@ -106,6 +106,25 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 - **静默真实提交测试扩展**：`real_submit.rs` 新增 9 个 `#[ignore]` 测试（文字水印、手写水印、图生图、CL 单图、CL 批量、WD 批量、手机同步、记事本 CRUD、本地壁纸）；本地服务数据根改 `.scratch/real-submit-root`，测试不再写真实 `data/`；全套 17/17 通过。
 - **截图钩子**：`XYZ_SHOTS_TOAST=1` 推两条 toast 用于通知 UI 截图验证。
 
+### 用户反馈 UI 修复 + 自动水印（S3.11）
+
+- **滑块样式**：`slider_f32` / `slider_compact` 改实心 accent 圆点（半径 7.5 / 7.0）+ 6px 圆角轨道（对齐 TS 原生 range `accent-color`），去掉白底橙环。
+- **造型台树标题 / 字段名截断**：`wardrobe/tree.rs` 的 `section_row` / `field_row` 标题宽度按实际固定宽度计算（不再硬编码 -300 / -230），「⑦ 姿势…」等标题完整显示。
+- **标签块溢出 + Anima 放大设置错位**：根因是 egui `Ui::columns` 在列内容溢出时扩大父游标宽度，导致后续 `available_width()` 巨大、`hires_refine_grid` 的 3 列网格错位；`prompt_tag_blocks` 改用 `row_w = ui.available_width()` + `LayoutJob` 换行（最多 8 行、溢出 '…'、word 13px + " weight" bold 12 accent），chip 高度 `(galley.y + 10).max(28)`、`total_w` 钳制到 `row_w`，两处问题同时解决。
+- **记事本工具栏**：左组 `horizontal_wrapped`（复制到 ComfyUI / 快捷片段 / 时间戳 / 清理格式 / 清空内容 / 导出 / 导入）+ 右组（zoom 盒 / 保存 / 全屏）整体右对齐，左组换行时右组落到下一行右对齐。
+- **NoobAI 页**：10 处左栏 ScrollArea 加 14px 左右内边距（对齐 `.nl-list` padding 14px，卡片不贴右栏边框）；`fold_header` 改用 `cx.icon` ChevronDown/ChevronRight 替换 tofu 字符「▾」「▸」。
+- **文字水印功能（完整实现）**：
+  - `xyz-core::watermark`：`WatermarkParams`（camelCase）、`WATERMARK_POSITIONS`、`TILE_POSITION`、`normalize_watermark_params`、`normalize_watermark_auto`、`compute_watermark_anchor`、`position_label`、`parse_hex_color`、`format_hex_color`（5 单测）。
+  - `xyz-core::workflow::WatermarkBakeConfig` 扩展 `font_size/color/opacity/position/margin/rotation/render_width/render_height`（serde default）；`insert_watermark_node` 在 default/multi/highres/anima 4 个 builder 调用（`wm_load` / `wm_mix`）。
+  - `xyz-app::watermark`：resvg 栅格化文字 → 紧凑 alpha 掩码缓存（64 条上限）→ `composite_mask`（九宫格锚点 + 旋转双线性采样；tile 平铺按 TS 公式奇偶行错位）→ `render_watermark_layers`（彩图黑底彩字 / mask 黑底白字）→ `encode_png` → `apply_watermark_to_rgba` / `apply_watermark_to_color_image` → `bake_layers` 上传 `xyz_watermark.png` + `xyz_watermark_mask.png`（4 单测）。
+  - `state.rs`：`KEY_WATERMARK_PARAMS`、`WatermarkBakeState`、`WatermarkModalState`、`AppEvent::{WatermarkBaked, WatermarkSource, WatermarkPreview}`；`tick_watermark_bake`（auto 且文字非空 → 0.6s 防抖 → 需 Online → 后台烘焙 → 写 default/multi/highres `draw_text.watermark`；关闭/失败写 disabled + toast「自动水印烙入失败」）；`watermark_overlay_active` / `watermark_overlay_key` / `ensure_watermarked_image`（前端叠加回退）；`tick_watermark_modal`（0.12s 防抖预览）。
+  - `screens/watermark_modal.rs`：左预览（`PREVIEW_MAX=560`）+ 右 300px 滚动参数栏（文字、字号 6..300、颜色 + hex、不透明度 1..100、九宫格 + 平铺整图、边距 0..300、旋转 -90..90 + 归零、checkbox「生成时烙进图片（工作流合成）」、说明、下载 PNG + 关闭）；`download_watermarked` 合成 → PNG → rfd 保存 `{stem}-水印.png`。
+  - `screens/lightbox.rs`：对齐 TS `ImageLightbox`（黑 200 遮罩、96vw×92vh 面板圆角 12、14px 内边距、20px 棋盘格 accent_soft、fit 95%×zoom + offset、右上浮动工具栏 ZoomIn/ZoomOut/RefreshCw | Stamp(仅 `/comfy/api/view`)/Copy/Download | X、滚轮缩放、放大后拖拽平移、键盘 +/=/-/_/0/Esc、点击面板外关闭、`download_image` rfd 保存）。
+  - `app.rs`：`modals()` 水印弹窗优先、否则灯箱；输出面板图片在 `watermark_overlay_active()` 时用 overlay key 纹理；输出面板「自动水印」勾选且文字为空时 toast 提示。
+  - 差异：灯箱「复制」按钮复制图片地址文本（TS 复制图片到剪贴板，未引入 arboard 依赖）；水印弹窗预览用 resvg 后台渲染（120ms 防抖）而非 canvas rAF。
+- **静默真实提交测试**：新增 `real_submit_auto_watermark`（开启 auto + 「测试水印」72px 红 100% 右下 → 等 baked → 断言 default/multi/highres 配置 + 工作流含 `wm_load`/`wm_mix` + 两张上传图不同 → 真实提交 → 关闭 auto 后写回 disabled 且工作流无 `wm_load`）；`Harness::new` 重置 watermark 状态并设 `connection.status = Online`。
+- **截图钩子**：`XYZ_SHOTS_MODAL=watermark`（种子参数「千 玖」72px 白 80% 右下 + 打开弹窗）、`XYZ_SHOTS_MODAL=lightbox`；`advance_capture` 在水印弹窗打开时等待预览就绪。
+
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-161）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-168）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

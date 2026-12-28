@@ -511,6 +511,7 @@ fn chars_tab(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, now:
     egui::ScrollArea::vertical()
         .id_salt("noobai-chars-scroll")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             if state.noobai.chars_loading {
@@ -1230,6 +1231,7 @@ fn artists_tab(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, no
     egui::ScrollArea::vertical()
         .id_salt("noobai-artists-scroll")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             if state.noobai.artists_loading {
@@ -1942,6 +1944,7 @@ fn outfits_pane(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, n
     egui::ScrollArea::vertical()
         .id_salt("noobai-outfits-scroll")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             if list.is_empty() {
@@ -2420,6 +2423,7 @@ fn scenes_pane(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, no
     egui::ScrollArea::vertical()
         .id_salt("noobai-scenes-scroll")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             if list.is_empty() {
@@ -2822,6 +2826,7 @@ fn detail_pose(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, no
         egui::ScrollArea::vertical()
             .id_salt("noobai-pose-scenes")
             .auto_shrink([false, false])
+            .content_margin(egui::Margin::symmetric(14, 0))
             .show(child, |ui| {
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
@@ -3048,6 +3053,7 @@ fn detail_pose(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, no
     egui::ScrollArea::vertical()
         .id_salt("noobai-pose-tags")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
@@ -3121,6 +3127,7 @@ fn detail_camera(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, 
     egui::ScrollArea::vertical()
         .id_salt("noobai-camera-tags")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             for (key, title) in groups {
@@ -3144,6 +3151,7 @@ fn detail_style(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, n
     egui::ScrollArea::vertical()
         .id_salt("noobai-style-scroll")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             ui.label(
@@ -3872,6 +3880,7 @@ fn detail_fields(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, 
     egui::ScrollArea::vertical()
         .id_salt("noobai-fields-scroll")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             ui.label(
@@ -3956,11 +3965,13 @@ fn detail_fields(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, 
                     Id::unique(("noobai-sec-toggle", &sec_id)),
                     Sense::click(),
                 );
-                painter.text(
-                    egui::pos2(header_rect.left() + 10.0, header_rect.center().y),
-                    Align2::LEFT_CENTER,
-                    if open { "▾" } else { "▸" },
-                    fonts::regular(11.0),
+                cx.icon(
+                    ui,
+                    if open { "ChevronDown" } else { "ChevronRight" },
+                    Rect::from_center_size(
+                        egui::pos2(header_rect.left() + 16.0, header_rect.center().y),
+                        Vec2::splat(12.0),
+                    ),
                     theme.muted(),
                 );
                 painter.text(
@@ -4388,6 +4399,7 @@ fn assemble_tab(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, rect: Rect, n
     egui::ScrollArea::vertical()
         .id_salt("noobai-assemble-scroll")
         .auto_shrink([false, false])
+        .content_margin(egui::Margin::symmetric(14, 0))
         .show(child, |ui| {
             ui.add_space(8.0);
             ui.label(
