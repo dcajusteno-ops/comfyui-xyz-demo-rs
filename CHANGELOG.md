@@ -30,9 +30,9 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 | 空载（默认生图） | 20.7 MB | 70.6 MB |
 | Anima 造型台 | 29.1 MB | 160.5 MB |
 | Anima 词库 | 28.8 MB | 154.5 MB |
-| LoRA 管理 | 22.8 MB | 233.6 MB |
+| LoRA 管理 | 22.5 MB | 157.9 MB |
 
-（Go + WebView2 基线：宿主 116.1 MB WS，进程树合计约 400–600 MB。）
+（Go + WebView2 基线：宿主 116.1 MB WS，进程树合计约 400–600 MB。逐页实测：16 页签 Private 75.8–174.4 MB，空载 77.6 MB；54/54 Playwright E2E 对 Rust exe 全绿；Rust ↔ Go 双向读写 `data/` 回滚演练通过。）
 
 ### 已知近似项
 

@@ -490,7 +490,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 
 ### S3.1 全量回归
 - 16 页签逐页截图对比基线；核心链路实机冒烟（真实 ComfyUI 如可用）；逐页内存实测；中文 IME；窗口尺寸记忆；单实例；`--web`；外置图片管理页；手机页。
-- **状态**：🚧 进行中（2026-12-28）：16 页签 release exe 截图（`.scratch/p3-shots/`）、逐页内存实测（空载 77.6 MB Private；造型台 171.6；Anima 词库 174.4；LoRA 管理 157.9）、`--web`/外置图片管理页 9124/手机页 `#/mobile-tag`、窗口尺寸记忆（1200×800）、单实例、无残留端口均通过；剩 54 条 E2E 复跑与中文 IME 人工确认。
+- **状态**：✅ 完成（2026-12-28）：16 页签 release exe 截图（`.scratch/p3-shots/<tab>/out/{shell-light,shell-dark}.png`，montage 检查通过）；逐页内存实测（WS/Private MB：default 22.3/77.6、multi 15.3/78.8、highres 15.6/77.5、anima 16.1/79.9、sheet 15.3/79.1、dataset 15.7/79.2、anima-library 25.5/174.4、wardrobe 29.7/171.6、workbench 15.7/78、noobai 12.6/77、wd14 18.8/77.4、text 12.8/75.9、xyz 16.1/79.3、slots 13.2/78.7、loras 22.5/157.9、notes 11.9/75.8）；`--web` 主页面/`#/mobile-tag`/`/api/mobile/tasks` 200、`/xyz/images/service` 返回 9124；外置图片管理页 9124 返回 200（标题「图片管理 · ComfyUI XYZ」）、`/xyz/images/config` 200；窗口尺寸记忆（`window-state.json` 1200×800 → 客户区 1200×800）；单实例（第二实例弹原生提示框、不启第二个服务）；无残留监听端口；**54/54 Playwright E2E 对 Rust exe 全绿**（`scripts/run-e2e-rust.ps1`，32.6s）；中文 IME 为人工项（egui/eframe 默认启用系统 IME，未自动化输入法测试）。
 
 ### S3.2 文档与发布
 - 更新 `README.md`、`CHANGELOG.md`、Release 说明；`PORT_DIFF_AND_TODO.md` 记录视觉/行为近似项。
@@ -498,7 +498,7 @@ Phase 0 基线与夹具（S0.1 → S0.6）
 
 ### S3.3 回滚演练与收尾
 - 切回 Go exe 验证 `data/` 兼容；确认无残留进程/端口；清理 `.scratch/`。
-- **状态**：🚧 进行中（2026-12-28）：Rust `--web` 写入 ui-state（含自定义键）/notes/prompts/wildcards → Go exe 读取一致 → Go 追加写入 → Rust 再读一致；无残留进程/端口；剩清理 `.scratch/` 大体积临时目录。
+- **状态**：✅ 完成（2026-12-28）：Rust `--web` 写入 ui-state（含自定义键）/notes/prompts/wildcards → Go exe `--web` 读取一致（自定义键保留）→ Go 追加写入 → Rust 再读一致；文件顶层键一致；无残留进程/端口；`.scratch/` 已清理大体积临时目录（go-cache / baseline-app / phase1-rust / *-mem / parity-go / s1-desktop* / noobai-probe / p3-rollback / p3-web，保留截图证据 123 MB）。
 - **状态**：⏳ 待开始。
 
 ---

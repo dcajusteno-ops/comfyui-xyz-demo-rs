@@ -49,7 +49,7 @@ ComfyUI XYZ Demo 的 Rust 重构工程（**B 方案**：纯 Rust 原生 UI + Rus
   - S2.24 切换与发布（移除 WebView2 壳与 `wry`/`tao` 依赖；release exe 替换 `ComfyUI-XYZ-Web.exe`；`run-exe.bat`/README/CHANGELOG/`docs/RELEASE_NOTES.md`；Go 版回滚路径保留）。
   - 桌面模式只走 egui 原生界面（无 WebView2）；`--web` 模式保留 React 前端（Rust 服务端提供）。
   - release exe 实测内存：空载 **20.7 MB WS / 70.6 MB Private**（≤ 80 MB 目标）；造型台 29.1 / 160.5 MB；Anima 词库 28.8 / 154.5 MB；LoRA 管理 22.5 / 157.9 MB。
-- **Phase 3（全量回归/发布/回滚）**：进行中（S3.1 全量回归 → S3.2 文档与发布 → S3.3 回滚演练与收尾）。
+- **Phase 3（全量回归/发布/回滚）**：✅ 完成（S3.1 全量回归：16 页签截图、逐页内存、`--web`/外置图片管理页/手机页、窗口尺寸记忆、单实例、54/54 Playwright E2E 全绿；S3.2 文档与发布；S3.3 回滚演练：Rust ↔ Go 双向读写 `data/` 一致、无残留进程/端口、`.scratch/` 清理）。
 - 详细进度见 [docs/RUST_REWRITE_CONTEXT.md](docs/RUST_REWRITE_CONTEXT.md) §6 与 [docs/PORTING_ROADMAP.md](docs/PORTING_ROADMAP.md)。
 
 ## 目录

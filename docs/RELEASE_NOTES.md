@@ -32,7 +32,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿。
 - 造型台同 seed 201/201 对拍全等；NoobAI 177/177、路由/媒体/手机/静态/数据集等对拍全过；Go 测试 125 条逐条映射。
 - 16 页签截图对照基线（`docs/baseline/`），差异记录在 `docs/PORT_DIFF_AND_TODO.md`。
-- 内存（release exe 实测）：空载 20.7 MB WS / 70.6 MB Private；造型台 29.1 / 160.5 MB；Anima 词库 28.8 / 154.5 MB；LoRA 管理 22.8 / 233.6 MB。
+- 54/54 Playwright E2E 对 Rust exe 全绿（`scripts/run-e2e-rust.ps1`）；Rust ↔ Go 双向读写 `data/` 回滚演练通过。
+- 内存（release exe 实测）：空载 20.7 MB WS / 70.6 MB Private；造型台 29.1 / 160.5 MB；Anima 词库 28.8 / 154.5 MB；LoRA 管理 22.5 / 157.9 MB；16 页签 Private 75.8–174.4 MB。
 
 ## 回滚
 
