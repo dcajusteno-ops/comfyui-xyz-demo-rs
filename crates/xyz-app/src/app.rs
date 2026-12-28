@@ -916,9 +916,16 @@ impl XyzApp {
                 let margin = if wallpaper_on { 12.0 } else { 0.0 };
                 let inner = rect.shrink(margin);
                 if stacked {
+                    let top = inner.top() + 14.0;
+                    let avail_h = (inner.bottom() - 14.0 - top).max(260.0);
+                    let card_h = if full_width {
+                        438.0_f32.min(avail_h)
+                    } else {
+                        438.0_f32.min((avail_h - 14.0 - 220.0).max(260.0))
+                    };
                     let card = Rect::from_min_max(
-                        egui::pos2(inner.left() + 18.0, inner.top() + 14.0),
-                        egui::pos2(inner.right() - 18.0, inner.top() + 14.0 + 438.0),
+                        egui::pos2(inner.left() + 18.0, top),
+                        egui::pos2(inner.right() - 18.0, top + card_h),
                     );
                     self.workspace_card(ui, card);
                     if !full_width {

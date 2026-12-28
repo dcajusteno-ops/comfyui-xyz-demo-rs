@@ -169,7 +169,8 @@ fn run_native_ui(
 ) {
     let args: Vec<String> = std::env::args().collect();
     let mut capture = None;
-    let mut size = [width as f32, height as f32];
+    let (inner_w, inner_h) = window::outer_to_inner_logical(width, height);
+    let mut size = [inner_w, inner_h];
     let shots_dir = args
         .iter()
         .position(|a| a == "--shots")

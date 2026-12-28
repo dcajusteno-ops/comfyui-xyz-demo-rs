@@ -207,6 +207,8 @@
 | P2-117 | 全局快捷键 | Ctrl/Cmd+Enter（不带 Shift）按当前页签提交：default/multi/highres/anima/sheet（dataset 不接，对齐 TS `runCurrentTab`）；Ctrl/Cmd+S 在 default/multi/highres/anima 打开保存预设弹窗（清空草稿 + `PresetModal::Save`，对齐 TS `dsh:save-preset`）；数字键 1–9 切页签（输入框内不抢） | 近似（记录） |
 | P2-118 | 固定宽度按钮变体 | `xyz_ui::widgets::button_sized_w(ui, cx, kind, size, label, icon, enabled, width)`：`width > 0` 时固定宽度、内容居中，`button_sized` 委托为 `width = 0`（按内容定宽）；文字特效页签四按钮等宽铺满 | 近似（记录） |
 | P2-119 | 标签块多目标缓存 | `TagBlockTarget` 扩展为 `Editor/Default/MultiGlobal/MultiNegative/HighresPositive/HighresNegative/AnimaPositive/AnimaNegative/SheetCharacter/SheetNegative`（`Hash`）；`PromptState` 用 `tab_tag_blocks: HashMap<TagBlockTarget, TagBlocksState>` 与 `lint_open: HashMap<TagBlockTarget, bool>` 替代单一 `default_tag_blocks`/`default_lint_expanded`，翻译结果按目标回填；新增 `prompt::lint_context(loras, wildcards)` 与 `prompt::prompt_tag_blocks_pair(...)`（高修/Anima 两列共用）；三视图反向提示词从 `base_rows` 移到 `base_form` 分支内的 `negative_prompt` 辅助函数（带标签块+lint）；单测 `tag_block_translations_are_per_target` | 近似（记录） |
+| P2-120 | 窗口尺寸记忆 DPI 换算 | `window-state.json` 存物理外框（与 Go 版一致），eframe `with_inner_size` 用逻辑点：新增 `xyz_platform::window::{dpi_scale, outer_to_inner_logical}`（`GetDpiForSystem` + `AdjustWindowRectExForDpi` 扣 chrome 后除以缩放），`run_native_ui` 用换算后的逻辑客户区尺寸创建窗口；修复 150% DPI 下默认 1600×1000 物理窗口被当成 1600×1000 逻辑点（实际 2400×1500 物理）导致窗口超出屏幕的问题；单测 `outer_to_inner_logical_subtracts_chrome_and_scales` | 近似（记录） |
+| P2-121 | 堆叠布局输出面板可见性 | `content()` 堆叠分支（≤1280 逻辑宽）按可用高度收缩工作区卡片（`438.min(avail - 14 - 220)`，下限 260），保证下方 220 高的输出面板完整可见（此前固定 438 高，在 1052×629 逻辑窗口下输出面板被裁掉约 110px） | 近似（记录） |
 
 ## 4. 工程备注
 

@@ -45,6 +45,13 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 - **核实 P2-75**：TS 中 `LoraOperationModal` 的 move/delete/bulk/duplicates/updates/doctor/download/translator/civitai 类型在 UI 中同样无入口（仅 notifications/settings 可达，Rust 均已实现）。
 - **生成页签标签块与 lint 徽标（P2-101）**：高修 / Anima 正反向、多人全局 prompt 与反向、三视图角色描述与反向全部接入标签块胶囊（+/- 权重、逐词翻译）与 lint 徽标（提示数、修复可修复项、展开列表）；各文本域翻译缓存与展开状态独立；三视图画风附加词与数据集字段按 TS `isPrompt` 规则不渲染标签块。
 
+### 实机验证与修复（S3.6）
+
+- **真实 ComfyUI 生成链路**：原生界面提交 → WS 进度（「正在执行 KSampler 节点 6」）→ 完成 toast + 进度 100% + 输出图；顶栏「中断」清空队列并恢复空闲；数据集「试跑 3 张」顺序队列 3 张成功（成功 3/4）。
+- **中文输入**：正向提示词输入「中文测试 少女 微笑」正常显示并生成标签块。
+- **翻译探测**：源项目无百度/阿里云密钥；MyMemory 当日配额耗尽（返回配额提示，与 TS 同行为）；百度返回 `UNAUTHORIZED USER`、阿里云经 `/proxy/aliyun/` 返回 `Specified access key is not found.`，错误均正确解析。
+- **修复**：150% DPI 下窗口尺寸记忆按物理外框 → 逻辑客户区换算（`dpi_scale` / `outer_to_inner_logical`），默认窗口不再超出屏幕；堆叠布局按可用高度收缩工作区卡片，输出面板完整可见。
+
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-119）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-121）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

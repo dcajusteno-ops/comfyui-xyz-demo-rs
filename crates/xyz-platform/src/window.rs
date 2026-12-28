@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, GetWindowRect, SM_CXSCREEN, SM_CYSCREEN,
+    GetSystemMetrics, GetWindowRect, SM_CXSCREEN, SM_CYSCREEN, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
 };
 
 pub const DEFAULT_WIDTH: i32 = 1600;
@@ -32,6 +33,44 @@ pub fn find_window_by_title(title: &str) -> Option<isize> {
 
 pub fn primary_screen_size() -> (i32, i32) {
     unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
+}
+
+/// 系统 DPI 缩放（96 DPI = 1.0）。`window-state.json` 存的是物理像素外框（与 Go 版一致），
+/// 而 eframe 的 `with_inner_size` 用逻辑点，换算必须除以该缩放。
+pub fn dpi_scale() -> f32 {
+    let dpi = unsafe { GetDpiForSystem() };
+    if dpi == 0 {
+        1.0
+    } else {
+        dpi as f32 / 96.0
+    }
+}
+
+/// 把 `window-state.json` 里的物理外框尺寸换算成 `with_inner_size` 需要的逻辑客户区尺寸
+/// （按标准 `WS_OVERLAPPEDWINDOW` 边框 + 标题栏扣除 chrome，再除以 DPI 缩放）。
+pub fn outer_to_inner_logical(outer_w: i32, outer_h: i32) -> (f32, f32) {
+    let dpi = unsafe { GetDpiForSystem() }.max(96);
+    let mut rect = RECT::default();
+    let ok = unsafe {
+        AdjustWindowRectExForDpi(
+            &mut rect,
+            WS_OVERLAPPEDWINDOW,
+            false,
+            WINDOW_EX_STYLE(0),
+            dpi,
+        )
+    }
+    .is_ok();
+    let (chrome_w, chrome_h) = if ok {
+        (rect.right - rect.left, rect.bottom - rect.top)
+    } else {
+        (0, 0)
+    };
+    let scale = dpi as f32 / 96.0;
+    (
+        (outer_w - chrome_w).max(200) as f32 / scale,
+        (outer_h - chrome_h).max(200) as f32 / scale,
+    )
 }
 
 /// 读取上次窗口尺寸并钳制到主屏（95% 宽 / 92% 高）。
@@ -132,6 +171,17 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create tmp dir");
         dir.join("window-state.json")
+    }
+
+    #[test]
+    fn outer_to_inner_logical_subtracts_chrome_and_scales() {
+        let scale = dpi_scale();
+        assert!(scale >= 1.0);
+        let (w, h) = outer_to_inner_logical(1600, 1000);
+        assert!(w > 200.0 && w <= 1600.0 / scale, "{w}");
+        assert!(h > 200.0 && h <= 1000.0 / scale, "{h}");
+        let (small_w, small_h) = outer_to_inner_logical(300, 300);
+        assert!(small_w >= 200.0 && small_h >= 200.0);
     }
 
     /// 移植 Go `winstate_test.go` 的 `TestLoadWindowSize`：恢复 / 钳制 / 容错。
