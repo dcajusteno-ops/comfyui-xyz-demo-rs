@@ -48,6 +48,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **通知自动关闭**：toast 到期自动消失（此前不会）。
 - **NoobAI 原生完整页面**：原「打开浏览器」占位页替换为原生移植的完整 NoobAI 页面（顶栏 / 角色 / 画师 / 场景服装 / 细节 / 拼装 / 右栏结果台 / 生成台 / 字典抽屉 / 生图设置 / LoRA 选择器 / 灯箱），数据走 NoobAI 服务 `/api/*`，与网页版共用 `data/noobai-*.json`。
 - **窗口居中**：启动时按主屏工作区居中窗口（对齐 Go 版），不再被 Windows 级联推到屏幕下方。
+- **卡片悬停按钮稳定**：LoRA 卡片「添加到 X」与造型台角色卡收藏 / 服装按钮不再闪烁，点击可靠命中。
 
 ## 回滚
 
@@ -59,6 +60,6 @@ Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
 
 ## 已知差异
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-143）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-144）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
 
 > 2026-12-28 补丁（S3.4 + S3.5 + S3.6）：补齐任务队列面板、文字特效页签「多人/高清/Anima」按钮、转盘四目标应用、默认生图「送到高修」、Anima 注入文字特效、Ctrl+Enter/Ctrl+S 全局快捷键，以及全部生成页签的标签块与 lint 徽标（P2-101）；实机验证真实 ComfyUI 生成/中断/数据集队列与中文输入；修复 150% DPI 窗口尺寸换算与堆叠布局输出面板裁切。

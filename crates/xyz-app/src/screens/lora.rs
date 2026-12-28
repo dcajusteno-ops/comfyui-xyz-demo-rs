@@ -2670,7 +2670,9 @@ fn card(
     let footer_h = if density == "compact" { 56.0 } else { 62.0 };
     let card_h = cover_h + footer_h;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
-    let hovered = resp.hovered();
+    // 用 rect_contains_pointer 而非 resp.hovered()：悬停到封面上的快捷按钮时卡片仍算 hover，
+    // 否则按钮会因卡片失去 hover 而消失（egui 只把最上层交互控件标记为 hovered）。
+    let hovered = ui.rect_contains_pointer(rect);
     let painter = ui.painter().clone();
     rounded_rect(
         &painter,

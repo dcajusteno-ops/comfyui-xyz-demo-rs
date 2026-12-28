@@ -333,7 +333,9 @@ pub fn character_library(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) -> b
                                         Sense::click(),
                                     );
                                     let painter = ui.painter().clone();
-                                    let hovered = resp.hovered();
+                                    // 用 rect_contains_pointer：悬停到收藏/服装按钮时卡片仍算 hover，
+                                    // 否则按钮会因卡片失去 hover 而消失（egui 只把最上层交互控件标记为 hovered）。
+                                    let hovered = ui.rect_contains_pointer(rect);
                                     let opacity = if disabled { 0.45 } else { 1.0 };
                                     rounded_rect(
                                         &painter,
