@@ -481,12 +481,40 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     if changed {
         state.multi_tab.params.base.negative_prompt = negative;
     }
+    let lint_ctx =
+        crate::screens::prompt::lint_context(&state.multi_tab.params.base.loras, &state.wildcards);
+    let mut negative = state.multi_tab.params.base.negative_prompt.clone();
+    if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+        ui,
+        cx,
+        state,
+        crate::screens::prompt::TagBlockTarget::MultiNegative,
+        crate::screens::prompt::EditorSide::Negative,
+        &negative,
+    ) {
+        state.multi_tab.params.base.negative_prompt = next.clone();
+        negative = next;
+        changed = true;
+    }
+    let mut expanded = state
+        .prompt
+        .lint_expanded(crate::screens::prompt::TagBlockTarget::MultiNegative);
+    if let Some(next) =
+        crate::screens::prompt::prompt_lint_badge(ui, cx, &negative, &lint_ctx, &mut expanded, None)
+    {
+        state.multi_tab.params.base.negative_prompt = next;
+        changed = true;
+    }
+    state.prompt.set_lint_expanded(
+        crate::screens::prompt::TagBlockTarget::MultiNegative,
+        expanded,
+    );
 
     ui.add_space(8.0);
     lora_list(ui, cx, state, &mut changed);
 
     ui.add_space(8.0);
-    multi_settings(ui, &theme, state, &mut changed);
+    multi_settings(ui, cx, &theme, state, &mut changed);
 
     ui.add_space(8.0);
     workspace(ui, cx, &theme, state, &mut changed);
@@ -765,7 +793,13 @@ fn lora_list(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: &mut bo
     }
 }
 
-fn multi_settings(ui: &mut Ui, theme: &Theme, state: &mut AppState, changed: &mut bool) {
+fn multi_settings(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    theme: &Theme,
+    state: &mut AppState,
+    changed: &mut bool,
+) {
     egui::Frame::new()
         .fill(theme.surface_alt())
         .stroke(Stroke::new(1.0, theme.border()))
@@ -791,6 +825,41 @@ fn multi_settings(ui: &mut Ui, theme: &Theme, state: &mut AppState, changed: &mu
             if *changed {
                 state.multi_tab.params.global_prompt = global;
             }
+            let lint_ctx = crate::screens::prompt::lint_context(
+                &state.multi_tab.params.base.loras,
+                &state.wildcards,
+            );
+            let mut global = state.multi_tab.params.global_prompt.clone();
+            if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+                ui,
+                cx,
+                state,
+                crate::screens::prompt::TagBlockTarget::MultiGlobal,
+                crate::screens::prompt::EditorSide::Positive,
+                &global,
+            ) {
+                state.multi_tab.params.global_prompt = next.clone();
+                global = next;
+                *changed = true;
+            }
+            let mut expanded = state
+                .prompt
+                .lint_expanded(crate::screens::prompt::TagBlockTarget::MultiGlobal);
+            if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+                ui,
+                cx,
+                &global,
+                &lint_ctx,
+                &mut expanded,
+                None,
+            ) {
+                state.multi_tab.params.global_prompt = next;
+                *changed = true;
+            }
+            state.prompt.set_lint_expanded(
+                crate::screens::prompt::TagBlockTarget::MultiGlobal,
+                expanded,
+            );
             ui.add_space(6.0);
             let gap = 14.0;
             let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(140.0);

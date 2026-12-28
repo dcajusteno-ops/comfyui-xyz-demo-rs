@@ -108,10 +108,18 @@ pub enum TemplateKind {
     Combo,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TagBlockTarget {
     Editor,
     Default,
+    MultiGlobal,
+    MultiNegative,
+    HighresPositive,
+    HighresNegative,
+    AnimaPositive,
+    AnimaNegative,
+    SheetCharacter,
+    SheetNegative,
 }
 
 /// 翻译结果回填目标。
@@ -411,8 +419,20 @@ pub struct PromptState {
     pub editor: PromptEditorState,
     pub translation: TranslationToolState,
     pub wildcards: WildcardHelperState,
-    pub default_tag_blocks: TagBlocksState,
-    pub default_lint_expanded: bool,
+    /// 各生成页签文本域的标签块翻译缓存（`Editor` 用 `editor.tag_blocks`）。
+    pub tab_tag_blocks: HashMap<TagBlockTarget, TagBlocksState>,
+    /// 各生成页签 lint 徽标的展开状态。
+    pub lint_open: HashMap<TagBlockTarget, bool>,
+}
+
+impl PromptState {
+    pub fn lint_expanded(&self, target: TagBlockTarget) -> bool {
+        self.lint_open.get(&target).copied().unwrap_or(false)
+    }
+
+    pub fn set_lint_expanded(&mut self, target: TagBlockTarget, value: bool) {
+        self.lint_open.insert(target, value);
+    }
 }
 
 /* ------------------------------------------------------------------ *
@@ -1145,7 +1165,7 @@ impl AppState {
     ) {
         let blocks = match target {
             TagBlockTarget::Editor => &mut self.prompt.editor.tag_blocks,
-            TagBlockTarget::Default => &mut self.prompt.default_tag_blocks,
+            _ => self.prompt.tab_tag_blocks.entry(target).or_default(),
         };
         if blocks.translating.contains(&index) {
             return;
@@ -1803,8 +1823,8 @@ pub fn prompt_tag_blocks(
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
         let blocks = match target {
-            TagBlockTarget::Editor => &state.prompt.editor.tag_blocks,
-            TagBlockTarget::Default => &state.prompt.default_tag_blocks,
+            TagBlockTarget::Editor => Some(&state.prompt.editor.tag_blocks),
+            _ => state.prompt.tab_tag_blocks.get(&target),
         };
         for (index, tag) in tags.iter().enumerate() {
             let adjustable = !tag.dynamic && !tag.broken;
@@ -1821,7 +1841,7 @@ pub fn prompt_tag_blocks(
             let btn_w = 22.0;
             let buttons = if adjustable { 3 } else { 1 };
             let total_w = 12.0 + word_w + weight_w + 8.0 + btn_w * buttons as f32;
-            let translation = blocks.translations.get(&index).cloned();
+            let translation = blocks.and_then(|b| b.translations.get(&index)).cloned();
             let height = 28.0 + if translation.is_some() { 16.0 } else { 0.0 };
             let (rect, _) = ui.allocate_exact_size(Vec2::new(total_w, height), Sense::hover());
             let chip = Rect::from_min_size(rect.min, Vec2::new(total_w, 28.0));
@@ -1901,6 +1921,75 @@ pub fn prompt_tag_blocks(
         state.prompt_editor_translate_tag(&ctx, target, side, index, &word);
     }
     new_value
+}
+
+/// 生成页签的 lint 上下文：LoRA 名取当前页签已选 LoRA，通配符名取 `state.wildcards` 键。
+pub fn lint_context(
+    loras: &[xyz_core::workflow::LoraSelection],
+    wildcards: &std::collections::BTreeMap<String, Vec<String>>,
+) -> PromptLintContext {
+    PromptLintContext {
+        lora_names: loras.iter().map(|lora| lora.name.clone()).collect(),
+        wildcard_names: wildcards.keys().cloned().collect(),
+    }
+}
+
+/// 两列提示词下方的标签块 + lint 徽标（高修 / Anima 共用）：返回 (正向, 反向) 的新值。
+#[allow(clippy::too_many_arguments)]
+pub fn prompt_tag_blocks_pair(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    positive_target: TagBlockTarget,
+    negative_target: TagBlockTarget,
+    positive: &str,
+    negative: &str,
+    lint_ctx: &PromptLintContext,
+) -> (Option<String>, Option<String>) {
+    let mut new_positive: Option<String> = None;
+    let mut new_negative: Option<String> = None;
+    let spacing = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = 14.0;
+    ui.columns(2, |cols| {
+        if let Some(next) = prompt_tag_blocks(
+            &mut cols[0],
+            cx,
+            state,
+            positive_target,
+            EditorSide::Positive,
+            positive,
+        ) {
+            new_positive = Some(next);
+        }
+        let mut expanded = state.prompt.lint_expanded(positive_target);
+        let current = new_positive.as_deref().unwrap_or(positive);
+        if let Some(next) =
+            prompt_lint_badge(&mut cols[0], cx, current, lint_ctx, &mut expanded, None)
+        {
+            new_positive = Some(next);
+        }
+        state.prompt.set_lint_expanded(positive_target, expanded);
+        if let Some(next) = prompt_tag_blocks(
+            &mut cols[1],
+            cx,
+            state,
+            negative_target,
+            EditorSide::Negative,
+            negative,
+        ) {
+            new_negative = Some(next);
+        }
+        let mut expanded = state.prompt.lint_expanded(negative_target);
+        let current = new_negative.as_deref().unwrap_or(negative);
+        if let Some(next) =
+            prompt_lint_badge(&mut cols[1], cx, current, lint_ctx, &mut expanded, None)
+        {
+            new_negative = Some(next);
+        }
+        state.prompt.set_lint_expanded(negative_target, expanded);
+    });
+    ui.spacing_mut().item_spacing.x = spacing;
+    (new_positive, new_negative)
 }
 
 pub fn prompt_lint_badge(
@@ -5529,5 +5618,54 @@ mod tests {
         assert!(state.prompt.sidebar_open);
         state.toggle_prompt_sidebar(&ctx);
         assert!(!state.prompt.sidebar_open);
+    }
+
+    #[test]
+    fn tag_block_translations_are_per_target() {
+        let mut state = seeded_state();
+        let ctx = egui::Context::default();
+        state
+            .prompt
+            .tab_tag_blocks
+            .entry(TagBlockTarget::HighresPositive)
+            .or_default()
+            .translating
+            .insert(1);
+        state.handle_event(
+            &ctx,
+            AppEvent::TranslationDone {
+                target: TranslationTarget::TagBlock {
+                    target: TagBlockTarget::HighresPositive,
+                    side: EditorSide::Positive,
+                    index: 1,
+                },
+                result: Ok("长发".to_owned()),
+            },
+            1.0,
+        );
+        let highres = state
+            .prompt
+            .tab_tag_blocks
+            .get(&TagBlockTarget::HighresPositive)
+            .unwrap();
+        assert!(!highres.translating.contains(&1));
+        assert_eq!(
+            highres.translations.get(&1).map(String::as_str),
+            Some("长发")
+        );
+        assert!(!state
+            .prompt
+            .tab_tag_blocks
+            .contains_key(&TagBlockTarget::Default));
+
+        state
+            .prompt
+            .set_lint_expanded(TagBlockTarget::AnimaPositive, true);
+        assert!(state.prompt.lint_expanded(TagBlockTarget::AnimaPositive));
+        assert!(!state.prompt.lint_expanded(TagBlockTarget::Default));
+        state
+            .prompt
+            .set_lint_expanded(TagBlockTarget::AnimaPositive, false);
+        assert!(!state.prompt.lint_expanded(TagBlockTarget::AnimaPositive));
     }
 }

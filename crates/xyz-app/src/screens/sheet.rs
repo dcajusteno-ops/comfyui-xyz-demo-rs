@@ -358,6 +358,18 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         state.sheet_tab.params.style.insert(mode.clone(), style);
         changed = true;
     }
+    let character = state.sheet_tab.params.character_prompt.clone();
+    if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+        ui,
+        cx,
+        state,
+        crate::screens::prompt::TagBlockTarget::SheetCharacter,
+        crate::screens::prompt::EditorSide::Positive,
+        &character,
+    ) {
+        state.sheet_tab.params.character_prompt = next;
+        changed = true;
+    }
     ui.add_space(10.0);
 
     // 最终正向提示词预览
@@ -908,6 +920,10 @@ fn base_form(
             changed = true;
         }
         ui.add_space(6.0);
+        if negative_prompt(ui, cx, state, "anima") {
+            changed = true;
+        }
+        ui.add_space(6.0);
         if lora_list(ui, cx, &mut state.sheet_tab.params.anima.base.loras) {
             changed = true;
         }
@@ -928,6 +944,10 @@ fn base_form(
             changed = true;
         }
         if base_rows(ui, theme, &mut state.sheet_tab.params.sdxl.base, options) {
+            changed = true;
+        }
+        ui.add_space(6.0);
+        if negative_prompt(ui, cx, state, "sdxl") {
             changed = true;
         }
         ui.add_space(6.0);
@@ -1070,12 +1090,21 @@ fn base_rows(
         }
         _ => {}
     });
-    ui.add_space(6.0);
-    field(ui, theme, "反向提示词", |ui| {
+    changed
+}
+
+fn negative_prompt(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, mode: &str) -> bool {
+    let theme = cx.theme.clone();
+    let mut negative = match mode {
+        "anima" => state.sheet_tab.params.anima.base.negative_prompt.clone(),
+        _ => state.sheet_tab.params.sdxl.base.negative_prompt.clone(),
+    };
+    let mut changed = false;
+    field(ui, &theme, "反向提示词", |ui| {
         if text_area(
             ui,
-            theme,
-            &mut base.negative_prompt,
+            &theme,
+            &mut negative,
             "输入反向提示词",
             3,
             ui.available_width(),
@@ -1085,6 +1114,43 @@ fn base_rows(
             changed = true;
         }
     });
+    let lint_ctx = crate::screens::prompt::lint_context(
+        match mode {
+            "anima" => &state.sheet_tab.params.anima.base.loras,
+            _ => &state.sheet_tab.params.sdxl.base.loras,
+        },
+        &state.wildcards,
+    );
+    if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+        ui,
+        cx,
+        state,
+        crate::screens::prompt::TagBlockTarget::SheetNegative,
+        crate::screens::prompt::EditorSide::Negative,
+        &negative,
+    ) {
+        negative = next;
+        changed = true;
+    }
+    let mut expanded = state
+        .prompt
+        .lint_expanded(crate::screens::prompt::TagBlockTarget::SheetNegative);
+    if let Some(next) =
+        crate::screens::prompt::prompt_lint_badge(ui, cx, &negative, &lint_ctx, &mut expanded, None)
+    {
+        negative = next;
+        changed = true;
+    }
+    state.prompt.set_lint_expanded(
+        crate::screens::prompt::TagBlockTarget::SheetNegative,
+        expanded,
+    );
+    if changed {
+        match mode {
+            "anima" => state.sheet_tab.params.anima.base.negative_prompt = negative,
+            _ => state.sheet_tab.params.sdxl.base.negative_prompt = negative,
+        }
+    }
     changed
 }
 

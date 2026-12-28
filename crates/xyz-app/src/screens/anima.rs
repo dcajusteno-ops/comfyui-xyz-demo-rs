@@ -611,6 +611,29 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         changed = true;
     }
 
+    let lint_ctx =
+        crate::screens::prompt::lint_context(&state.anima_tab.params.base.loras, &state.wildcards);
+    let positive = state.anima_tab.params.base.positive_prompt.clone();
+    let negative = state.anima_tab.params.base.negative_prompt.clone();
+    let (new_positive, new_negative) = crate::screens::prompt::prompt_tag_blocks_pair(
+        ui,
+        cx,
+        state,
+        crate::screens::prompt::TagBlockTarget::AnimaPositive,
+        crate::screens::prompt::TagBlockTarget::AnimaNegative,
+        &positive,
+        &negative,
+        &lint_ctx,
+    );
+    if let Some(next) = new_positive {
+        state.anima_tab.params.base.positive_prompt = next;
+        changed = true;
+    }
+    if let Some(next) = new_negative {
+        state.anima_tab.params.base.negative_prompt = next;
+        changed = true;
+    }
+
     ui.add_space(8.0);
     lora_list(ui, cx, state, &mut changed);
 

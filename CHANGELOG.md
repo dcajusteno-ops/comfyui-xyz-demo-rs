@@ -43,7 +43,8 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 - **Anima 生成注入文字特效**：`start_anima_generation` 注入文字特效页的 `drawText`（对齐 TS `runAnimaGeneration`）。
 - **全局快捷键补齐**：Ctrl/Cmd+Enter 覆盖默认生图 / 多人 / 高清 / Anima / 三视图；Ctrl/Cmd+S 在默认生图 / 多人 / 高清 / Anima 打开保存预设弹窗。
 - **核实 P2-75**：TS 中 `LoraOperationModal` 的 move/delete/bulk/duplicates/updates/doctor/download/translator/civitai 类型在 UI 中同样无入口（仅 notifications/settings 可达，Rust 均已实现）。
+- **生成页签标签块与 lint 徽标（P2-101）**：高修 / Anima 正反向、多人全局 prompt 与反向、三视图角色描述与反向全部接入标签块胶囊（+/- 权重、逐词翻译）与 lint 徽标（提示数、修复可修复项、展开列表）；各文本域翻译缓存与展开状态独立；三视图画风附加词与数据集字段按 TS `isPrompt` 规则不渲染标签块。
 
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-118）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-119）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

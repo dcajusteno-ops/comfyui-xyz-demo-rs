@@ -3481,7 +3481,7 @@ impl AppState {
             TranslationTarget::TagBlock { target, index, .. } => {
                 let blocks = match target {
                     TagBlockTarget::Editor => &mut self.prompt.editor.tag_blocks,
-                    TagBlockTarget::Default => &mut self.prompt.default_tag_blocks,
+                    _ => self.prompt.tab_tag_blocks.entry(target).or_default(),
                 };
                 blocks.translating.remove(&index);
                 match result {

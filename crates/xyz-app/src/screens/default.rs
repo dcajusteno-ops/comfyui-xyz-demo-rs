@@ -468,16 +468,8 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
 
     // 标签块（胶囊）与 lint 徽标：与提示词编辑器共用同一套解析 / 修复逻辑
-    let lint_ctx = xyz_core::prompt::PromptLintContext {
-        lora_names: state
-            .default_tab
-            .params
-            .loras
-            .iter()
-            .map(|lora| lora.name.clone())
-            .collect(),
-        wildcard_names: state.wildcards.keys().cloned().collect(),
-    };
+    let lint_ctx =
+        crate::screens::prompt::lint_context(&state.default_tab.params.loras, &state.wildcards);
     let mut prompt_changed = false;
     ui.columns(2, |cols| {
         let mut positive = state.default_tab.params.positive_prompt.clone();
@@ -493,7 +485,9 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             state.default_tab.params.positive_prompt = positive.clone();
             prompt_changed = true;
         }
-        let mut expanded = state.prompt.default_lint_expanded;
+        let mut expanded = state
+            .prompt
+            .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
         if let Some(next) = crate::screens::prompt::prompt_lint_badge(
             &mut cols[0],
             cx,
@@ -505,7 +499,9 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             state.default_tab.params.positive_prompt = next;
             prompt_changed = true;
         }
-        state.prompt.default_lint_expanded = expanded;
+        state
+            .prompt
+            .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
         let mut negative = state.default_tab.params.negative_prompt.clone();
         if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
             &mut cols[1],
@@ -519,7 +515,9 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             state.default_tab.params.negative_prompt = negative.clone();
             prompt_changed = true;
         }
-        let mut expanded = state.prompt.default_lint_expanded;
+        let mut expanded = state
+            .prompt
+            .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
         if let Some(next) = crate::screens::prompt::prompt_lint_badge(
             &mut cols[1],
             cx,
@@ -531,7 +529,9 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             state.default_tab.params.negative_prompt = next;
             prompt_changed = true;
         }
-        state.prompt.default_lint_expanded = expanded;
+        state
+            .prompt
+            .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
     });
     if prompt_changed {
         state.persist_default_params();
