@@ -34,6 +34,16 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 
 （Go + WebView2 基线：宿主 116.1 MB WS，进程树合计约 400–600 MB。逐页实测：16 页签 Private 75.8–174.4 MB，空载 77.6 MB；54/54 Playwright E2E 对 Rust exe 全绿；Rust ↔ Go 双向读写 `data/` 回滚演练通过。）
 
+### 移植缺口补齐（S3.4）
+
+- **任务队列面板**：顶栏「队列」打开原生弹窗（`ModalKind::Queue`），4s 轮询 `/comfy/api/queue`，显示运行中 / 等待中任务，支持移除等待项（`DELETE /comfy/api/queue`）与清空等待队列（`POST /comfy/api/queue`），操作结果 toast 并立即刷新。
+- **文字特效页签底部按钮**：默认生图 / 多人 / 高清 / Anima 四个等宽按钮（新增 `xyz_ui::widgets::button_sized_w`）；「多人」「高清」注入文字特效配置（`drawText`）后提交，「Anima」走 Anima 生成。
+- **转盘四目标应用**：幸运大转盘「应用」支持默认生图 / 多人（`globalPrompt`）/ 高清 / Anima 四个目标，去重追加并持久化。
+- **默认生图「送到高修」**：复制正向/反向提示词与 LoRA 列表到高清修复并切到高清修复页签（移除原占位提示）。
+- **Anima 生成注入文字特效**：`start_anima_generation` 注入文字特效页的 `drawText`（对齐 TS `runAnimaGeneration`）。
+- **全局快捷键补齐**：Ctrl/Cmd+Enter 覆盖默认生图 / 多人 / 高清 / Anima / 三视图；Ctrl/Cmd+S 在默认生图 / 多人 / 高清 / Anima 打开保存预设弹窗。
+- **核实 P2-75**：TS 中 `LoraOperationModal` 的 move/delete/bulk/duplicates/updates/doctor/download/translator/civitai 类型在 UI 中同样无入口（仅 notifications/settings 可达，Rust 均已实现）。
+
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-110）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-118）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

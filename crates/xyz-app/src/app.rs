@@ -16,8 +16,8 @@ use xyz_ui::glass;
 use xyz_ui::icons::IconCache;
 use xyz_ui::theme;
 use xyz_ui::widgets::{
-    self, action_group, button, checkbox, danger_icon_button, modal, modal_actions, rounded_rect,
-    ButtonKind, ToastKind, UiCtx,
+    self, action_group, button, checkbox, danger_icon_button, rounded_rect, ButtonKind, ToastKind,
+    UiCtx,
 };
 
 use crate::api::{spawn_connection_monitor, spawn_task};
@@ -44,7 +44,7 @@ pub enum ModalKind {
     LoraSettings,
     PromptEditor,
     TranslationTool,
-    Placeholder(&'static str),
+    Queue,
 }
 
 pub struct CaptureState {
@@ -188,6 +188,10 @@ impl XyzApp {
                 self.state.wildcard_helper_open(ctx);
                 self.modal = Some(ModalKind::PromptEditor);
             }
+            Ok("queue") => {
+                self.state.seed_queue_panel_for_shots();
+                self.modal = Some(ModalKind::Queue);
+            }
             _ => {}
         }
         if std::env::var("XYZ_SHOTS_MOBILE_TASKS").is_ok() {
@@ -212,11 +216,41 @@ impl XyzApp {
 
     fn handle_shortcuts(&mut self, ctx: &Context) {
         if self.modal.is_none() && self.state.lightbox.is_none() {
-            let ctrl_enter = ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
+            let (ctrl_enter, ctrl_s) = ctx.input(|i| {
+                (
+                    i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Enter),
+                    i.modifiers.command && i.key_pressed(egui::Key::S),
+                )
+            });
             if ctrl_enter && !self.state.progress.running {
                 match self.state.active_tab {
                     TabId::Default => self.state.start_default_generation(ctx),
+                    TabId::Multi => self.state.start_multi_generation(ctx),
                     TabId::Highres => self.state.start_highres_generation(ctx),
+                    TabId::Anima => self.state.start_anima_generation(ctx),
+                    TabId::Sheet => self.state.start_sheet_generation(ctx),
+                    _ => {}
+                }
+            }
+            if ctrl_s {
+                use crate::screens::default::PresetModal;
+                match self.state.active_tab {
+                    TabId::Default => {
+                        self.state.default_tab.preset_draft.clear();
+                        self.state.default_tab.preset_modal = Some(PresetModal::Save);
+                    }
+                    TabId::Multi => {
+                        self.state.multi_tab.preset_draft.clear();
+                        self.state.multi_tab.preset_modal = Some(PresetModal::Save);
+                    }
+                    TabId::Highres => {
+                        self.state.highres_tab.preset_draft.clear();
+                        self.state.highres_tab.preset_modal = Some(PresetModal::Save);
+                    }
+                    TabId::Anima => {
+                        self.state.anima_tab.preset_draft.clear();
+                        self.state.anima_tab.preset_modal = Some(PresetModal::Save);
+                    }
                     _ => {}
                 }
             }
@@ -725,7 +759,11 @@ impl XyzApp {
                     }
                 });
             }
-            "queue" => self.modal = Some(ModalKind::Placeholder("任务队列（S2.3 迁移）")),
+            "queue" => {
+                self.state.queue_panel.last_poll = 0.0;
+                self.state.queue_panel.loaded = false;
+                self.modal = Some(ModalKind::Queue);
+            }
             "notifications" => self.modal = Some(ModalKind::Notifications),
             "settings" => {
                 self.state.lora_open_settings(ctx);
@@ -1328,21 +1366,8 @@ impl XyzApp {
                     self.modal = None;
                 }
             }
-            ModalKind::Placeholder(title) => {
-                let (outcome, _) = modal(
-                    ctx,
-                    cx,
-                    Id::unique("placeholder-modal"),
-                    title,
-                    420.0,
-                    |ui, cx: &mut UiCtx| {
-                        widgets::muted_label(ui, &theme, "该功能将在后续切片迁移到原生界面。");
-                        modal_actions(ui, |ui| {
-                            button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked()
-                        })
-                    },
-                );
-                if outcome.closed {
+            ModalKind::Queue => {
+                if crate::modals::show_queue(ctx, cx, &mut self.state) {
                     self.modal = None;
                 }
             }
@@ -1573,6 +1598,9 @@ impl XyzApp {
         self.state.tick_workbench(&ctx, now);
         self.state.tick_wardrobe(&ctx, now);
         self.state.tick_dataset(&ctx, now);
+        if self.modal == Some(ModalKind::Queue) {
+            self.state.tick_queue_panel(&ctx, now);
+        }
         self.handle_shortcuts(&ctx);
         if self.state.ui_state_loaded
             && !self.state.welcome_seen

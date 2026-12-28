@@ -624,7 +624,7 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         state.persist_default_params();
     }
     if to_highres {
-        state.default_tab.flash("送到高修将在 S2.6 迁移", now);
+        state.send_default_to_highres(ui.ctx());
     }
     if start {
         state.start_default_generation(ui.ctx());

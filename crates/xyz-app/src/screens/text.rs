@@ -15,8 +15,8 @@ use xyz_core::workflow::DrawTextParams;
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, divider, field, modal, modal_actions, muted_label,
-    number_input, pill, select, slider_f32, text_input, ButtonKind, ButtonSize, ToastKind, UiCtx,
+    button, button_sized_w, checkbox, divider, field, modal, modal_actions, muted_label,
+    number_input, pill, select, slider_f32, text_input, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -156,13 +156,6 @@ pub struct TextTabState {
     pub uploading: bool,
     pub status: String,
     pub status_until: f64,
-}
-
-impl TextTabState {
-    pub fn flash(&mut self, text: impl Into<String>, now: f64) {
-        self.status = text.into();
-        self.status_until = now + 3.2;
-    }
 }
 
 pub fn sync_mode(dt: &DrawTextParams) -> &str {
@@ -1010,7 +1003,7 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         let gap = 10.0;
         let btn_w = ((ui.available_width() - gap * 3.0) / 4.0).max(90.0);
         let running = state.progress.running;
-        if button_sized(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Primary,
@@ -1022,12 +1015,13 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             },
             Some("Sparkles"),
             !running,
+            btn_w,
         )
         .clicked()
         {
             state.start_default_generation(&ctx);
         }
-        if button_sized(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Secondary,
@@ -1035,18 +1029,13 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             "多人",
             Some("UserRound"),
             true,
+            btn_w,
         )
         .clicked()
         {
-            state.text_tab.flash("多人工作流尚未迁移（S2.5）", now);
-            state.push_toast(
-                ToastKind::Info,
-                "多人工作流",
-                "该模板将在后续切片迁移到原生界面",
-                now,
-            );
+            state.start_multi_generation_with_text(&ctx);
         }
-        if button_sized(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Primary,
@@ -1054,12 +1043,13 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             "高清",
             Some("ImageUp"),
             !running,
+            btn_w,
         )
         .clicked()
         {
-            state.start_highres_generation(&ctx);
+            state.start_highres_generation_with_text(&ctx);
         }
-        if button_sized(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Secondary,
@@ -1067,18 +1057,12 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             "Anima",
             Some("Wand2"),
             true,
+            btn_w,
         )
         .clicked()
         {
-            state.text_tab.flash("Anima 生图尚未迁移（S2.7）", now);
-            state.push_toast(
-                ToastKind::Info,
-                "Anima 生图",
-                "该模板将在后续切片迁移到原生界面",
-                now,
-            );
+            state.start_anima_generation(&ctx);
         }
-        let _ = btn_w;
         if !state.text_tab.status.is_empty() {
             muted_label(ui, &theme, &state.text_tab.status);
         }

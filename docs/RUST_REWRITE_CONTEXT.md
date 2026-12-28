@@ -321,6 +321,7 @@ comfyui-xyz-demo-rs/
 | S3.1 | 2026-12-28 | Phase 3 全量回归（**完成**）：16 页签 release exe 逐页截图 `.scratch/p3-shots/<tab>/out/{shell-light,shell-dark}.png`（全部产出 2 张，montage 检查通过）；逐页内存实测（release exe，10s）：default 22.3/77.6、multi 15.3/78.8、highres 15.6/77.5、anima 16.1/79.9、sheet 15.3/79.1、dataset 15.7/79.2、anima-library 25.5/174.4、wardrobe 29.7/171.6、workbench 15.7/78、noobai 12.6/77、wd14 18.8/77.4、text 12.8/75.9、xyz 16.1/79.3、slots 13.2/78.7、loras 22.5/157.9（LoRA 卡片预览改可视懒加载后从 336.5 降下来）、notes 11.9/75.8（WS/Private MB）；`--web` 模式主页面 200、`#/mobile-tag` 200、`/api/mobile/tasks` 200、`/xyz/images/service` 返回 9124；外置图片管理页 9124 返回 200（标题「图片管理 · ComfyUI XYZ」）、`/xyz/images/config` 200；窗口尺寸记忆（`window-state.json` 1200×800 → 客户区 1200×800）；单实例（第二实例弹原生提示框、不启第二个服务）；无残留监听端口 | 截图 16 页签；内存表；--web/图片管理/手机页/窗口/单实例；54/54 E2E 全绿（`scripts/run-e2e-rust.ps1`，32.6s）；loras 页签重拍（列表加载完成）；中文 IME 为人工项 | ✅ 完成 |
 | S3.2 | 2026-12-28 | 文档与发布（**完成**）：`README.md`、`CHANGELOG.md`、`docs/RELEASE_NOTES.md`、`docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-110）已更新；`docs/PORTING_ROADMAP.md` §0 DoD 勾选 | 文档齐全 | ✅ 完成 |
 | S3.3 | 2026-12-28 | 回滚演练与收尾（**完成**）：Rust `--web` 写入 ui-state（含自定义键）/notes/prompts/wildcards → Go exe `--web` 读取全部一致（自定义键保留）→ Go 追加写入 → Rust 再读全部一致；文件顶层键一致；无残留进程/端口；`.scratch/` 清理大体积临时目录（保留截图证据 123 MB） | 双向读写一致 | ✅ 完成 |
+| S3.4 | 2026-12-28 | 移植缺口补齐（**完成**）：① 任务队列面板（`ModalKind::Queue` + `modals::show_queue` + `AppState::{tick_queue_panel,queue_panel_refresh,queue_panel_remove,queue_panel_clear,handle_queue_panel_event}` + `parse_queue_panel`；4s 轮询 `/comfy/api/queue`，运行中/等待中列表、移除、清空等待队列、toast；截图钩子 `XYZ_SHOTS_MODAL=queue`）；② 文字特效页签底部 4 按钮（默认生图/多人/高清/Anima，等宽铺满；`start_multi_generation_with_text`/`start_highres_generation_with_text` 注入 `default_tab.params.draw_text`；新增 `xyz_ui::widgets::button_sized_w`）；③ 转盘四目标应用（`apply_wheel_prompt` 支持 default/multi/highres/anima，multi 写 `globalPrompt`）；④ 默认生图「送到高修」（`send_default_to_highres` 复制正反向提示词 + LoRA 并切页，移除 S2.6 占位提示）；⑤ Anima 生成注入文字特效（`start_anima_generation` 注入 `default_tab.params.draw_text`，对齐 TS `runAnimaGeneration`）；⑥ 全局快捷键补齐（Ctrl/Cmd+Enter 覆盖 multi/anima/sheet；Ctrl/Cmd+S 在 default/multi/highres/anima 打开保存预设弹窗）；⑦ P2-75 核实为 TS 无入口死代码（notifications/settings 均已实现）；新增单测 4 条（`parse_queue_panel`、队列事件、转盘四目标、送到高修）；截图 `.scratch/queue-shots/out/`（文字特效页签四按钮）、`.scratch/queue-modal-shots/out/`（任务队列弹窗深/浅色）；`/comfy/api/queue` 实测 200 `{"queue_running":[],"queue_pending":[]}`；fmt/clippy/test 全绿（xyz-app 159）；差异见 PORT_DIFF P2-112..P2-118 | 截图 2 组；单测 4 条；fmt/clippy/test；实测队列接口 | ✅ 完成 |
 
 ---
 
@@ -372,7 +373,8 @@ cargo test --workspace
 
 1. **全部切片完成**（Phase 0 / Phase 1 / Phase 2 S2.1–S2.24 / Phase 3 S3.1–S3.3）。后续维护：
    - 人工项：中文 IME 输入（微软拼音）在提示词/记事本中的实机确认；真实 ComfyUI 生成链路（提交/进度/中断/输出）在原生界面的实机冒烟（本次仅验证了选项加载、连接状态、显存显示与 mock 集成测试）。
-   - 已知近似项见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-111）。
+   - 已知近似项见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-118）。
+   - 剩余功能缺口：P2-101 其余生成页签（多人 / 高修 / Anima / 三视图）未接入标签块与 lint 徽标（默认生图已接入）。
    - 发布：`scripts/build-exe.ps1 -SkipDistSync` → `ComfyUI-XYZ-Web.exe`；回滚：运行源项目 Go 版 exe。
 
 ---

@@ -162,7 +162,7 @@
 | P2-72 | LoRA 设置 API Base URL | 字段可编辑但保存时忽略并 toast 提示（本地服务固定 `/comfy` 反代），其余字段（示例图目录/LoRA 语法格式/模糊限制色/阈值/翻译 provider 与密钥）保存到 `/comfy/api/lm/settings` | 近似（记录） |
 | P2-73 | LoRA 触发词头部按钮 | 触发词面板头部按钮改为 `horizontal_wrapped` 左到右排列（不右对齐），避免窄卡片溢出 | 近似（记录） |
 | P2-74 | LoraChips 卡片式选择器 | 未替换现有生成页签的 LoRA 行编辑（默认/多人/高修/Anima/三视图仍用行编辑），LoRA 管理页提供 6 个插入按钮 | 近似（记录） |
-| P2-75 | LoraOperationModal 运维操作 | move/delete/bulk/duplicates/updates/doctor/download/civitai 拉取等运维操作无 UI 入口未迁移；已迁移列表/详情/示例图拉取/触发词读取·提取·保存/配方/重命名/设置 | 待补齐（记录） |
+| P2-75 | LoraOperationModal 运维操作 | TS 源码中 `LoraOperationModal` 仅以 `notifications` / `settings` 两种类型被打开（`App.tsx` 顶栏「通知」「设置」），其余 move/delete/bulk/duplicates/updates/doctor/download/translator/civitai 类型在 TS UI 中同样无入口（死代码）；Rust 已实现可达的 notifications（`modals::show_notifications`）与 settings（`screens::lora::settings_modal`），以及详情弹窗重命名/Civitai 同步/触发词/配方/示例图 | 对齐（TS 无入口） |
 | P2-76 | 外链图片与失败缓存 | `ensure_image` 支持 http(s) 外链（Civitai 预览等）；HTTP 404/400 记入 `failed_images` 不再重试，避免重试风暴 | 近似（记录） |
 | P2-77 | Anima 词库数据加载 | 原生端从内嵌 dist 直接解析 `data/anima/*.json`（不经 HTTP）；按视图/分区只保留当前所需子库，离开页签释放全部（manifest 除外），重新进入时重新解析；画廊只为当前页物化卡片，4 万画师用索引过滤/排序 | 近似（记录） |
 | P2-78 | Anima 画廊排序 | 名称排序用「小写字典序 + 原串」近似 `Intl.Collator("zh-Hans", {numeric:true})`（中文/数字混排顺序可能与浏览器略有差异）；热度排序与随机排序一致 | 近似（记录） |
@@ -188,7 +188,7 @@
 | P2-98 | 翻译 provider | MyMemory 直连 GET；百度改为直连 GET（`baidu_url` 用 `form_encode` 对齐 `URLSearchParams`，MD5 签名一致；前端 JSONP 的 10s 超时 / JSONP 网络错误文案改为 reqwest 20s 超时与网络错误串）；阿里云 POST `/proxy/aliyun/` 表单（`form_body` 对齐 `URLSearchParams`，HMAC-SHA1 签名与 node crypto 参考值一致）；翻译设置读 `default_tab.options.translation`（与 LoRA 设置共用，不读独立的 `comfyui_translation_settings`）；翻译失败用 toast 替代 alert | 近似（记录） |
 | P2-99 | 提示词侧栏 | 右侧 320px 覆盖层（`egui::Area` Foreground，不挤压主内容）；收藏 / 最近 / 模板 / 我的词条与编辑器共用同一份 `/api/prompts` 状态（每次修改立即 POST，409 对齐 revision）；删除确认用独立小浮层；「收藏当前正向 / 反向」按当前页签取提示词（anima-library / wardrobe / workbench 映射到 Anima，sheet / dataset 取角色描述与当前模型族负向，multi 取 globalPrompt） | 近似（记录） |
 | P2-100 | 通配符助手 | 词库列表来自 `state.wildcards`（启动时 `/xyz/wildcards` 解析），编辑 / 保存走 `/xyz/wildcards`（409 冲突 toast「词库已被其它窗口修改」）；保存后刷新文件并重建注册表；「插入多选」/「插入」写入编辑器当前编辑区（正 / 反向）；示例展开用当前毫秒做 seed | 近似（记录） |
-| P2-101 | 默认生图页签标签块 | 默认生图页签接入 `PromptTagBlocks` + `PromptLintBadge`（lint 上下文 LoRA 名取当前已选 LoRA、通配符名取 `state.wildcards` 键）；其余生成页签（多人 / 高修 / Anima / 三视图 / 数据集）暂未接入标签块与 lint 徽标 | 近似（记录） |
+| P2-101 | 生成页签标签块与 lint 徽标 | 默认生图页签已接入 `PromptTagBlocks` + `PromptLintBadge`（lint 上下文 LoRA 名取当前已选 LoRA、通配符名取 `state.wildcards` 键）；其余生成页签（多人 / 高修 / Anima / 三视图）暂未接入标签块与 lint 徽标（TS 通过共享 `BaseControls` 在所有生成页签渲染：高修/Anima 正反向均有标签块+lint，多人仅全局 prompt 有标签块+lint、反向仅 lint，三视图角色描述/画风/反向有标签块+lint）；数据集页签无提示词输入框 | 待补齐（记录） |
 | P2-102 | 造型台面板布局 | 固定高度两栏：左 400px（<1180px 340px）高级框 + 参数树内部滚动（头部粘顶）；右视图条 + 场景子页签 + 视图区内部滚动 + 结果区粘底（`Panel::bottom`，max 34% 高度）；工具条为 surface-alt 条 + 下边框（TS v6.7.0 起 `.wd-chars-toolbar/.wd-scenes-toolbar` 为 `position: static` 随内容滚动，原生端固定在滚动区外，视觉等价且不遮挡首排卡片）；视图条提示在窄宽隐藏 | 近似（记录） |
 | P2-103 | 造型台缩略图 | 独立 32 MB `TextureCache`（`WARDROBE_THUMB_BUDGET`），仅请求与可视区相交（外扩 240px）的卡片缩略图；角色 160×160 cover，场景/服装 247×440 contain 居中（场景按画幅估算竖/横，`both` 按竖图）；缺图/失败显示占位不重试 | 近似（记录） |
 | P2-104 | 造型台角色库 | 卡片 `minmax(112px, 1fr)`、收藏/服装按钮 hover 或激活时显示（TS `opacity: 0` → hover）、官方套数角标胶囊；搜索框无内嵌放大镜图标；「加载更多」居中；收藏作品条 / 已选栏 / 计数右对齐 | 近似（记录） |
@@ -199,6 +199,13 @@
 | P2-109 | 造型台生图与连抽 | 一键生图 / 连抽走 `spawn_generation` + `handle_wardrobe_gen_event`（连抽每轮 `random_seed()` 重抽、`loop_done/loop_total`、停止 POST `/comfy/api/interrupt`）；「去 Anima 生图」切到 Anima 页签；「工作台」按 `lastResult.slots` 或 `split_wardrobe_to_workbench` 拆桶，占用时确认；「图片管理」GET `/xyz/images/service` 后 `?dir=造型台` 系统浏览器打开 | 近似（记录） |
 | P2-110 | 造型台截图钩子 | `XYZ_SHOTS_WARDROBE_RUN=1`（数据加载后自动抽一次）、`XYZ_SHOTS_WARDROBE_MODAL=settings|lora|dryskin|gallery|lora-picker|outfit`；截图等待 `pending_thumbs` 清空（上限 240 帧） | 近似（记录） |
 | P2-111 | LoRA 卡片预览懒加载 | LoRA 管理卡片预览图仅对与可视区相交（外扩 240px）的卡片调用 `ensure_image`（此前 100 张卡片一次全载，450×806 预览图使 LoRA 页 Private 达 336 MB；改后 157.9 MB）；截图等待 `lora_tab.loaded_once && !loading` | 近似（记录） |
+| P2-112 | 任务队列面板 | 顶栏「队列」打开 `ModalKind::Queue`（`modals::show_queue`，宽 460）：头行 `ListOrdered` + 「运行中 N · 等待 M」+ loading spinner + 右对齐「清空等待队列」ghost 按钮（busy 或 pending 空时禁用）；空队列显示「队列为空」；运行中项 accent_soft 圆角条 + spinner + prompt_id 前 8 位 mono + 右对齐「当前任务 · 运行中」/「运行中」（对比 `state.progress.prompt_id`）；等待中项 surface_alt 圆角条 + 序号 + prompt_id 前 8 位 + 右对齐「移除」ghost 按钮；底部「关闭」。打开期间 4s 轮询 `/comfy/api/queue`（`tick_queue_panel`），解析 `queue_running`/`queue_pending` 的 `[number, prompt_id, ...]`；移除 `DELETE /comfy/api/queue` `{"delete":[id]}`（代理转 POST）；清空 `POST /comfy/api/queue` `{"queue_running":[],"queue_pending":[]}`（代理转 `{"clear":true}`）；成功 toast「已从队列移除」/「队列已清空」并立即刷新，失败 toast「队列操作失败」；截图钩子 `XYZ_SHOTS_MODAL=queue`（种子 1 运行中 + 2 等待中，不轮询真实队列） | 近似（记录） |
+| P2-113 | 文字特效页签底部按钮 | 底部 4 个等宽按钮（`button_sized_w` 固定宽度、内容居中，铺满页签宽度）：默认生图（`start_default_generation`，运行中禁用显示「生成中…」）、多人（`start_multi_generation_with_text`：克隆多人参数并注入 `default_tab.params.draw_text` 后 `build_multi_prompt` 提交）、高清（`start_highres_generation_with_text`：克隆高清参数并注入 `default_tab.params.draw_text` 后 `build_highres_prompt` 提交，运行中禁用）、Anima（`start_anima_generation`）；删除原「尚未迁移」toast 与未用 `TextTabState::flash` | 近似（记录） |
+| P2-114 | 转盘四目标应用 | `apply_wheel_prompt` 支持四目标：`multi` 写 `multi_tab.params.global_prompt`，`highres`/`anima`/`default` 写各自 `base.positive_prompt`；均用 `xyz_core::wheel::append_prompt_dedup` 去重追加 + 对应 `persist_*_params` + toast「转盘结果已应用」（`已追加 N 个词条到 {label} 正向提示词`） | 近似（记录） |
+| P2-115 | 默认生图「送到高修」 | `send_default_to_highres`：复制默认生图的正向/反向提示词与 LoRA 列表到高清修复 `base`，持久化 `comfyui_highres_params` 并切到高清修复页签（对齐 TS `sendDefaultToHighres`）；移除原「送到高修将在 S2.6 迁移」占位提示 | 近似（记录） |
+| P2-116 | Anima 生成注入文字特效 | `start_anima_generation` 克隆 Anima 参数并注入 `default_tab.params.draw_text` 后 `build_anima_prompt`（对齐 TS `runAnimaGeneration` 的 `{ ...params.animaParams, drawText: params.defaultParams.drawText }`；Anima 页签按钮与文字特效页签「Anima」按钮共用） | 近似（记录） |
+| P2-117 | 全局快捷键 | Ctrl/Cmd+Enter（不带 Shift）按当前页签提交：default/multi/highres/anima/sheet（dataset 不接，对齐 TS `runCurrentTab`）；Ctrl/Cmd+S 在 default/multi/highres/anima 打开保存预设弹窗（清空草稿 + `PresetModal::Save`，对齐 TS `dsh:save-preset`）；数字键 1–9 切页签（输入框内不抢） | 近似（记录） |
+| P2-118 | 固定宽度按钮变体 | `xyz_ui::widgets::button_sized_w(ui, cx, kind, size, label, icon, enabled, width)`：`width > 0` 时固定宽度、内容居中，`button_sized` 委托为 `width = 0`（按内容定宽）；文字特效页签四按钮等宽铺满 | 近似（记录） |
 
 ## 4. 工程备注
 

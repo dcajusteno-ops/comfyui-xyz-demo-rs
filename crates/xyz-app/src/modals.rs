@@ -1153,6 +1153,173 @@ pub fn show_welcome(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool
     false
 }
 
+/// 任务队列面板（`QueuePanel.tsx`）：运行中 / 等待中列表，移除 pending、清空等待队列。
+pub fn show_queue(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool {
+    let theme = cx.theme.clone();
+    let mut close = false;
+    let running = state.queue_panel.running.clone();
+    let pending = state.queue_panel.pending.clone();
+    let loading = state.queue_panel.loading;
+    let busy = state.queue_panel.busy;
+    let loaded = state.queue_panel.loaded;
+    let current_id = state.progress.prompt_id.clone();
+    let mut remove: Option<String> = None;
+    let mut clear = false;
+    let (outcome, _) = modal(
+        ctx,
+        cx,
+        Id::unique("queue-modal"),
+        "任务队列",
+        460.0,
+        |ui, cx: &mut UiCtx| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                cx.icon(ui, "ListOrdered", icon_rect, theme.muted());
+                ui.label(
+                    egui::RichText::new(format!(
+                        "运行中 {} · 等待 {}",
+                        running.len(),
+                        pending.len()
+                    ))
+                    .font(fonts::regular(13.0))
+                    .color(theme.muted()),
+                );
+                if loading {
+                    ui.add(egui::Spinner::new().size(13.0));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Ghost,
+                        ButtonSize::Sm,
+                        "清空等待队列",
+                        Some("Trash2"),
+                        !busy && !pending.is_empty(),
+                    )
+                    .on_hover_text("清空全部等待中的任务（不影响当前运行）")
+                    .clicked()
+                    {
+                        clear = true;
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            if loaded && running.is_empty() && pending.is_empty() {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(20.0);
+                    muted_label(ui, &theme, "队列为空");
+                    ui.add_space(20.0);
+                });
+            }
+            for (prompt_id, _) in &running {
+                let (rect, _) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::hover());
+                let painter = ui.painter().clone();
+                rounded_rect(
+                    &painter,
+                    rect,
+                    8,
+                    theme.accent_soft(),
+                    Some(Stroke::new(1.0, theme.border())),
+                );
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect.shrink2(Vec2::new(10.0, 8.0)))
+                        .layout(Layout::left_to_right(Align::Center)),
+                );
+                child.spacing_mut().item_spacing.x = 8.0;
+                child.add(egui::Spinner::new().size(14.0));
+                child.label(
+                    egui::RichText::new(short_prompt_id(prompt_id))
+                        .font(fonts::mono(12.0))
+                        .color(theme.text()),
+                );
+                child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let is_current = current_id.as_deref() == Some(prompt_id.as_str());
+                    ui.label(
+                        egui::RichText::new(if is_current {
+                            "当前任务 · 运行中"
+                        } else {
+                            "运行中"
+                        })
+                        .font(fonts::regular(12.0))
+                        .color(theme.muted()),
+                    );
+                });
+                ui.add_space(6.0);
+            }
+            for (index, (prompt_id, _)) in pending.iter().enumerate() {
+                let (rect, _) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::hover());
+                let painter = ui.painter().clone();
+                rounded_rect(
+                    &painter,
+                    rect,
+                    8,
+                    theme.surface_alt(),
+                    Some(Stroke::new(1.0, theme.border())),
+                );
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect.shrink2(Vec2::new(10.0, 6.0)))
+                        .layout(Layout::left_to_right(Align::Center)),
+                );
+                child.spacing_mut().item_spacing.x = 8.0;
+                let (num_rect, _) =
+                    child.allocate_exact_size(Vec2::new(16.0, 20.0), Sense::hover());
+                child.painter().text(
+                    num_rect.center(),
+                    Align2::CENTER_CENTER,
+                    format!("{}", index + 1),
+                    fonts::regular(12.0),
+                    theme.muted(),
+                );
+                child.label(
+                    egui::RichText::new(short_prompt_id(prompt_id))
+                        .font(fonts::mono(12.0))
+                        .color(theme.text()),
+                );
+                child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Ghost,
+                        ButtonSize::Sm,
+                        "移除",
+                        Some("X"),
+                        !busy,
+                    )
+                    .on_hover_text("从队列移除该任务")
+                    .clicked()
+                    {
+                        remove = Some(prompt_id.clone());
+                    }
+                });
+                ui.add_space(6.0);
+            }
+            modal_actions(ui, |ui| {
+                if button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked() {
+                    close = true;
+                }
+            });
+        },
+    );
+    if let Some(id) = remove {
+        state.queue_panel_remove(ctx, &id);
+    }
+    if clear {
+        state.queue_panel_clear(ctx);
+    }
+    close || outcome.closed || !outcome.open
+}
+
+fn short_prompt_id(prompt_id: &str) -> String {
+    prompt_id.chars().take(8).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

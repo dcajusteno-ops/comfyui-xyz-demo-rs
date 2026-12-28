@@ -309,6 +309,22 @@ pub enum AppEvent {
         result: Result<ColorImage, String>,
     },
     WardrobeImageService(Result<String, String>),
+    QueuePanel(Result<Value, String>),
+    QueueAction {
+        message: String,
+        result: Result<Value, String>,
+    },
+}
+
+/// 任务队列面板状态（`QueuePanel.tsx`：4s 轮询 `/api/queue`，运行中 / 等待中，移除 pending、清空等待队列）。
+#[derive(Debug, Clone, Default)]
+pub struct QueuePanelState {
+    pub loading: bool,
+    pub busy: bool,
+    pub running: Vec<(String, i64)>,
+    pub pending: Vec<(String, i64)>,
+    pub last_poll: f64,
+    pub loaded: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -367,6 +383,7 @@ pub struct AppState {
     pub workbench_confirm: Option<WorkbenchConfirm>,
     pub wardrobe_state: Option<Value>,
     pub wardrobe: WardrobeState,
+    pub queue_panel: QueuePanelState,
     pub dataset_tab: DatasetTabState,
     pub prompt: PromptState,
     pub noobai: NoobaiState,
@@ -374,6 +391,33 @@ pub struct AppState {
     pub modals: ModalsState,
     pub notification_log: Vec<NotificationRecord>,
     pub pending_welcome: bool,
+}
+
+pub type QueueEntry = (String, i64);
+
+/// 解析 `/comfy/api/queue` 响应：`queue_running` / `queue_pending` 的每项为 `[number, prompt_id, ...]`。
+pub fn parse_queue_panel(value: &Value) -> (Vec<QueueEntry>, Vec<QueueEntry>) {
+    let parse = |key: &str| -> Vec<QueueEntry> {
+        value
+            .get(key)
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|entry| {
+                        let arr = entry.as_array()?;
+                        let number = arr.first().and_then(Value::as_i64).unwrap_or(0);
+                        let id = arr.get(1).and_then(Value::as_str).unwrap_or("");
+                        if id.is_empty() {
+                            None
+                        } else {
+                            Some((id.to_owned(), number))
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    (parse("queue_running"), parse("queue_pending"))
 }
 
 impl AppState {
@@ -433,6 +477,7 @@ impl AppState {
             workbench_confirm: None,
             wardrobe_state: None,
             wardrobe: WardrobeState::default(),
+            queue_panel: QueuePanelState::default(),
             dataset_tab: DatasetTabState::default(),
             prompt: PromptState::default(),
             noobai: NoobaiState::default(),
@@ -719,6 +764,17 @@ impl AppState {
         }
     }
 
+    /// 默认生图「送到高修」：复制正向/反向提示词与 LoRA 列表到高清修复并切页（对齐 `sendDefaultToHighres`）。
+    pub fn send_default_to_highres(&mut self, ctx: &Context) {
+        self.highres_tab.params.base.positive_prompt =
+            self.default_tab.params.positive_prompt.clone();
+        self.highres_tab.params.base.negative_prompt =
+            self.default_tab.params.negative_prompt.clone();
+        self.highres_tab.params.base.loras = self.default_tab.params.loras.clone();
+        self.persist_highres_params();
+        self.switch_tab(ctx, TabId::Highres);
+    }
+
     pub fn persist_highres_params(&mut self) {
         if let Ok(value) = serde_json::to_value(&self.highres_tab.params) {
             self.persist(HIGHRES_PARAMS_KEY, value);
@@ -837,7 +893,8 @@ impl AppState {
         if self.progress.running {
             return;
         }
-        let params = self.anima_tab.params.clone();
+        let mut params = self.anima_tab.params.clone();
+        params.base.draw_text = self.default_tab.params.draw_text.clone();
         let prompt = xyz_core::workflow::build_anima_prompt(
             &params,
             &BTreeMap::new(),
@@ -871,6 +928,64 @@ impl AppState {
         let params = self.multi_tab.params.clone();
         let prompt = xyz_core::workflow::build_multi_prompt(&params, &self.wildcards);
         let meta = multi_screen::multi_job_meta(&params);
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "已进入队列".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    /// 文字特效页签「多人」：把文字特效配置注入多人参数后提交（对齐 `runTextMulti`）。
+    pub fn start_multi_generation_with_text(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let mut params = self.multi_tab.params.clone();
+        params.base.draw_text = self.default_tab.params.draw_text.clone();
+        let prompt = xyz_core::workflow::build_multi_prompt(&params, &self.wildcards);
+        let meta = multi_screen::multi_job_meta(&params);
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "已进入队列".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    /// 文字特效页签「高清」：把文字特效配置注入高清参数后提交（对齐 `runTextHighres`）。
+    pub fn start_highres_generation_with_text(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let mut params = self.highres_tab.params.clone();
+        params.base.draw_text = self.default_tab.params.draw_text.clone();
+        let prompt = xyz_core::workflow::build_highres_prompt(&params, &self.wildcards);
+        let meta = highres_screen::highres_job_meta(&params);
         self.progress = ProgressState {
             running: true,
             value: 0.0,
@@ -1253,6 +1368,18 @@ impl AppState {
                 loading: false,
             },
         );
+    }
+
+    /// 截图种子：任务队列弹窗（`XYZ_SHOTS_MODAL=queue`），避免截图期间轮询真实 ComfyUI 队列。
+    pub fn seed_queue_panel_for_shots(&mut self) {
+        self.queue_panel.running = vec![("8f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8".to_owned(), 0)];
+        self.queue_panel.pending = vec![
+            ("1a2b3c4d-5e6f-7081-92a3-b4c5d6e7f809".to_owned(), 1),
+            ("9f8e7d6c-5b4a-3928-1706-f5e4d3c2b1a0".to_owned(), 2),
+        ];
+        self.queue_panel.loaded = true;
+        self.queue_panel.loading = false;
+        self.queue_panel.last_poll = 1e12;
     }
 
     pub fn seed_mobile_tasks_for_shots(&mut self) {
@@ -2064,7 +2191,97 @@ impl AppState {
         self.persist_wheel();
     }
 
-    /// 应用转盘结果：追加到目标模板正向提示词（去重）；非默认模板尚未迁移时给出提示。
+    /// 任务队列面板（`QueuePanel.tsx`）：打开期间 4s 轮询 `/comfy/api/queue`。
+    pub fn tick_queue_panel(&mut self, ctx: &Context, now: f64) {
+        if self.queue_panel.loading {
+            return;
+        }
+        if !self.queue_panel.loaded || now - self.queue_panel.last_poll >= 4.0 {
+            self.queue_panel.last_poll = now;
+            self.queue_panel_refresh(ctx);
+        }
+    }
+
+    pub fn queue_panel_refresh(&mut self, ctx: &Context) {
+        if self.queue_panel.loading {
+            return;
+        }
+        self.queue_panel.loading = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = api.get_json("/comfy/api/queue");
+            let _ = tx.send(AppEvent::QueuePanel(result));
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn queue_panel_remove(&mut self, ctx: &Context, prompt_id: &str) {
+        if self.queue_panel.busy {
+            return;
+        }
+        self.queue_panel.busy = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let body = json!({ "delete": [prompt_id] });
+        std::thread::spawn(move || {
+            let result = api.delete_json("/comfy/api/queue", &body);
+            let _ = tx.send(AppEvent::QueueAction {
+                message: "已从队列移除".to_owned(),
+                result,
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn queue_panel_clear(&mut self, ctx: &Context) {
+        if self.queue_panel.busy {
+            return;
+        }
+        self.queue_panel.busy = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let body = json!({ "queue_running": [], "queue_pending": [] });
+        std::thread::spawn(move || {
+            let result = api.post_json("/comfy/api/queue", &body);
+            let _ = tx.send(AppEvent::QueueAction {
+                message: "队列已清空".to_owned(),
+                result,
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    fn handle_queue_panel_event(&mut self, ctx: &Context, event: AppEvent, now: f64) {
+        match event {
+            AppEvent::QueuePanel(result) => {
+                self.queue_panel.loading = false;
+                self.queue_panel.loaded = true;
+                if let Ok(value) = result {
+                    let (running, pending) = parse_queue_panel(&value);
+                    self.queue_panel.running = running;
+                    self.queue_panel.pending = pending;
+                }
+            }
+            AppEvent::QueueAction { message, result } => {
+                self.queue_panel.busy = false;
+                match result {
+                    Ok(_) => {
+                        self.push_toast(ToastKind::Success, &message, String::new(), now);
+                        self.queue_panel.last_poll = 0.0;
+                        self.queue_panel_refresh(ctx);
+                    }
+                    Err(err) => self.push_toast(ToastKind::Error, "队列操作失败", err, now),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// 应用转盘结果：追加到目标模板正向提示词（去重；多人写 globalPrompt，其余写 base.positivePrompt）。
     pub fn apply_wheel_prompt(&mut self, now: f64) {
         let tags: Vec<String> =
             xyz_core::wheel::collect_result_tags(&self.wheel.results, &self.wheel.sectors)
@@ -2082,25 +2299,38 @@ impl AppState {
             .find(|(id, _)| *id == target)
             .map(|(_, l)| *l)
             .unwrap_or("默认生图");
-        if target == "default" {
-            let current = self.default_tab.params.positive_prompt.clone();
-            self.default_tab.params.positive_prompt =
-                xyz_core::wheel::append_prompt_dedup(&current, &text);
-            self.persist_default_params();
-            self.push_toast(
-                ToastKind::Success,
-                "转盘结果已应用",
-                format!("已追加 {} 个词条到 {label} 正向提示词", tags.len()),
-                now,
-            );
-        } else {
-            self.push_toast(
-                ToastKind::Warning,
-                "目标模板尚未迁移",
-                format!("{label} 页签将在后续切片迁移；当前仅支持应用到默认生图"),
-                now,
-            );
+        match target.as_str() {
+            "multi" => {
+                let current = self.multi_tab.params.global_prompt.clone();
+                self.multi_tab.params.global_prompt =
+                    xyz_core::wheel::append_prompt_dedup(&current, &text);
+                self.persist_multi_params();
+            }
+            "highres" => {
+                let current = self.highres_tab.params.base.positive_prompt.clone();
+                self.highres_tab.params.base.positive_prompt =
+                    xyz_core::wheel::append_prompt_dedup(&current, &text);
+                self.persist_highres_params();
+            }
+            "anima" => {
+                let current = self.anima_tab.params.base.positive_prompt.clone();
+                self.anima_tab.params.base.positive_prompt =
+                    xyz_core::wheel::append_prompt_dedup(&current, &text);
+                self.persist_anima_params();
+            }
+            _ => {
+                let current = self.default_tab.params.positive_prompt.clone();
+                self.default_tab.params.positive_prompt =
+                    xyz_core::wheel::append_prompt_dedup(&current, &text);
+                self.persist_default_params();
+            }
         }
+        self.push_toast(
+            ToastKind::Success,
+            "转盘结果已应用",
+            format!("已追加 {} 个词条到 {label} 正向提示词", tags.len()),
+            now,
+        );
     }
 
     fn handle_notes_loaded(&mut self, result: Result<Value, String>, now: f64) {
@@ -2992,6 +3222,9 @@ impl AppState {
             event @ (AppEvent::WardrobeData(_)
             | AppEvent::WardrobeThumb { .. }
             | AppEvent::WardrobeImageService(_)) => self.handle_wardrobe_event(ctx, event, now),
+            event @ (AppEvent::QueuePanel(_) | AppEvent::QueueAction { .. }) => {
+                self.handle_queue_panel_event(ctx, event, now)
+            }
             AppEvent::Wildcards(map) => self.wildcards = map,
             AppEvent::NotesLoaded(result) => self.handle_notes_loaded(result, now),
             AppEvent::NotesSaved {
@@ -4689,5 +4922,192 @@ mod xyz_tests {
         assert!(state.lora_is_revealed("/comfy/api/lm/previews?path=x.png"));
         state.lora_toggle_reveal("/comfy/api/lm/previews?path=x.png");
         assert!(!state.lora_is_revealed("/comfy/api/lm/previews?path=x.png"));
+    }
+
+    #[test]
+    fn parse_queue_panel_reads_running_and_pending() {
+        let value = json!({
+            "queue_running": [[0, "run-1234-5678", {"prompt": {}}, {}, ["9"]]],
+            "queue_pending": [
+                [1, "pend-aaaa-bbbb", {}, {}, ["10"]],
+                [2, "pend-cccc-dddd", {}, {}, ["11"]],
+                [3, "", {}, {}, ["12"]],
+                "garbage"
+            ]
+        });
+        let (running, pending) = parse_queue_panel(&value);
+        assert_eq!(running, vec![("run-1234-5678".to_owned(), 0)]);
+        assert_eq!(
+            pending,
+            vec![
+                ("pend-aaaa-bbbb".to_owned(), 1),
+                ("pend-cccc-dddd".to_owned(), 2)
+            ]
+        );
+        let (running, pending) = parse_queue_panel(&json!({}));
+        assert!(running.is_empty());
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn queue_panel_events_update_state_and_toast() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.queue_panel.loading = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::QueuePanel(Ok(json!({
+                "queue_running": [[0, "run-1", {}, {}, []]],
+                "queue_pending": [[1, "pend-1", {}, {}, []]]
+            }))),
+            10.0,
+        );
+        assert!(!state.queue_panel.loading);
+        assert!(state.queue_panel.loaded);
+        assert_eq!(state.queue_panel.running.len(), 1);
+        assert_eq!(state.queue_panel.pending.len(), 1);
+
+        state.queue_panel.busy = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::QueueAction {
+                message: "已从队列移除".to_owned(),
+                result: Ok(json!({"ok": true})),
+            },
+            11.0,
+        );
+        assert!(!state.queue_panel.busy);
+        assert_eq!(
+            state
+                .notification_log
+                .first()
+                .map(|t| (t.kind, t.title.as_str(), t.message.as_str())),
+            Some((ToastKind::Success, "已从队列移除", ""))
+        );
+
+        state.queue_panel.busy = true;
+        state.handle_event(
+            &ctx,
+            AppEvent::QueueAction {
+                message: "队列已清空".to_owned(),
+                result: Err("boom".to_owned()),
+            },
+            12.0,
+        );
+        assert!(!state.queue_panel.busy);
+        assert_eq!(
+            state
+                .notification_log
+                .first()
+                .map(|t| (t.kind, t.title.as_str(), t.message.as_str())),
+            Some((ToastKind::Error, "队列操作失败", "boom"))
+        );
+    }
+
+    #[test]
+    fn apply_wheel_prompt_targets_four_prompts() {
+        let mut state = test_state();
+        state.wheel.sectors = vec![
+            xyz_core::wheel::WheelSector {
+                id: "s1".to_owned(),
+                label: "角色".to_owned(),
+                categories: Vec::new(),
+                extra_tags: Vec::new(),
+                enabled: true,
+                allow_r18: false,
+            },
+            xyz_core::wheel::WheelSector {
+                id: "s2".to_owned(),
+                label: "场景".to_owned(),
+                categories: Vec::new(),
+                extra_tags: Vec::new(),
+                enabled: true,
+                allow_r18: false,
+            },
+        ];
+        let tag = |text: &str| xyz_core::wheel::PromptRecord {
+            text_en: text.to_owned(),
+            text_zh: None,
+            category: None,
+            scope: None,
+        };
+        state.wheel.results.insert(
+            "s1".to_owned(),
+            xyz_core::wheel::SectorResult {
+                sector_id: "s1".to_owned(),
+                tag: tag("1girl"),
+                locked: false,
+                at: 1,
+            },
+        );
+        state.wheel.results.insert(
+            "s2".to_owned(),
+            xyz_core::wheel::SectorResult {
+                sector_id: "s2".to_owned(),
+                tag: tag("beach"),
+                locked: false,
+                at: 1,
+            },
+        );
+
+        state.default_tab.params.positive_prompt = "masterpiece".to_owned();
+        state.wheel.target = "default".to_owned();
+        state.apply_wheel_prompt(20.0);
+        assert_eq!(
+            state.default_tab.params.positive_prompt,
+            "masterpiece, 1girl, beach"
+        );
+        assert!(state.pending_writes.contains_key("comfyui_default_params"));
+
+        state.multi_tab.params.global_prompt = "global".to_owned();
+        state.wheel.target = "multi".to_owned();
+        state.apply_wheel_prompt(21.0);
+        assert_eq!(state.multi_tab.params.global_prompt, "global, 1girl, beach");
+        assert!(state.pending_writes.contains_key("comfyui_multi_params"));
+
+        state.highres_tab.params.base.positive_prompt = "1girl".to_owned();
+        state.wheel.target = "highres".to_owned();
+        state.apply_wheel_prompt(22.0);
+        assert_eq!(
+            state.highres_tab.params.base.positive_prompt,
+            "1girl, beach"
+        );
+        assert!(state.pending_writes.contains_key("comfyui_highres_params"));
+
+        state.anima_tab.params.base.positive_prompt = String::new();
+        state.wheel.target = "anima".to_owned();
+        state.apply_wheel_prompt(23.0);
+        assert_eq!(state.anima_tab.params.base.positive_prompt, "1girl, beach");
+        assert!(state.pending_writes.contains_key("comfyui_anima_params"));
+        assert_eq!(
+            state
+                .notification_log
+                .first()
+                .map(|t| (t.title.as_str(), t.message.as_str())),
+            Some(("转盘结果已应用", "已追加 2 个词条到 Anima 生图 正向提示词"))
+        );
+    }
+
+    #[test]
+    fn send_default_to_highres_copies_prompts_and_loras() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.default_tab.params.positive_prompt = "1girl, beach".to_owned();
+        state.default_tab.params.negative_prompt = "lowres".to_owned();
+        state.default_tab.params.loras = vec![xyz_core::workflow::LoraSelection::new("a", 0.8)];
+        state.highres_tab.params.base.positive_prompt = "old".to_owned();
+        state.highres_tab.params.base.negative_prompt = "old-neg".to_owned();
+        state.highres_tab.params.base.loras =
+            vec![xyz_core::workflow::LoraSelection::new("b", 1.0)];
+        state.send_default_to_highres(&ctx);
+        assert_eq!(
+            state.highres_tab.params.base.positive_prompt,
+            "1girl, beach"
+        );
+        assert_eq!(state.highres_tab.params.base.negative_prompt, "lowres");
+        assert_eq!(state.highres_tab.params.base.loras.len(), 1);
+        assert_eq!(state.highres_tab.params.base.loras[0].name, "a");
+        assert!(state.pending_writes.contains_key("comfyui_highres_params"));
+        assert_eq!(state.active_tab, TabId::Highres);
     }
 }

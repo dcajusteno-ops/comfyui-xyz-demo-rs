@@ -107,6 +107,21 @@ pub fn button_sized(
     icon: Option<&str>,
     enabled: bool,
 ) -> Response {
+    button_sized_w(ui, cx, kind, size, label, icon, enabled, 0.0)
+}
+
+/// 绘制一个按钮；`width > 0` 时固定宽度（内容居中），否则按内容定宽。
+#[allow(clippy::too_many_arguments)]
+pub fn button_sized_w(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    kind: ButtonKind,
+    size: ButtonSize,
+    label: &str,
+    icon: Option<&str>,
+    enabled: bool,
+    width: f32,
+) -> Response {
     let height = match size {
         ButtonSize::Sm => BTN_HEIGHT_SM,
         ButtonSize::Md => BTN_HEIGHT,
@@ -130,7 +145,11 @@ pub fn button_sized(
         ButtonSize::Sm => 10.0,
         ButtonSize::Md => 14.0,
     };
-    let width = (pad * 2.0 + icon_w + gap + text_w).max(height);
+    let width = if width > 0.0 {
+        width
+    } else {
+        (pad * 2.0 + icon_w + gap + text_w).max(height)
+    };
     let sense = if enabled {
         Sense::click()
     } else {
