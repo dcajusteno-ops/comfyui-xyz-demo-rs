@@ -9,8 +9,8 @@ use xyz_core::wardrobe::outfit_triplet::OUTFIT_FIELDS;
 use xyz_core::wardrobe::{Character, OutfitSet};
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, modal, modal_actions, muted_label, rounded_rect, select,
-    text_area, text_input, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized, checkbox, modal, modal_actions, muted_label, rounded_image, rounded_rect,
+    select, text_area, text_input, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::screens::wardrobe::{OutfitDialogState, WardrobeState};
@@ -386,9 +386,16 @@ pub fn character_library(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) -> b
                                         let tint = egui::Color32::from_white_alpha(
                                             (255.0 * opacity) as u8,
                                         );
-                                        painter.image(
+                                        rounded_image(
+                                            &painter,
                                             tex.id(),
                                             thumb_rect,
+                                            egui::CornerRadius {
+                                                nw: 7,
+                                                ne: 7,
+                                                sw: 0,
+                                                se: 0,
+                                            },
                                             Rect::from_min_max(
                                                 egui::pos2(u0, v0),
                                                 egui::pos2(u1, v1),
@@ -879,11 +886,19 @@ pub fn outfit_dialog(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f
                                 edited = true;
                             }
                         } else {
-                            ui.add_enabled(
-                                false,
+                            ui.add(
                                 egui::TextEdit::singleline(&mut editing.id)
                                     .desired_width(150.0)
-                                    .font(fonts::regular(13.0)),
+                                    .font(fonts::regular(13.0))
+                                    .text_color(theme.muted())
+                                    .frame(
+                                        egui::Frame::new()
+                                            .fill(theme.surface_alt())
+                                            .stroke(Stroke::new(1.0, theme.border()))
+                                            .corner_radius(egui::CornerRadius::same(8))
+                                            .inner_margin(egui::Margin::symmetric(10, 8)),
+                                    )
+                                    .interactive(false),
                             );
                         }
                     });

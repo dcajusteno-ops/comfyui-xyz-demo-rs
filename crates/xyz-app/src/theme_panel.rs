@@ -15,7 +15,8 @@ use xyz_ui::theme::{
 use xyz_ui::tokens::{Theme, ThemeBase};
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, ellipsize, icon_button, modal, modal_actions,
-    muted_label, rounded_rect, select, slider_f32, text_input, ButtonKind, ButtonSize, UiCtx,
+    muted_label, rounded_image, rounded_rect, select, slider_f32, text_input, ButtonKind,
+    ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -995,9 +996,11 @@ fn wallpaper_tab(
                     .min(1.0);
                 let draw = Vec2::new(size.x * scale, size.y * scale);
                 let img_rect = Rect::from_center_size(rect.center(), draw);
-                painter.image(
+                rounded_image(
+                    &painter,
                     texture.id(),
                     img_rect,
+                    egui::CornerRadius::same(8),
                     Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     Color32::WHITE,
                 );

@@ -18,8 +18,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, field, modal, modal_actions, muted_label,
-    number_input, pill, rounded_rect, select, select_str, text_input, ButtonKind, ButtonSize,
-    UiCtx,
+    number_input, pill, rounded_image, rounded_rect, select, select_str, text_input, ButtonKind,
+    ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -1561,13 +1561,13 @@ fn task_card(
                 rounded_rect(ui.painter(), thumb_rect, 6, theme.surface(), None);
                 if let Some(tex) = &texture {
                     let size = tex.resolution_vec2();
-                    let scale = (44.0 / size.x).max(44.0 / size.y);
-                    let dest = Rect::from_center_size(thumb_rect.center(), size * scale);
-                    let clip = ui.painter().with_clip_rect(thumb_rect);
-                    clip.image(
+                    let (u0, v0, u1, v1) = cover_uv(size, thumb_rect.size());
+                    rounded_image(
+                        ui.painter(),
                         tex.id(),
-                        dest,
-                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        thumb_rect,
+                        egui::CornerRadius::same(6),
+                        Rect::from_min_max(Pos2::new(u0, v0), Pos2::new(u1, v1)),
                         Color32::WHITE,
                     );
                 }
@@ -1925,6 +1925,22 @@ fn confirm_clear_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                 state.tagging_tab.confirm_clear = false;
             }
         }
+    }
+}
+
+fn cover_uv(image: Vec2, rect: Vec2) -> (f32, f32, f32, f32) {
+    if image.x <= 0.0 || image.y <= 0.0 || rect.x <= 0.0 || rect.y <= 0.0 {
+        return (0.0, 0.0, 1.0, 1.0);
+    }
+    let img_aspect = image.x / image.y;
+    let rect_aspect = rect.x / rect.y;
+    if img_aspect > rect_aspect {
+        let frac = (rect_aspect / img_aspect).clamp(0.0, 1.0);
+        let u0 = (1.0 - frac) / 2.0;
+        (u0, 0.0, u0 + frac, 1.0)
+    } else {
+        let frac = (img_aspect / rect_aspect).clamp(0.0, 1.0);
+        (0.0, 0.0, 1.0, frac)
     }
 }
 

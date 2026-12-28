@@ -71,6 +71,16 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 - **LoRA 管理**：视口 ≤1120 逻辑宽折叠为单列（文件夹侧栏整宽置顶 220 高 + 筛选 / 卡片区在下）。
 - **弹窗高度**：主题面板 / 提示词编辑器 / 通配符助手 / 欢迎弹窗按窗口高度钳制滚动区，底部按钮不再被裁掉；主题配色字段改 2 列网格。
 
+### 用户反馈修复 + NoobAI 原生页面（S3.8）
+
+- **图片圆角**：新增 `xyz_ui::widgets::rounded_image`（三角扇 mesh + 每顶点 UV + 每角半径），替换 12 处卡片 / 预览封面（Anima 词库画廊 / 随机结果 / Danbooru 预览、LoRA 卡片与详情、造型台角色 / 服装 / 场景 / 最近生成 / 结果网格、数据集结果、图片识别、记事本、主题壁纸、文字特效手写预览、输出面板预览）。
+- **画廊卡片等高**：Anima 词库画廊按行取最大正文高度（`gallery_body_h`），同行卡片不再高低不齐。
+- **文本框样式**：工作台画师搜索框与词库搜索框的 TextEdit 加 `Frame::NONE`（修复双边框）；数据集轴词池、三视图只读预览 / 禁用图片名、造型台禁用 id 改为标准 input frame。
+- **Anima 生图 400 修复**：模型名按 basename 回退匹配（`match_option` / `normalize_model_stack` / `normalize_name`），旧数据只存 `silvermoonmixAnima_v2329BTurbo.safetensors` 时自动归一化为 ComfyUI 选项 `anima\silvermoonmixAnima_v2329BTurbo.safetensors`；Anima / 三视图 / 数据集 / 造型台生成入口统一归一化。真实 ComfyUI 0.50.0 实测 Anima 1024×1536 / 8 步生成成功。
+- **LoRA 卡片式选择器**：新增 `screens/lora_chips.rs`（对齐 TS `LoraChips`）：网格 `minmax(300px, 1fr)`、100 高卡片、97×97 预览圆角 8、名称 / 复选 / 移除 / 强度滑杆（-2..2 step 0.05，同步 clip）/ 数值框、悬停拖拽重排、点击预览打开全局详情、NSFW 遮罩 + Show、视频占位、空态虚线框；「添加 LoRA」改为打开简易 LoRA 管理器弹窗（搜索 + 列表 + 添加）；替换默认 / 多人 / 高修 / Anima / 三视图 / 数据集 / 造型台的 LoRA 行编辑。
+- **通知自动关闭**：`ToastStack::render` 开头调用 `tick(now)`，toast 到期自动消失。
+- **NoobAI 原生完整页面**：删除原「打开浏览器」占位页，新建 `screens/noobai/{mod,modals,tabs}.rs`（约 9,200 行）原生移植 `assets/noobai` 完整页面：顶栏（品牌 / 档位 6 按钮 / seed / 抽一次 / 词库字典）、五页签（角色 / 画师 / 场景服装 / 细节 / 拼装）、右栏结果台（固定 seed / 复制 / 自检 / 负向提示词 / 中文摘要）+ 生成台（一键生图 / 连抽 / 停止 / 进度 / 结果网格 / 灯箱）、字典抽屉、生图设置弹窗、LoRA 选择器弹窗；数据走 NoobAI 服务 `/api/*`，与网页版共用同一份 `data/noobai-*.json`。
+
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-135）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-142）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

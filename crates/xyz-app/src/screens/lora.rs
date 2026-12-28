@@ -33,8 +33,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button_sized, checkbox, divider, ellipsize, field, icon_button, modal, muted_label,
-    rounded_rect, segmented, select, text_input, text_width, ButtonKind, ButtonSize, ToastKind,
-    UiCtx,
+    rounded_image, rounded_rect, segmented, select, text_input, text_width, ButtonKind, ButtonSize,
+    ToastKind, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -2685,11 +2685,14 @@ fn card(
             },
         )),
     );
-    let cover = Rect::from_min_size(rect.min, Vec2::new(card_w, cover_h));
-    let footer = Rect::from_min_max(egui::pos2(rect.left(), cover.bottom()), rect.max);
+    let cover = Rect::from_min_size(
+        rect.min + Vec2::splat(1.0),
+        Vec2::new(card_w - 2.0, cover_h - 1.0),
+    );
+    let footer = Rect::from_min_max(egui::pos2(rect.left(), rect.top() + cover_h), rect.max);
     let top_round = CornerRadius {
-        nw: 10,
-        ne: 10,
+        nw: 9,
+        ne: 9,
         sw: 0,
         se: 0,
     };
@@ -2790,11 +2793,12 @@ fn card(
             .get(&src)
             .map(|texture| (texture.id(), texture.resolution_vec2()))
         {
-            let clip = painter.with_clip_rect(cover);
             let (u0, v0, u1, v1) = cover_uv(size, cover.size());
-            clip.image(
+            rounded_image(
+                &painter,
                 tex_id,
                 cover,
+                top_round,
                 Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1)),
                 Color32::WHITE,
             );
@@ -3102,7 +3106,6 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             );
         });
     }
-    detail_modal(&ctx, cx, state);
 }
 
 // ---- 详情弹窗 ----
@@ -3148,7 +3151,7 @@ fn tag_pill(ui: &mut Ui, theme: &Theme, text: &str) {
     );
 }
 
-fn detail_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
+pub(crate) fn detail_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     let Some(initial) = state.lora_tab.detail.clone() else {
         return;
     };
@@ -4151,10 +4154,11 @@ fn example_media(
             .map(|texture| (texture.id(), texture.resolution_vec2()))
         {
             let dest = contain_rect(rect.shrink(6.0), size);
-            let clip = painter.with_clip_rect(rect);
-            clip.image(
+            rounded_image(
+                &painter,
                 tex_id,
                 dest,
+                CornerRadius::same(8),
                 Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                 Color32::WHITE,
             );

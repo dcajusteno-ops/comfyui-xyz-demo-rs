@@ -2,12 +2,12 @@
 
 use egui::{Align, Align2, Context, Id, Layout, Rect, Sense, Ui, Vec2};
 use serde_json::{json, Value};
-use xyz_core::workflow::{resolve_seed, BaseGenerationParams, LoraSelection};
+use xyz_core::workflow::{resolve_seed, BaseGenerationParams};
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
-    button, button_sized, button_sized_w, checkbox, checkbox_field, field, modal, modal_actions,
-    muted_label, number_input, rounded_rect, segmented_fill_cols, select, slider_f32, text_area,
-    text_input, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized, button_sized_w, checkbox_field, field, modal, modal_actions,
+    number_input, rounded_rect, segmented_fill_cols, select, slider_f32, text_area, text_input,
+    ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::{JobMeta, Options};
@@ -622,12 +622,7 @@ pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
 
     if add_lora {
-        state
-            .default_tab
-            .params
-            .loras
-            .push(LoraSelection::new("", 1.0));
-        state.persist_default_params();
+        state.simple_lora.target = Some("default".to_owned());
     }
     if to_highres {
         state.send_default_to_highres(ui.ctx());
@@ -1011,73 +1006,14 @@ fn img2img_controls(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
 }
 
 fn lora_list(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
-    let theme = cx.theme.clone();
-    if state.default_tab.params.loras.is_empty() {
-        muted_label(
-            ui,
-            &theme,
-            "未添加 LoRA（点击「添加 LoRA」或从 LoRA 管理页插入）",
-        );
-        return;
-    }
-    let mut remove_index: Option<usize> = None;
-    let mut changed = false;
-    let count = state.default_tab.params.loras.len();
-    for index in 0..count {
-        let lora = &mut state.default_tab.params.loras[index];
-        ui.horizontal(|ui| {
-            let mut active = lora.active;
-            if checkbox(ui, &theme, &mut active, "").changed() {
-                lora.active = active;
-                changed = true;
-            }
-            let mut name = lora.name.clone();
-            if text_input(ui, &theme, &mut name, "LoRA 名称（如 style/xxx）", 260.0).changed()
-            {
-                lora.name = name;
-                changed = true;
-            }
-            ui.label(
-                egui::RichText::new("强度")
-                    .font(fonts::regular(12.0))
-                    .color(theme.muted()),
-            );
-            let mut strength = lora.strength as f32;
-            if slider_f32(ui, &theme, &mut strength, 0.0..=2.0, "", 120.0).changed() {
-                lora.strength = (strength as f64 * 100.0).round() / 100.0;
-                changed = true;
-            }
-            ui.label(
-                egui::RichText::new("CLIP")
-                    .font(fonts::regular(12.0))
-                    .color(theme.muted()),
-            );
-            let mut clip = lora.clip_strength as f32;
-            if slider_f32(ui, &theme, &mut clip, 0.0..=2.0, "", 120.0).changed() {
-                lora.clip_strength = (clip as f64 * 100.0).round() / 100.0;
-                changed = true;
-            }
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Ghost,
-                ButtonSize::Sm,
-                "移除",
-                Some("X"),
-                true,
-            )
-            .clicked()
-            {
-                remove_index = Some(index);
-            }
-        });
-    }
-    if let Some(index) = remove_index {
-        state.default_tab.params.loras.remove(index);
-        changed = true;
-    }
-    if changed {
+    let mut loras = state.default_tab.params.loras.clone();
+    let outcome = crate::screens::lora_chips::lora_chips(ui, cx, state, &mut loras);
+    if outcome.changed {
+        state.default_tab.params.loras = loras;
         state.persist_default_params();
+    }
+    if let Some(detail) = outcome.detail {
+        crate::screens::lora_chips::open_selection_detail(state, ui.ctx(), &detail);
     }
 }
 

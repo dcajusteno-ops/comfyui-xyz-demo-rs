@@ -9,7 +9,7 @@ use serde_json::Value;
 use xyz_core::multi::{
     self as core, MaskHandle, MultiCharacter, MultiCharacterMask, MultiGenerationParams,
 };
-use xyz_core::workflow::{resolve_seed, LoraSelection};
+use xyz_core::workflow::resolve_seed;
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
@@ -658,13 +658,7 @@ pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         )
         .clicked()
         {
-            state
-                .multi_tab
-                .params
-                .base
-                .loras
-                .push(LoraSelection::new("", 1.0));
-            state.persist_multi_params();
+            state.simple_lora.target = Some("multi".to_owned());
         }
         if !state.multi_tab.status.is_empty() {
             muted_label(ui, &theme, &state.multi_tab.status);
@@ -788,53 +782,14 @@ fn img2img_row(
 }
 
 fn lora_list(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: &mut bool) {
-    let theme = cx.theme.clone();
     let mut loras = state.multi_tab.params.base.loras.clone();
-    let mut local_changed = false;
-    let mut remove: Option<usize> = None;
-    if loras.is_empty() {
-        muted_label(ui, &theme, "未添加 LoRA（点「添加 LoRA」）");
-    }
-    for (index, lora) in loras.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
-            if checkbox(ui, &theme, &mut lora.active, "").changed() {
-                local_changed = true;
-            }
-            if text_input(ui, &theme, &mut lora.name, "LoRA 名称", 220.0).changed() {
-                local_changed = true;
-            }
-            let mut strength = lora.strength as f32;
-            if slider_f32(ui, &theme, &mut strength, -2.0..=2.0, "强度", 150.0).changed() {
-                lora.strength = (strength as f64 * 100.0).round() / 100.0;
-                local_changed = true;
-            }
-            let mut clip = lora.clip_strength as f32;
-            if slider_f32(ui, &theme, &mut clip, -2.0..=2.0, "CLIP", 150.0).changed() {
-                lora.clip_strength = (clip as f64 * 100.0).round() / 100.0;
-                local_changed = true;
-            }
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "移除",
-                Some("X"),
-                true,
-            )
-            .clicked()
-            {
-                remove = Some(index);
-            }
-        });
-    }
-    if let Some(index) = remove {
-        loras.remove(index);
-        local_changed = true;
-    }
-    if local_changed {
+    let outcome = crate::screens::lora_chips::lora_chips(ui, cx, state, &mut loras);
+    if outcome.changed {
         state.multi_tab.params.base.loras = loras;
         *changed = true;
+    }
+    if let Some(detail) = outcome.detail {
+        crate::screens::lora_chips::open_selection_detail(state, ui.ctx(), &detail);
     }
 }
 

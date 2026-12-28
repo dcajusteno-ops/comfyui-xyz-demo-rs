@@ -8,13 +8,13 @@ use xyz_core::anima::{
     self as core, anima_preset_labels, anima_stage_preset, match_anima_preset,
     AnimaGenerationParams, ANIMA_STAGE_META,
 };
-use xyz_core::workflow::{resolve_seed, DetailerParams, LoraSelection};
+use xyz_core::workflow::{resolve_seed, DetailerParams};
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, button_sized_w, checkbox, checkbox_field, divider, field, modal,
-    modal_actions, muted_label, number_input, select, slider_f32, text_area, text_input,
-    text_width, toggle_grid, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized, button_sized_w, checkbox_field, divider, field, modal, modal_actions,
+    muted_label, number_input, select, slider_f32, text_area, text_input, text_width, toggle_grid,
+    ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
@@ -122,6 +122,48 @@ pub(crate) fn f64_slider(
     changed
 }
 
+/// 选项匹配：精确匹配优先；否则按文件名（`\` / `/` 之后，忽略大小写）回退匹配。
+/// 旧数据里模型名可能只存了 basename，而 ComfyUI 的选项列表带子目录前缀（如 `anima\xxx.safetensors`）。
+pub(crate) fn match_option(value: &str, list: &[String]) -> Option<String> {
+    if value.is_empty() {
+        return None;
+    }
+    if list.iter().any(|v| v == value) {
+        return Some(value.to_owned());
+    }
+    let base = |v: &str| {
+        v.rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(v)
+            .to_ascii_lowercase()
+    };
+    let target = base(value);
+    list.iter().find(|v| base(v) == target).cloned()
+}
+
+/// 归一化模型栈里的 UNet / CLIP / VAE 到 ComfyUI 选项列表里的实际值。
+pub(crate) fn normalize_model_stack(
+    stack: &mut xyz_core::anima::AnimaModelStack,
+    options: &crate::generation::Options,
+) {
+    if let Some(v) = match_option(&stack.unet_name, &options.unets) {
+        stack.unet_name = v;
+    }
+    if let Some(v) = match_option(&stack.clip_name, &options.clips) {
+        stack.clip_name = v;
+    }
+    if let Some(v) = match_option(&stack.vae_name, &options.vaes) {
+        stack.vae_name = v;
+    }
+}
+
+/// 归一化单个模型名（checkpoint 等）。
+pub(crate) fn normalize_name(value: &mut String, list: &[String]) {
+    if let Some(v) = match_option(value, list) {
+        *value = v;
+    }
+}
+
 pub(crate) fn select_or_input(
     ui: &mut Ui,
     theme: &Theme,
@@ -130,8 +172,15 @@ pub(crate) fn select_or_input(
     list: &[String],
     width: f32,
 ) -> bool {
+    let mut changed = false;
+    if let Some(matched) = match_option(value, list) {
+        if matched != *value {
+            *value = matched;
+            changed = true;
+        }
+    }
     if list.is_empty() {
-        return text_input(ui, theme, value, "模型文件名", width).changed();
+        return text_input(ui, theme, value, "模型文件名", width).changed() || changed;
     }
     let mut labels = list.to_vec();
     if !value.is_empty() && !list.contains(value) {
@@ -143,7 +192,7 @@ pub(crate) fn select_or_input(
         *value = current;
         true
     } else {
-        false
+        changed
     }
 }
 
@@ -155,6 +204,13 @@ pub(crate) fn select_list(
     list: &[String],
     width: f32,
 ) -> bool {
+    let mut changed = false;
+    if let Some(matched) = match_option(value, list) {
+        if matched != *value {
+            *value = matched;
+            changed = true;
+        }
+    }
     let mut labels = list.to_vec();
     if !value.is_empty() && !list.contains(value) {
         labels.insert(0, value.clone());
@@ -165,7 +221,7 @@ pub(crate) fn select_list(
         *value = current;
         true
     } else {
-        false
+        changed
     }
 }
 
@@ -719,13 +775,7 @@ pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         )
         .clicked()
         {
-            state
-                .anima_tab
-                .params
-                .base
-                .loras
-                .push(LoraSelection::new("", 1.0));
-            state.persist_anima_params();
+            state.simple_lora.target = Some("anima".to_owned());
         }
         if !state.anima_tab.status.is_empty() {
             muted_label(ui, &theme, &state.anima_tab.status);
@@ -771,53 +821,14 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
 }
 
 fn lora_list(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: &mut bool) {
-    let theme = cx.theme.clone();
     let mut loras = state.anima_tab.params.base.loras.clone();
-    let mut local_changed = false;
-    let mut remove: Option<usize> = None;
-    if loras.is_empty() {
-        muted_label(ui, &theme, "未添加 LoRA（点「添加 LoRA」）");
-    }
-    for (index, lora) in loras.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
-            if checkbox(ui, &theme, &mut lora.active, "").changed() {
-                local_changed = true;
-            }
-            if text_input(ui, &theme, &mut lora.name, "LoRA 名称", 220.0).changed() {
-                local_changed = true;
-            }
-            let mut strength = lora.strength as f32;
-            if slider_f32(ui, &theme, &mut strength, -2.0..=2.0, "强度", 150.0).changed() {
-                lora.strength = (strength as f64 * 100.0).round() / 100.0;
-                local_changed = true;
-            }
-            let mut clip = lora.clip_strength as f32;
-            if slider_f32(ui, &theme, &mut clip, -2.0..=2.0, "CLIP", 150.0).changed() {
-                lora.clip_strength = (clip as f64 * 100.0).round() / 100.0;
-                local_changed = true;
-            }
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "移除",
-                Some("X"),
-                true,
-            )
-            .clicked()
-            {
-                remove = Some(index);
-            }
-        });
-    }
-    if let Some(index) = remove {
-        loras.remove(index);
-        local_changed = true;
-    }
-    if local_changed {
+    let outcome = crate::screens::lora_chips::lora_chips(ui, cx, state, &mut loras);
+    if outcome.changed {
         state.anima_tab.params.base.loras = loras;
         *changed = true;
+    }
+    if let Some(detail) = outcome.detail {
+        crate::screens::lora_chips::open_selection_detail(state, ui.ctx(), &detail);
     }
 }
 
@@ -1381,6 +1392,24 @@ mod tests {
         let meta = anima_job_meta(&params);
         assert_eq!(meta.width, 2048);
         assert_eq!(meta.height, 3072);
+    }
+
+    #[test]
+    fn match_option_falls_back_to_basename() {
+        let list = vec![
+            "anima\\silvermoonmixAnima_v2329BTurbo.safetensors".to_owned(),
+            "qwen_3_06b_base.safetensors".to_owned(),
+        ];
+        assert_eq!(
+            match_option("silvermoonmixAnima_v2329BTurbo.safetensors", &list).as_deref(),
+            Some("anima\\silvermoonmixAnima_v2329BTurbo.safetensors")
+        );
+        assert_eq!(
+            match_option("qwen_3_06b_base.safetensors", &list).as_deref(),
+            Some("qwen_3_06b_base.safetensors")
+        );
+        assert_eq!(match_option("missing.safetensors", &list), None);
+        assert_eq!(match_option("", &list), None);
     }
 
     #[test]

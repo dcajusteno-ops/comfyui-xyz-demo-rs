@@ -104,6 +104,67 @@ pub fn gradient_rounded_rect(painter: &Painter, rect: Rect, radius: u8, c0: Colo
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// 圆角图片：按 `radius`（每角独立）裁剪纹理，`uv` 为纹理坐标矩形，`tint` 为顶点着色（含透明度）。
+pub fn rounded_image(
+    painter: &Painter,
+    tex_id: egui::TextureId,
+    rect: Rect,
+    radius: CornerRadius,
+    uv: Rect,
+    tint: Color32,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let max_r = (rect.width() / 2.0).min(rect.height() / 2.0);
+    let r_nw = (radius.nw as f32).min(max_r);
+    let r_ne = (radius.ne as f32).min(max_r);
+    let r_se = (radius.se as f32).min(max_r);
+    let r_sw = (radius.sw as f32).min(max_r);
+    let corners = [
+        (rect.left() + r_nw, rect.top() + r_nw, 180.0_f32, r_nw),
+        (rect.right() - r_ne, rect.top() + r_ne, 270.0, r_ne),
+        (rect.right() - r_se, rect.bottom() - r_se, 0.0, r_se),
+        (rect.left() + r_sw, rect.bottom() - r_sw, 90.0, r_sw),
+    ];
+    let mut pts: Vec<Pos2> = Vec::with_capacity(28);
+    for (cx, cy, start, r) in corners {
+        if r <= 0.5 {
+            pts.push(Pos2::new(cx, cy));
+            continue;
+        }
+        for i in 0..=6 {
+            let a = (start + 90.0 * i as f32 / 6.0).to_radians();
+            pts.push(Pos2::new(cx + r * a.cos(), cy + r * a.sin()));
+        }
+    }
+    let uv_at = |p: Pos2| -> Pos2 {
+        let tx = (p.x - rect.left()) / rect.width();
+        let ty = (p.y - rect.top()) / rect.height();
+        Pos2::new(uv.left() + uv.width() * tx, uv.top() + uv.height() * ty)
+    };
+    let mut mesh = egui::Mesh::with_texture(tex_id);
+    let center = rect.center();
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: center,
+        uv: uv_at(center),
+        color: tint,
+    });
+    let start_idx = mesh.vertices.len() as u32;
+    for p in &pts {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: *p,
+            uv: uv_at(*p),
+            color: tint,
+        });
+    }
+    let n = pts.len() as u32;
+    for i in 0..n {
+        mesh.add_triangle(0, start_idx + i, start_idx + (i + 1) % n);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 pub fn text(
     painter: &Painter,
     pos: Pos2,

@@ -7,3 +7,6 @@ test-results/
 artifacts/
 backup_*/
 /ComfyUI-XYZ-Web.exe
+/noobai-state.json
+/noobai-settings.json
+/noobai-generation.json

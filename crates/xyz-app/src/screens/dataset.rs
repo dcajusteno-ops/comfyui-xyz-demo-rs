@@ -23,7 +23,7 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, ellipsize, field, modal, modal_actions, muted_label,
-    number_input, rounded_rect, segmented_inline, select, slider_f32, text_area, text_input,
+    number_input, rounded_image, rounded_rect, segmented_inline, select, text_area, text_input,
     text_width, ButtonKind, ButtonSize, ToastKind, UiCtx,
 };
 
@@ -32,7 +32,6 @@ use crate::generation::{self, GenEvent, JobMeta, JobResult};
 use crate::screens::anima::{f64_slider, grid_row, select_list, select_or_input};
 use crate::screens::notes::now_ms;
 use crate::state::{AppEvent, AppState, BatchProgress, ProgressState};
-use crate::tabs::TabId;
 
 pub const DATASET_PARAMS_KEY: &str = "comfyui_dataset_params";
 pub const DATASET_RUN_KEY: &str = "comfyui_dataset_run";
@@ -550,7 +549,15 @@ impl AppState {
         };
         self.preview = None;
         self.persist_dataset_run();
-        let config = self.dataset_tab.params.clone();
+        let mut config = self.dataset_tab.params.clone();
+        crate::screens::anima::normalize_model_stack(
+            &mut config.anima.model_stack,
+            &self.default_tab.options,
+        );
+        crate::screens::anima::normalize_name(
+            &mut config.sdxl.base.checkpoint,
+            &self.default_tab.options.checkpoints,
+        );
         let prompt = build_dataset_prompt(&config, &item, self.default_tab.options.anima_caps);
         let (width, height, steps) = if config.mode == "anima" {
             (
@@ -1609,7 +1616,7 @@ fn anchor_card(
     state: &mut AppState,
     theme: &Theme,
     ctx: &Context,
-    now: f64,
+    _now: f64,
     width: f32,
 ) {
     let running = state.dataset_tab.queue.active;
@@ -1683,13 +1690,7 @@ fn anchor_card(
             )
             .clicked()
             {
-                state.switch_tab(ctx, TabId::Loras);
-                state.push_toast(
-                    ToastKind::Info,
-                    "已打开 LoRA 管理",
-                    "在 LoRA 详情里点「数据集工作台」插入",
-                    now,
-                );
+                state.simple_lora.target = Some("dataset".to_owned());
             }
             if !active_loras.is_empty() {
                 let names: Vec<String> = active_loras
@@ -1931,7 +1932,9 @@ fn model_card(
                     changed = true;
                 }
                 ui.add_space(6.0);
-                if lora_list(ui, cx, &mut state.dataset_tab.params.anima.base.loras) {
+                let mut loras = state.dataset_tab.params.anima.base.loras.clone();
+                if lora_list(ui, cx, state, &mut loras) {
+                    state.dataset_tab.params.anima.base.loras = loras;
                     changed = true;
                 }
             } else {
@@ -1950,7 +1953,9 @@ fn model_card(
                     changed = true;
                 }
                 ui.add_space(6.0);
-                if lora_list(ui, cx, &mut state.dataset_tab.params.sdxl.base.loras) {
+                let mut loras = state.dataset_tab.params.sdxl.base.loras.clone();
+                if lora_list(ui, cx, state, &mut loras) {
+                    state.dataset_tab.params.sdxl.base.loras = loras;
                     changed = true;
                 }
             }
@@ -2104,51 +2109,17 @@ fn base_rows(
     changed
 }
 
-fn lora_list(ui: &mut Ui, cx: &mut UiCtx, loras: &mut Vec<LoraSelection>) -> bool {
-    let theme = cx.theme.clone();
-    let mut changed = false;
-    let mut remove: Option<usize> = None;
-    if loras.is_empty() {
-        muted_label(ui, &theme, "未添加 LoRA（点「从 LoRA 管理器添加」）");
+fn lora_list(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    loras: &mut Vec<LoraSelection>,
+) -> bool {
+    let outcome = crate::screens::lora_chips::lora_chips(ui, cx, state, loras);
+    if let Some(detail) = outcome.detail {
+        crate::screens::lora_chips::open_selection_detail(state, ui.ctx(), &detail);
     }
-    for (index, lora) in loras.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
-            if checkbox(ui, &theme, &mut lora.active, "").changed() {
-                changed = true;
-            }
-            if text_input(ui, &theme, &mut lora.name, "LoRA 名称", 150.0).changed() {
-                changed = true;
-            }
-            let mut strength = lora.strength as f32;
-            if slider_f32(ui, &theme, &mut strength, -2.0..=2.0, "强度", 110.0).changed() {
-                lora.strength = (strength as f64 * 100.0).round() / 100.0;
-                changed = true;
-            }
-            let mut clip = lora.clip_strength as f32;
-            if slider_f32(ui, &theme, &mut clip, -2.0..=2.0, "CLIP", 110.0).changed() {
-                lora.clip_strength = (clip as f64 * 100.0).round() / 100.0;
-                changed = true;
-            }
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "移除",
-                Some("X"),
-                true,
-            )
-            .clicked()
-            {
-                remove = Some(index);
-            }
-        });
-    }
-    if let Some(index) = remove {
-        loras.remove(index);
-        changed = true;
-    }
-    changed
+    outcome.changed
 }
 
 fn output_card(
@@ -2554,7 +2525,13 @@ fn axis_card(
                         .desired_rows(6)
                         .font(fonts::regular(12.0))
                         .text_color(theme.text())
-                        .background_color(theme.input_bg()),
+                        .frame(
+                            egui::Frame::new()
+                                .fill(theme.input_bg())
+                                .stroke(Stroke::new(1.0, theme.border()))
+                                .corner_radius(egui::CornerRadius::same(8))
+                                .inner_margin(egui::Margin::symmetric(10, 8)),
+                        ),
                 );
                 if response.has_focus() {
                     state.dataset_tab.axis_focus = Some(axis);
@@ -2983,9 +2960,11 @@ fn result_grid(
                     if let Some(texture) = state.textures.get(&url) {
                         let image = texture.resolution_vec2();
                         let (u0, v0, u1, v1) = cover_uv(image, rect.size());
-                        ui.painter().image(
+                        rounded_image(
+                            ui.painter(),
                             texture.id(),
                             rect,
+                            egui::CornerRadius::same(8),
                             Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1)),
                             Color32::WHITE,
                         );

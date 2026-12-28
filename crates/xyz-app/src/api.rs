@@ -212,6 +212,66 @@ impl LocalApi {
         Ok((status, bytes))
     }
 
+    /// 取绝对 URL 的 JSON（NoobAI 服务 9135–9145 等本地服务）。
+    pub fn get_json_url(&self, url: &str, timeout_secs: u64) -> Result<Value, String> {
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err("仅支持 http/https 地址".to_owned());
+        }
+        let resp = self
+            .client
+            .get(url)
+            .timeout(Duration::from_secs(timeout_secs))
+            .send()
+            .map_err(|err| err.to_string())?;
+        let status = resp.status();
+        let text = resp.text().map_err(|err| err.to_string())?;
+        if !status.is_success() {
+            return Err(format!("HTTP {}: {}", status.as_u16(), text.trim()));
+        }
+        let value: Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
+        if value.get("ok").and_then(Value::as_bool) == Some(false) {
+            return Err(value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("请求失败")
+                .to_owned());
+        }
+        Ok(value)
+    }
+
+    /// POST 绝对 URL 的 JSON（NoobAI 服务）。
+    pub fn post_json_url(
+        &self,
+        url: &str,
+        body: &Value,
+        timeout_secs: u64,
+    ) -> Result<Value, String> {
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err("仅支持 http/https 地址".to_owned());
+        }
+        let resp = self
+            .client
+            .post(url)
+            .json(body)
+            .timeout(Duration::from_secs(timeout_secs))
+            .send()
+            .map_err(|err| err.to_string())?;
+        let status = resp.status();
+        let text = resp.text().map_err(|err| err.to_string())?;
+        if !status.is_success() {
+            return Err(format!("HTTP {}: {}", status.as_u16(), text.trim()));
+        }
+        let value: Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
+        if value.get("ok").and_then(Value::as_bool) == Some(false) {
+            return Err(value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("请求失败")
+                .to_owned());
+        }
+        Ok(value)
+    }
+
     /// 取外部 URL（壁纸 `kind=url`）：仅放行 http/https。
     pub fn get_external_bytes(&self, url: &str) -> Result<Vec<u8>, String> {
         if !(url.starts_with("http://") || url.starts_with("https://")) {

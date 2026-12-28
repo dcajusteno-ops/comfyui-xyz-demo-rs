@@ -14,6 +14,7 @@ pub mod dataset;
 pub mod default;
 pub mod highres;
 pub mod lora;
+pub mod lora_chips;
 pub mod multi;
 pub mod noobai;
 pub mod notes;

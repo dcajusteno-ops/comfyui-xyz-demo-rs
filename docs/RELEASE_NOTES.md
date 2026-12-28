@@ -39,6 +39,15 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 
 按 ui-ux-pro-max 技能对照 TS 基线逐页审计 16 页签 + 12 个弹窗并修复：面板头尾固定（底栏主按钮不再被滚动区裁掉）、堆叠布局卡片高度、侧栏/顶栏细节、分段与多选控件对齐 TS、多人/高修/Anima 预设条、图片识别固定底栏、记事本空态、转盘标签径向排布与 halo、生成页签底栏 flex:1 与文字特效渐变按钮、基础表单对齐 `BaseControls`、数据集工具栏换行、Anima 词库视图条与卡片、XYZ/工作台头部响应式、LoRA 管理 ≤1120 单列折叠、弹窗高度按窗口钳制。差异记录见 `docs/PORT_DIFF_AND_TODO.md` P2-122..P2-135。
 
+## 用户反馈修复 + NoobAI 原生页面（S3.8）
+
+- **图片圆角**：新增 `rounded_image`（mesh 每角半径），Anima 词库画廊 / 造型台角色卡 / LoRA 卡片 / 数据集 / 记事本 / 主题壁纸 / 文字特效 / 输出预览等 12 处封面统一圆角；Anima 词库画廊同行卡片等高。
+- **文本框样式**：工作台画师搜索框与词库搜索框去掉双边框；数据集轴词池、三视图只读预览 / 禁用图片名、造型台禁用 id 改为标准输入框样式。
+- **Anima 生图 400 修复**：模型名按 basename 回退匹配并归一化（旧数据 `silvermoonmixAnima_v2329BTurbo.safetensors` → ComfyUI 选项 `anima\silvermoonmixAnima_v2329BTurbo.safetensors`）；真实 ComfyUI 0.50.0 实测 1024×1536 / 8 步生成成功。
+- **LoRA 卡片式选择器**：对齐 TS `LoraChips`（预览圆角、复选、移除、强度滑杆 -2..2 同步 clip、数值框、拖拽重排、点击预览打开详情、NSFW 遮罩、空态）；「添加 LoRA」改为简易 LoRA 管理器弹窗；覆盖默认 / 多人 / 高修 / Anima / 三视图 / 数据集 / 造型台。
+- **通知自动关闭**：toast 到期自动消失（此前不会）。
+- **NoobAI 原生完整页面**：原「打开浏览器」占位页替换为原生移植的完整 NoobAI 页面（顶栏 / 角色 / 画师 / 场景服装 / 细节 / 拼装 / 右栏结果台 / 生成台 / 字典抽屉 / 生图设置 / LoRA 选择器 / 灯箱），数据走 NoobAI 服务 `/api/*`，与网页版共用 `data/noobai-*.json`。
+
 ## 回滚
 
 Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
@@ -49,6 +58,6 @@ Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
 
 ## 已知差异
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-121）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-142）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
 
 > 2026-12-28 补丁（S3.4 + S3.5 + S3.6）：补齐任务队列面板、文字特效页签「多人/高清/Anima」按钮、转盘四目标应用、默认生图「送到高修」、Anima 注入文字特效、Ctrl+Enter/Ctrl+S 全局快捷键，以及全部生成页签的标签块与 lint 徽标（P2-101）；实机验证真实 ComfyUI 生成/中断/数据集队列与中文输入；修复 150% DPI 窗口尺寸换算与堆叠布局输出面板裁切。

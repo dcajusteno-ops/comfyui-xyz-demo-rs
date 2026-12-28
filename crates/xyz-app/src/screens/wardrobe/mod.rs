@@ -1310,7 +1310,11 @@ impl AppState {
     }
 
     fn wardrobe_submit(&mut self, ctx: &Context, prompt: &str) {
-        let params = build_wardrobe_generation_params(&self.wardrobe.generation, prompt);
+        let mut params = build_wardrobe_generation_params(&self.wardrobe.generation, prompt);
+        crate::screens::anima::normalize_model_stack(
+            &mut params.model_stack,
+            &self.default_tab.options,
+        );
         let workflow = xyz_core::workflow::build_anima_prompt(
             &params,
             &BTreeMap::new(),

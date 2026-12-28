@@ -13,7 +13,8 @@ use serde_json::{json, Value};
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
     button, button_sized, divider, ellipsize, icon_button, modal, modal_actions, muted_label, pill,
-    rounded_rect, section_title, text_area, text_input, text_width, ButtonKind, ButtonSize, UiCtx,
+    rounded_image, rounded_rect, section_title, text_area, text_input, text_width, ButtonKind,
+    ButtonSize, UiCtx,
 };
 
 use crate::state::AppState;
@@ -807,9 +808,11 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                             let scale = (84.0 / size.x.max(size.y).max(1.0)).min(1.0);
                             let draw = Vec2::new(size.x * scale, size.y * scale);
                             let img_rect = Rect::from_center_size(rect.center(), draw);
-                            painter.image(
+                            rounded_image(
+                                &painter,
                                 tex.id(),
                                 img_rect,
+                                egui::CornerRadius::same(8),
                                 Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                                 Color32::WHITE,
                             );

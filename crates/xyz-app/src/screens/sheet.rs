@@ -428,7 +428,14 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                     .desired_rows(3)
                     .desired_width(ui.available_width())
                     .font(fonts::regular(12.0))
-                    .text_color(theme.text()),
+                    .text_color(theme.text())
+                    .frame(
+                        egui::Frame::new()
+                            .fill(theme.surface())
+                            .stroke(Stroke::new(1.0, theme.border_strong()))
+                            .corner_radius(egui::CornerRadius::same(8))
+                            .inner_margin(egui::Margin::symmetric(10, 9)),
+                    ),
             );
         });
     ui.add_space(10.0);
@@ -495,25 +502,7 @@ pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         )
         .clicked()
         {
-            let mode = state.sheet_tab.params.mode.clone();
-            if mode == "anima" {
-                state
-                    .sheet_tab
-                    .params
-                    .anima
-                    .base
-                    .loras
-                    .push(LoraSelection::new("", 1.0));
-            } else {
-                state
-                    .sheet_tab
-                    .params
-                    .sdxl
-                    .base
-                    .loras
-                    .push(LoraSelection::new("", 1.0));
-            }
-            state.persist_sheet_params();
+            state.simple_lora.target = Some("sheet".to_owned());
         }
         if !state.sheet_tab.status.is_empty() {
             muted_label(ui, &theme, &state.sheet_tab.status);
@@ -811,11 +800,19 @@ fn reference_card(
                     } else {
                         image_name.clone()
                     };
-                    ui.add_enabled(
-                        false,
+                    ui.add(
                         egui::TextEdit::singleline(&mut display)
                             .desired_width(260.0)
-                            .font(fonts::regular(13.0)),
+                            .font(fonts::regular(13.0))
+                            .text_color(theme.text())
+                            .frame(
+                                egui::Frame::new()
+                                    .fill(theme.input_bg())
+                                    .stroke(Stroke::new(1.0, theme.border()))
+                                    .corner_radius(egui::CornerRadius::same(8))
+                                    .inner_margin(egui::Margin::symmetric(10, 8)),
+                            )
+                            .interactive(false),
                     );
                 });
                 ui.add_space(8.0);
@@ -942,7 +939,9 @@ fn base_form(
             changed = true;
         }
         ui.add_space(6.0);
-        if lora_list(ui, cx, &mut state.sheet_tab.params.anima.base.loras) {
+        let mut loras = state.sheet_tab.params.anima.base.loras.clone();
+        if lora_list(ui, cx, state, &mut loras) {
+            state.sheet_tab.params.anima.base.loras = loras;
             changed = true;
         }
     } else {
@@ -969,7 +968,9 @@ fn base_form(
             changed = true;
         }
         ui.add_space(6.0);
-        if lora_list(ui, cx, &mut state.sheet_tab.params.sdxl.base.loras) {
+        let mut loras = state.sheet_tab.params.sdxl.base.loras.clone();
+        if lora_list(ui, cx, state, &mut loras) {
+            state.sheet_tab.params.sdxl.base.loras = loras;
             changed = true;
         }
     }
@@ -1172,51 +1173,17 @@ fn negative_prompt(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, mode: &str
     changed
 }
 
-fn lora_list(ui: &mut Ui, cx: &mut UiCtx, loras: &mut Vec<LoraSelection>) -> bool {
-    let theme = cx.theme.clone();
-    let mut changed = false;
-    let mut remove: Option<usize> = None;
-    if loras.is_empty() {
-        muted_label(ui, &theme, "未添加 LoRA（点「添加 LoRA」）");
+fn lora_list(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    loras: &mut Vec<LoraSelection>,
+) -> bool {
+    let outcome = crate::screens::lora_chips::lora_chips(ui, cx, state, loras);
+    if let Some(detail) = outcome.detail {
+        crate::screens::lora_chips::open_selection_detail(state, ui.ctx(), &detail);
     }
-    for (index, lora) in loras.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
-            if checkbox(ui, &theme, &mut lora.active, "").changed() {
-                changed = true;
-            }
-            if text_input(ui, &theme, &mut lora.name, "LoRA 名称", 220.0).changed() {
-                changed = true;
-            }
-            let mut strength = lora.strength as f32;
-            if slider_f32(ui, &theme, &mut strength, -2.0..=2.0, "强度", 150.0).changed() {
-                lora.strength = (strength as f64 * 100.0).round() / 100.0;
-                changed = true;
-            }
-            let mut clip = lora.clip_strength as f32;
-            if slider_f32(ui, &theme, &mut clip, -2.0..=2.0, "CLIP", 150.0).changed() {
-                lora.clip_strength = (clip as f64 * 100.0).round() / 100.0;
-                changed = true;
-            }
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "移除",
-                Some("X"),
-                true,
-            )
-            .clicked()
-            {
-                remove = Some(index);
-            }
-        });
-    }
-    if let Some(index) = remove {
-        loras.remove(index);
-        changed = true;
-    }
-    changed
+    outcome.changed
 }
 
 fn anima_advanced_card(

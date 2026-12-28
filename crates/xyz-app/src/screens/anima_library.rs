@@ -33,8 +33,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, ellipsize, modal, modal_actions, muted_label,
-    number_input, pill, rounded_rect, segmented_pills, select, text_area, text_input, text_width,
-    ButtonKind, ButtonSize, UiCtx,
+    number_input, pill, rounded_image, rounded_rect, segmented_pills, select, text_area,
+    text_input, text_width, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -1366,7 +1366,8 @@ fn search_box(ui: &mut Ui, cx: &mut UiCtx, value: &mut String, hint: &str, width
         egui::TextEdit::singleline(value)
             .hint_text(egui::RichText::new(hint).color(theme.muted()))
             .font(fonts::regular(13.0))
-            .text_color(theme.text()),
+            .text_color(theme.text())
+            .frame(egui::Frame::NONE),
     );
     response.changed()
 }
@@ -1754,19 +1755,7 @@ enum CardClick {
     Copy,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn gallery_card(
-    ui: &mut Ui,
-    cx: &mut UiCtx,
-    theme: &Theme,
-    item: &AnimaGalleryItem,
-    selected: bool,
-    favorite: bool,
-    ratio: f32,
-    width: f32,
-    tex: Option<(egui::TextureId, Vec2)>,
-) -> Option<CardClick> {
-    let cover_h = (width * ratio).round();
+fn gallery_body_h(ui: &Ui, theme: &Theme, item: &AnimaGalleryItem, width: f32) -> f32 {
     let body_w = (width - 16.0).max(40.0);
     let title_galley = clamp_lines(
         ui.painter(),
@@ -1782,7 +1771,33 @@ fn gallery_card(
     } else {
         3.0 + 15.0
     };
-    let body_h = (8.0 + title_h + sub_h + 4.0 + 24.0 + 8.0).max(80.0);
+    (8.0 + title_h + sub_h + 4.0 + 24.0 + 8.0).max(80.0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn gallery_card(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    theme: &Theme,
+    item: &AnimaGalleryItem,
+    selected: bool,
+    favorite: bool,
+    ratio: f32,
+    width: f32,
+    body_h: f32,
+    tex: Option<(egui::TextureId, Vec2)>,
+) -> Option<CardClick> {
+    let cover_h = (width * ratio).round();
+    let body_w = (width - 16.0).max(40.0);
+    let title_galley = clamp_lines(
+        ui.painter(),
+        &item.title,
+        fonts::bold(12.5),
+        theme.text(),
+        body_w,
+        2,
+    );
+    let title_h = title_galley.size().y.min(36.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, cover_h + body_h), Sense::hover());
     let painter = ui.painter().clone();
     let hovered = ui.rect_contains_pointer(rect);
@@ -1813,10 +1828,16 @@ fn gallery_card(
     );
     if let Some((tex_id, size)) = tex {
         let (u0, v0, u1, v1) = cover_uv(size, cover.size());
-        let clip = painter.with_clip_rect(cover);
-        clip.image(
+        rounded_image(
+            &painter,
             tex_id,
             cover,
+            egui::CornerRadius {
+                nw: 9,
+                ne: 9,
+                sw: 0,
+                se: 0,
+            },
             Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1)),
             Color32::WHITE,
         );
@@ -2058,13 +2079,23 @@ fn gallery_scroll(
         let selected: HashSet<String> = state.anima_library.selected.clone();
         let mut actions: Vec<(CardClick, AnimaGalleryItem)> = Vec::new();
         for row_start in (0..page_indices.len()).step_by(cols) {
+            let row_items: Vec<AnimaGalleryItem> =
+                match gallery_source(&state.anima_library.data, section) {
+                    Some(source) => page_indices
+                        .iter()
+                        .skip(row_start)
+                        .take(cols)
+                        .map(|idx| source.item(*idx as usize))
+                        .collect(),
+                    None => continue,
+                };
+            let row_body_h = row_items
+                .iter()
+                .map(|item| gallery_body_h(ui, theme, item, card_w))
+                .fold(0.0_f32, f32::max);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                for idx in page_indices.iter().skip(row_start).take(cols) {
-                    let Some(source) = gallery_source(&state.anima_library.data, section) else {
-                        continue;
-                    };
-                    let item = source.item(*idx as usize);
+                for item in &row_items {
                     if !item.preview.is_empty() {
                         state.ensure_image(ctx, &item.preview);
                     }
@@ -2078,14 +2109,15 @@ fn gallery_scroll(
                         ui,
                         cx,
                         theme,
-                        &item,
+                        item,
                         is_selected,
                         is_favorite,
                         ratio,
                         card_w,
+                        row_body_h,
                         tex,
                     ) {
-                        actions.push((click, item));
+                        actions.push((click, item.clone()));
                     }
                 }
             });
@@ -2258,10 +2290,11 @@ fn random_pick_banner(
             .map(|texture| (texture.id(), texture.resolution_vec2()))
         {
             let (u0, v0, u1, v1) = cover_uv(size, thumb.size());
-            let clip = painter.with_clip_rect(thumb);
-            clip.image(
+            rounded_image(
+                &painter,
                 tex_id,
                 thumb,
+                egui::CornerRadius::same(6),
                 Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1)),
                 Color32::WHITE,
             );
@@ -2790,7 +2823,8 @@ fn artist_picker_for(
                     .color(theme.muted()),
             )
             .font(fonts::regular(12.0))
-            .text_color(theme.text()),
+            .text_color(theme.text())
+            .frame(egui::Frame::NONE),
     );
     if response.gained_focus() {
         focused = true;
@@ -3896,10 +3930,11 @@ fn danbooru_result(
                     .map(|texture| (texture.id(), texture.resolution_vec2()))
                 {
                     let dest = contain_rect(area.shrink(6.0), size);
-                    let clip = painter.with_clip_rect(area);
-                    clip.image(
+                    rounded_image(
+                        &painter,
                         tex_id,
                         dest,
+                        egui::CornerRadius::same(8),
                         Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                         Color32::WHITE,
                     );

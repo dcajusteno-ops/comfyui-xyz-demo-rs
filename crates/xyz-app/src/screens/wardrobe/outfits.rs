@@ -6,8 +6,8 @@ use xyz_core::wardrobe::outfit_library::{library_categories, library_items};
 use xyz_core::wardrobe::WardrobeData;
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
-    button_sized, checkbox, muted_label, rounded_rect, select, text_input, ButtonKind, ButtonSize,
-    UiCtx,
+    button_sized, checkbox, muted_label, rounded_image, rounded_rect, select, text_input,
+    ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::screens::wardrobe::WardrobeState;
@@ -496,9 +496,11 @@ pub fn outfit_library(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) -> bool
                                         shot_rect.center(),
                                         Vec2::new(size.x * scale, size.y * scale),
                                     );
-                                    painter.image(
+                                    rounded_image(
+                                        &painter,
                                         tex.id(),
                                         img_rect,
+                                        egui::CornerRadius::same(6),
                                         Rect::from_min_max(
                                             egui::pos2(0.0, 0.0),
                                             egui::pos2(1.0, 1.0),

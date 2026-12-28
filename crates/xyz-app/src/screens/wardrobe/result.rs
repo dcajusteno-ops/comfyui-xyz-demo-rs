@@ -16,7 +16,7 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, field, modal, modal_actions, muted_label,
-    number_input, pill, rounded_rect, select, slider_f32, text_area, text_input, ButtonKind,
+    number_input, pill, rounded_image, rounded_rect, select, text_area, text_input, ButtonKind,
     ButtonSize, UiCtx,
 };
 
@@ -235,9 +235,11 @@ pub fn result_panel(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                     if let Some(tex) = state.textures.get(&first.path) {
                         let size = tex.resolution_vec2();
                         let (u0, v0, u1, v1) = cover_uv(size, rect.size());
-                        ui.painter().image(
+                        rounded_image(
+                            ui.painter(),
                             tex.id(),
                             rect,
+                            egui::CornerRadius::same(6),
                             Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1)),
                             egui::Color32::WHITE,
                         );
@@ -621,9 +623,11 @@ pub fn gallery_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                                     if let Some(tex) = state.textures.get(&image.path) {
                                         let size = tex.resolution_vec2();
                                         let (u0, v0, u1, v1) = cover_uv(size, rect.size());
-                                        ui.painter().image(
+                                        rounded_image(
+                                            ui.painter(),
                                             tex.id(),
                                             rect,
+                                            egui::CornerRadius::same(8),
                                             Rect::from_min_max(
                                                 egui::pos2(u0, v0),
                                                 egui::pos2(u1, v1),
@@ -744,110 +748,14 @@ pub fn lora_manager_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, n
                 .id_salt("wd-lora-scroll")
                 .max_height(300.0)
                 .show(ui, |ui| {
-                    if loras.is_empty() {
-                        muted_label(ui, &theme, "还没有 LoRA，点「添加 LoRA」从 LoRA 库选一个。");
+                    let mut chips = loras.clone();
+                    let outcome = crate::screens::lora_chips::lora_chips(ui, cx, state, &mut chips);
+                    if outcome.changed {
+                        state.wardrobe.generation.params.base.loras = chips;
+                        changed = true;
                     }
-                    for lora in &loras {
-                        let mut lora = lora.clone();
-                        let mut row_changed = false;
-                        let frame = egui::Frame::new()
-                            .fill(theme.surface_alt())
-                            .stroke(Stroke::new(1.0, theme.border()))
-                            .corner_radius(8)
-                            .inner_margin(egui::Margin::symmetric(10, 6));
-                        frame.show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                let mut active = lora.active;
-                                if checkbox(ui, &theme, &mut active, "").changed() {
-                                    lora.active = active;
-                                    row_changed = true;
-                                }
-                                let label = lora
-                                    .display_name
-                                    .clone()
-                                    .filter(|s| !s.is_empty())
-                                    .unwrap_or_else(|| lora.name.clone());
-                                ui.label(
-                                    egui::RichText::new(label)
-                                        .font(fonts::regular(12.5))
-                                        .color(theme.text()),
-                                )
-                                .on_hover_text(&lora.name);
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if button_sized(
-                                        ui,
-                                        cx,
-                                        ButtonKind::Ghost,
-                                        ButtonSize::Sm,
-                                        "",
-                                        Some("Trash2"),
-                                        true,
-                                    )
-                                    .on_hover_text("移除")
-                                    .clicked()
-                                    {
-                                        state
-                                            .wardrobe
-                                            .generation
-                                            .params
-                                            .base
-                                            .loras
-                                            .retain(|l| l.name != lora.name);
-                                        changed = true;
-                                    }
-                                    ui.label(
-                                        egui::RichText::new(format!("{:.2}", lora.clip_strength))
-                                            .font(fonts::regular(11.0))
-                                            .color(theme.muted()),
-                                    );
-                                    let mut clip = lora.clip_strength as f32;
-                                    if slider_f32(ui, &theme, &mut clip, -10.0..=10.0, "", 110.0)
-                                        .changed()
-                                    {
-                                        lora.clip_strength =
-                                            ((clip as f64) * 100.0).round() / 100.0;
-                                        row_changed = true;
-                                    }
-                                    ui.label(
-                                        egui::RichText::new(format!("{:.2}", lora.strength))
-                                            .font(fonts::regular(11.0))
-                                            .color(theme.muted()),
-                                    );
-                                    let mut strength = lora.strength as f32;
-                                    if slider_f32(
-                                        ui,
-                                        &theme,
-                                        &mut strength,
-                                        -10.0..=10.0,
-                                        "",
-                                        110.0,
-                                    )
-                                    .changed()
-                                    {
-                                        lora.strength = ((strength as f64) * 100.0).round() / 100.0;
-                                        row_changed = true;
-                                    }
-                                    muted_label(ui, &theme, "强度");
-                                });
-                            });
-                        });
-                        if row_changed {
-                            if let Some(existing) = state
-                                .wardrobe
-                                .generation
-                                .params
-                                .base
-                                .loras
-                                .iter_mut()
-                                .find(|l| l.name == lora.name)
-                            {
-                                existing.active = lora.active;
-                                existing.strength = lora.strength;
-                                existing.clip_strength = lora.clip_strength;
-                            }
-                            changed = true;
-                        }
+                    if let Some(detail) = outcome.detail {
+                        crate::screens::lora_chips::open_selection_detail(state, ui.ctx(), &detail);
                     }
                     ui.add_space(6.0);
                     ui.label(

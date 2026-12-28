@@ -194,6 +194,10 @@ pub enum AppEvent {
     },
     LauncherIcon(Result<String, String>),
     NoobaiService(Result<String, String>),
+    Noobai {
+        key: String,
+        result: Result<Value, String>,
+    },
     HandwritingUploaded {
         result: Result<(String, String), String>,
         drawn: (i64, i64),
@@ -391,6 +395,7 @@ pub struct AppState {
     pub modals: ModalsState,
     pub notification_log: Vec<NotificationRecord>,
     pub pending_welcome: bool,
+    pub simple_lora: crate::screens::lora_chips::SimpleLoraState,
 }
 
 pub type QueueEntry = (String, i64);
@@ -485,6 +490,7 @@ impl AppState {
             modals: ModalsState::default(),
             notification_log: Vec::new(),
             pending_welcome: false,
+            simple_lora: crate::screens::lora_chips::SimpleLoraState::default(),
         }
     }
 
@@ -850,7 +856,15 @@ impl AppState {
         if self.progress.running {
             return;
         }
-        let params = self.sheet_tab.params.clone();
+        let mut params = self.sheet_tab.params.clone();
+        anima_screen::normalize_model_stack(
+            &mut params.anima.model_stack,
+            &self.default_tab.options,
+        );
+        anima_screen::normalize_name(
+            &mut params.sdxl.base.checkpoint,
+            &self.default_tab.options.checkpoints,
+        );
         let override_name = params
             .lora
             .override_map
@@ -894,6 +908,7 @@ impl AppState {
             return;
         }
         let mut params = self.anima_tab.params.clone();
+        anima_screen::normalize_model_stack(&mut params.model_stack, &self.default_tab.options);
         params.base.draw_text = self.default_tab.params.draw_text.clone();
         let prompt = xyz_core::workflow::build_anima_prompt(
             &params,
@@ -3269,6 +3284,9 @@ impl AppState {
                     }
                     Err(err) => self.noobai.error = Some(err),
                 }
+            }
+            AppEvent::Noobai { key, result } => {
+                noobai_screen::handle_event(self, ctx, &key, result, now);
             }
             AppEvent::LauncherTools(result) => {
                 self.modals.launcher.loading = false;

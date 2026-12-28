@@ -16,7 +16,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized_w, checkbox, divider, field, gradient_button_w, modal, modal_actions,
-    muted_label, number_input, pill, select, slider_f32, text_input, ButtonKind, ButtonSize, UiCtx,
+    muted_label, number_input, pill, rounded_image, select, slider_f32, text_input, ButtonKind,
+    ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -626,9 +627,11 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                 state.ensure_image(&ctx, &url);
                 if let Some(tex) = state.textures.get(&url) {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                    ui.painter().image(
+                    rounded_image(
+                        ui.painter(),
                         tex.id(),
                         rect,
+                        egui::CornerRadius::same(6),
                         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                         Color32::WHITE,
                     );

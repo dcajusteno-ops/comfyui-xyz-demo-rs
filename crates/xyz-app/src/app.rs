@@ -1007,6 +1007,15 @@ impl XyzApp {
         );
         let inner = card.shrink(if wallpaper_on { 12.0 } else { 16.0 });
         let tab = self.state.active_tab;
+        if tab == TabId::Noobai {
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(inner)
+                    .layout(Layout::top_down(Align::LEFT)),
+            );
+            screens::show_body(&mut child, &mut self.state, &mut self.icons, tab);
+            return;
+        }
 
         // 1. 固定头部（对齐 TS `.panel-header`：不随正文滚动）
         let mut header_ui = ui.new_child(
@@ -1166,9 +1175,11 @@ impl XyzApp {
                         let w = ui.available_width();
                         let h = (w * 1.2).min(360.0);
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-                        ui.painter().image(
+                        widgets::rounded_image(
+                            ui.painter(),
                             tex_id,
                             rect,
+                            egui::CornerRadius::same(8),
                             Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                             Color32::WHITE,
                         );
@@ -1399,10 +1410,15 @@ impl XyzApp {
             }
             return;
         }
+        let theme = self.state.theme.clone();
+        {
+            let mut cx = UiCtx::new(&theme, &mut self.icons);
+            crate::screens::lora::detail_modal(ctx, &mut cx, &mut self.state);
+            crate::screens::lora_chips::simple_lora_modal(ctx, &mut cx, &mut self.state);
+        }
         let Some(kind) = self.modal.clone() else {
             return;
         };
-        let theme = self.state.theme.clone();
         let mut cx = UiCtx::new(&theme, &mut self.icons);
         let cx = &mut cx;
         match kind {
@@ -1504,6 +1520,7 @@ impl XyzApp {
                     && (self.state.pending_images.is_empty() || config.frames >= 240)
             }
             TabId::Dataset => self.state.dataset_ready(),
+            TabId::Noobai => self.state.noobai.data_loaded,
             _ => true,
         } && !(matches!(self.modal, Some(ModalKind::Launcher))
             && self.state.modals.launcher.loading)

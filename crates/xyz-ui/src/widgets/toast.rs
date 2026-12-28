@@ -88,8 +88,9 @@ impl ToastStack {
         !self.toasts.is_empty()
     }
 
-    /// 在右上角绘制所有 toast。
-    pub fn render(&mut self, ctx: &Context, theme: &Theme, icons: &mut IconCache, _now: f64) {
+    /// 在右上角绘制所有 toast（先移除过期项，再绘制剩余项）。
+    pub fn render(&mut self, ctx: &Context, theme: &Theme, icons: &mut IconCache, now: f64) {
+        self.tick(now);
         if self.toasts.is_empty() {
             return;
         }
