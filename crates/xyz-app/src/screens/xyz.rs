@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, Color32, Context, Id, Rect, Sense, Stroke, Ui, Vec2};
+use egui::{Align, Align2, Color32, Context, Id, Layout, Rect, Sense, Stroke, Ui, Vec2};
 use serde_json::{Map, Value};
 use xyz_core::xyz::{
     axis_value_placeholder, build_xyz_combinations, default_xyz_axes, field_label, xyz_fields,
@@ -17,8 +17,8 @@ use xyz_core::xyz_review::{
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, divider, field, modal, modal_actions, muted_label, pill,
-    rounded_rect, section_title, select, text_input, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized, checkbox, field, modal, modal_actions, muted_label, pill, rounded_rect,
+    section_title, select, text_input, text_width, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -333,7 +333,7 @@ pub fn spawn_xyz_review(
     });
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
     let now = ui.input(|i| i.time);
@@ -346,9 +346,12 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
 
     header(ui, cx, &theme);
-    ui.add_space(4.0);
-    divider(ui, &theme);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
 
     let loras = state.xyz_loras();
     let library = state.xyz_tab.library_names.clone();
@@ -369,65 +372,149 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         if library.is_empty() { &[] } else { &library },
     )
     .len();
-    ui.horizontal_wrapped(|ui| {
-        field(ui, &theme, "目标模板", |ui| {
-            if select(ui, &theme, "xyz-target", &mut target, &target_opts, 200.0) {
-                state.xyz_tab.target = target.clone();
-                state.persist_xyz_target();
-            }
-        });
-        ui.add_space(12.0);
-        egui::Frame::new()
-            .fill(theme.surface_alt())
-            .stroke(Stroke::new(1.0, theme.border()))
-            .corner_radius(8)
-            .inner_margin(egui::Margin::symmetric(14, 6))
-            .show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.label(
-                        egui::RichText::new(combo_count.to_string())
-                            .font(fonts::bold(16.0))
-                            .color(theme.text()),
-                    );
-                    muted_label(ui, &theme, "组合");
-                });
-            });
-        ui.add_space(12.0);
+    let presets = xyz_presets(
+        &state.xyz_tab.target,
+        loras.len(),
+        &options.samplers,
+        &options.schedulers,
+    );
+    let wide = ui.ctx().content_rect().width() > 1280.0;
+    let avail = ui.available_width();
+    let preset_font = fonts::regular(13.0);
+    let preset_w = |label: &str, icon: bool| -> f32 {
+        let tw = text_width(ui, label, preset_font.clone());
+        28.0 + if icon { 16.0 + 6.0 } else { 0.0 } + tw
+    };
+    let presets_total: f32 = preset_w("怎么用", true)
+        + presets
+            .iter()
+            .map(|p| preset_w(&p.label, false))
+            .sum::<f32>()
+        + 6.0 * presets.len() as f32;
+    let draw_presets = |ui: &mut Ui,
+                        cx: &mut UiCtx,
+                        open_help: &mut bool,
+                        apply_preset: &mut Option<Vec<XyzAxis>>| {
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
         if button_sized(
             ui,
             cx,
             ButtonKind::Secondary,
-            ButtonSize::Sm,
+            ButtonSize::Md,
             "怎么用",
             Some("CircleHelp"),
             true,
         )
         .clicked()
         {
-            open_help = true;
+            *open_help = true;
         }
-        ui.add_space(6.0);
-        for preset in xyz_presets(
-            &state.xyz_tab.target,
-            loras.len(),
-            &options.samplers,
-            &options.schedulers,
-        ) {
+        for preset in &presets {
             if button_sized(
                 ui,
                 cx,
                 ButtonKind::Secondary,
-                ButtonSize::Sm,
+                ButtonSize::Md,
                 &preset.label,
                 None,
                 true,
             )
             .clicked()
             {
-                apply_preset = Some(preset.axes);
+                *apply_preset = Some(preset.axes.clone());
             }
         }
-    });
+    };
+    if wide {
+        let col3 = presets_total
+            .max(420.0)
+            .min((avail - 220.0 - 86.0 - 16.0).max(0.0));
+        let col1 = (avail - 86.0 - 16.0 - col3).max(220.0);
+        let mut items: Vec<(&str, Option<&str>)> = vec![("怎么用", Some("CircleHelp"))];
+        for preset in &presets {
+            items.push((preset.label.as_str(), None));
+        }
+        let widths: Vec<f32> = items
+            .iter()
+            .map(|(label, icon)| preset_w(label, icon.is_some()))
+            .collect();
+        let mut lines: Vec<Vec<usize>> = Vec::new();
+        let mut cur: Vec<usize> = Vec::new();
+        let mut cur_w = 0.0_f32;
+        for (i, w) in widths.iter().enumerate() {
+            let add = if cur.is_empty() { *w } else { *w + 6.0 };
+            if !cur.is_empty() && cur_w + add > col3 {
+                lines.push(std::mem::take(&mut cur));
+                cur_w = 0.0;
+            }
+            cur_w += if cur.is_empty() { *w } else { *w + 6.0 };
+            cur.push(i);
+        }
+        if !cur.is_empty() {
+            lines.push(cur);
+        }
+        let row_h =
+            (lines.len() as f32 * 34.0 + (lines.len().saturating_sub(1)) as f32 * 6.0).max(52.0);
+        ui.allocate_ui_with_layout(
+            Vec2::new(avail, row_h),
+            Layout::left_to_right(Align::Max),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                field(ui, &theme, "目标模板", |ui| {
+                    if select(ui, &theme, "xyz-target", &mut target, &target_opts, col1) {
+                        state.xyz_tab.target = target.clone();
+                        state.persist_xyz_target();
+                    }
+                });
+                combo_card(ui, &theme, combo_count, 86.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    for line in &lines {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(col3, 34.0),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                for &i in line.iter().rev() {
+                                    let (label, icon) = items[i];
+                                    if button_sized(
+                                        ui,
+                                        cx,
+                                        ButtonKind::Secondary,
+                                        ButtonSize::Md,
+                                        label,
+                                        icon,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        if i == 0 {
+                                            open_help = true;
+                                        } else {
+                                            apply_preset = Some(presets[i - 1].axes.clone());
+                                        }
+                                    }
+                                }
+                            },
+                        );
+                    }
+                });
+            },
+        );
+    } else {
+        field(ui, &theme, "目标模板", |ui| {
+            if select(ui, &theme, "xyz-target", &mut target, &target_opts, avail) {
+                state.xyz_tab.target = target.clone();
+                state.persist_xyz_target();
+            }
+        });
+        ui.add_space(8.0);
+        combo_card(ui, &theme, combo_count, avail);
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            draw_presets(ui, cx, &mut open_help, &mut apply_preset);
+        });
+    }
     if open_help {
         state.xyz_tab.show_help = true;
     }
@@ -857,6 +944,32 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
 
     help_modal(&ctx, cx, state);
+}
+
+fn combo_card(ui: &mut Ui, theme: &Theme, count: usize, width: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 42.0), Sense::hover());
+    let painter = ui.painter().clone();
+    rounded_rect(
+        &painter,
+        rect,
+        8,
+        theme.surface_alt(),
+        Some(Stroke::new(1.0, theme.border())),
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.center().y - 8.0),
+        Align2::CENTER_CENTER,
+        count.to_string(),
+        fonts::bold(18.0),
+        theme.accent(),
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.center().y + 10.0),
+        Align2::CENTER_CENTER,
+        "组合",
+        fonts::regular(12.0),
+        theme.muted(),
+    );
 }
 
 fn header(ui: &mut Ui, cx: &mut UiCtx, theme: &Theme) {

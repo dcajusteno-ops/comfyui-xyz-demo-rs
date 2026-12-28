@@ -227,10 +227,8 @@ pub fn load_wheel_library(api: &LocalApi) -> Result<Vec<PromptRecord>, String> {
     Ok(out)
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
-    let ctx = ui.ctx().clone();
-    let now = ui.input(|i| i.time);
     state.wheel.ensure_pools();
     let active_key = state.wheel.active_key();
     if active_key != state.wheel.prev_active_key {
@@ -245,6 +243,12 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(8.0);
     divider(ui, &theme);
     ui.add_space(10.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ui.input(|i| i.time);
 
     if state.wheel.loading {
         muted_label(ui, &theme, "正在加载词库（约 1.7 万词条）…");
@@ -308,18 +312,26 @@ fn header(ui: &mut Ui, cx: &mut UiCtx) {
 }
 
 fn sector_color(theme: &Theme, index: usize, drawn: bool) -> Color32 {
-    const PALETTE: [(u8, u8, u8); 6] = [
-        (245, 158, 11),
-        (16, 185, 129),
-        (59, 130, 246),
-        (139, 92, 246),
-        (236, 72, 153),
-        (20, 184, 166),
+    // 对齐 TS `--char-1..6` + `color-mix(in srgb, hue 22%/12%/46%, surface-solid)`
+    const HUES: [(u8, u8, u8); 6] = [
+        (225, 112, 85),
+        (116, 185, 255),
+        (209, 126, 71),
+        (69, 183, 209),
+        (150, 206, 180),
+        (162, 155, 254),
     ];
-    let (r, g, b) = PALETTE[index % PALETTE.len()];
-    let base = if theme.is_dark() { 130 } else { 110 };
-    let alpha = if drawn { base + 60 } else { base };
-    Color32::from_rgba_unmultiplied(r, g, b, alpha)
+    let (r, g, b) = HUES[index % HUES.len()];
+    let pct = if drawn {
+        0.46
+    } else if index % 2 == 1 {
+        0.12
+    } else {
+        0.22
+    };
+    let base = theme.surface_solid();
+    let mix = |a: u8, b: u8| (a as f32 * (1.0 - pct) + b as f32 * pct).round() as u8;
+    Color32::from_rgb(mix(base.r(), r), mix(base.g(), g), mix(base.b(), b))
 }
 
 fn wheel_disc(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
@@ -348,12 +360,13 @@ fn wheel_disc(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let spinning = state.wheel.spinning;
 
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 264.0), Sense::hover());
+    let stage = width.min(320.0);
+    let radius = stage * 0.48;
+    let hub_r = stage * 0.17;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, stage + 20.0), Sense::hover());
     let painter = ui.painter().clone();
     let center = Pos2::new(rect.center().x, rect.center().y + 6.0);
-    let radius = 112.0_f32;
     let scale = radius / WHEEL_OUTER_R;
-    let hub_r = WHEEL_HUB_R * scale;
 
     // 指针（固定在 12 点方向）
     let pointer = vec![
@@ -422,12 +435,9 @@ fn wheel_disc(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             center.x + (layout.x - WHEEL_CENTER) * scale,
             center.y + (layout.y - WHEEL_CENTER) * scale,
         );
-        let font = fonts::bold(layout.font_size * scale * 1.05);
-        let color = if theme.is_dark() {
-            Color32::from_rgb(245, 245, 244)
-        } else {
-            Color32::from_rgb(28, 25, 23)
-        };
+        let font = fonts::bold((layout.font_size * scale).round());
+        let color = theme.text();
+        let halo = theme.surface_solid();
         let galley = painter.layout_no_wrap(text, font, color);
         let anchor = if layout.anchor_end {
             Align2::RIGHT_CENTER
@@ -435,20 +445,39 @@ fn wheel_disc(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             Align2::LEFT_CENTER
         };
         let angle = (layout.rotate + rotation).to_radians();
+        let a0 = anchor.pos_in_rect(&galley.rect).to_vec2();
+        let a1 = egui::emath::Rot2::from_angle(angle) * a0;
+        let pos = pos - a1;
+        for (dx, dy) in [
+            (-1.6, 0.0),
+            (1.6, 0.0),
+            (0.0, -1.6),
+            (0.0, 1.6),
+            (-1.2, -1.2),
+            (1.2, -1.2),
+            (-1.2, 1.2),
+            (1.2, 1.2),
+        ] {
+            painter.add(Shape::Text(
+                TextShape::new(pos + Vec2::new(dx, dy), galley.clone(), halo)
+                    .with_override_text_color(halo)
+                    .with_angle(angle),
+            ));
+        }
         painter.add(Shape::Text(
-            TextShape::new(pos, galley, color).with_angle_and_anchor(angle, anchor),
+            TextShape::new(pos, galley, color).with_angle(angle),
         ));
     }
 
     // 圆心 hub
     painter.circle_filled(center, hub_r, theme.surface_solid());
-    painter.circle_stroke(center, hub_r, Stroke::new(1.5, theme.border()));
+    painter.circle_stroke(center, hub_r, Stroke::new(2.0, theme.accent()));
     if spinning {
         painter.text(
             center,
             Align2::CENTER_CENTER,
             "转动中…",
-            fonts::regular(12.0),
+            fonts::regular(11.0),
             theme.muted(),
         );
     } else if let Some((label, tag)) = last {
@@ -459,13 +488,13 @@ fn wheel_disc(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             fonts::regular(10.0),
             theme.muted(),
         );
-        let text = ellipsize(ui, &tag.text_en, fonts::bold(11.0), hub_r * 1.7);
+        let text = ellipsize(ui, &tag.text_en, fonts::bold(12.0), hub_r * 1.7);
         painter.text(
             Pos2::new(center.x, center.y),
             Align2::CENTER_CENTER,
             text,
-            fonts::bold(11.0),
-            theme.text(),
+            fonts::bold(12.0),
+            theme.accent(),
         );
         if let Some(zh) = tag.text_zh.as_deref() {
             let zh = ellipsize(ui, zh, fonts::regular(10.0), hub_r * 1.7);

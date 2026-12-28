@@ -17,8 +17,9 @@ use xyz_core::workflow::{resolve_seed, BaseGenerationParams, HighresParams, Lora
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, divider, field, muted_label, number_input, pill, section_title,
-    segmented, select, slider_f32, text_area, text_input, ButtonKind, ButtonSize, ToastKind, UiCtx,
+    button_sized, button_sized_w, checkbox, divider, field, muted_label, number_input, pill,
+    section_title, segmented_fill_cols, select, slider_f32, text_area, text_input, text_width,
+    toggle_grid, ButtonKind, ButtonSize, ToastKind, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -177,7 +178,7 @@ pub fn spawn_upload_sheet_reference(ctx: &Context, state: &AppState, path: std::
     });
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
     let now = ui.input(|i| i.time);
@@ -193,6 +194,12 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(4.0);
     divider(ui, &theme);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ui.input(|i| i.time);
 
     let options = state.default_tab.options.clone();
     let mut changed = false;
@@ -203,7 +210,7 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         ("anima".to_owned(), "Anima"),
         ("sdxl".to_owned(), "SDXL · Illustrious / NoobAI"),
     ];
-    if segmented(ui, &theme, &mut mode, &mode_opts) {
+    if segmented_fill_cols(ui, &theme, &mut mode, &mode_opts, 2, 240.0) {
         state.sheet_tab.params.mode = mode.clone();
         changed = true;
     }
@@ -447,14 +454,22 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     if changed {
         state.persist_sheet_params();
     }
+}
 
+pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
     ui.add_space(10.0);
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
         let running = state.progress.running;
-        if button(
+        let lora_w = text_width(ui, "添加 LoRA", fonts::regular(13.0)) + 28.0 + 16.0 + 6.0;
+        let flex_w = (ui.available_width() - lora_w - 8.0).max(120.0);
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Primary,
+            ButtonSize::Md,
             if running {
                 "生成中…"
             } else {
@@ -462,18 +477,21 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             },
             Some("Sparkles"),
             !running,
+            flex_w,
         )
         .clicked()
         {
             state.start_sheet_generation(&ctx);
         }
-        if button(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Secondary,
+            ButtonSize::Md,
             "添加 LoRA",
             Some("Plus"),
             true,
+            lora_w,
         )
         .clicked()
         {
@@ -1279,20 +1297,19 @@ fn anima_advanced_card(
                 }
             });
             ui.add_space(6.0);
-            let mut toggle: Option<&'static str> = None;
-            ui.horizontal_wrapped(|ui| {
-                for (key, label) in ANIMA_STAGE_META {
-                    if matches!(key, "img2img" | "wildcardNode" | "saveImage") {
-                        continue;
-                    }
-                    if pill(ui, theme, label, anima.stages.get(key)).clicked() {
-                        toggle = Some(key);
-                    }
+            let mut items: Vec<(&str, bool)> = ANIMA_STAGE_META
+                .iter()
+                .filter(|(key, _)| !matches!(*key, "img2img" | "wildcardNode" | "saveImage"))
+                .map(|(key, label)| (*label, anima.stages.get(key)))
+                .collect();
+            if toggle_grid(ui, theme, &mut items) {
+                for (index, (key, _)) in ANIMA_STAGE_META
+                    .iter()
+                    .filter(|(key, _)| !matches!(*key, "img2img" | "wildcardNode" | "saveImage"))
+                    .enumerate()
+                {
+                    anima.stages.set(key, items[index].1);
                 }
-            });
-            if let Some(key) = toggle {
-                let next = !anima.stages.get(key);
-                anima.stages.set(key, next);
                 changed = true;
             }
             ui.add_space(6.0);
@@ -1344,23 +1361,17 @@ fn sdxl_fix_card(ui: &mut Ui, theme: &Theme, sdxl: &mut HighresParams, options: 
                 ("NSFW修复", "对敏感区域局部重绘", sdxl.enable_nsfw_detailer),
                 ("手部修复", "检测手部并局部重绘", sdxl.enable_hand_detailer),
             ];
-            let mut clicked: Option<usize> = None;
-            ui.horizontal_wrapped(|ui| {
-                for (index, (label, hint, active)) in toggles.iter().enumerate() {
-                    if pill(ui, theme, label, *active).on_hover_text(*hint).clicked() {
-                        clicked = Some(index);
-                    }
-                }
-            });
-            if let Some(index) = clicked {
-                match index {
-                    0 => sdxl.enable_upscale = !sdxl.enable_upscale,
-                    1 => sdxl.enable_segs_detailer = !sdxl.enable_segs_detailer,
-                    2 => sdxl.enable_face_detailer = !sdxl.enable_face_detailer,
-                    3 => sdxl.enable_eyes_detailer = !sdxl.enable_eyes_detailer,
-                    4 => sdxl.enable_nsfw_detailer = !sdxl.enable_nsfw_detailer,
-                    _ => sdxl.enable_hand_detailer = !sdxl.enable_hand_detailer,
-                }
+            let mut items: Vec<(&str, bool)> = toggles
+                .iter()
+                .map(|(label, _, active)| (*label, *active))
+                .collect();
+            if toggle_grid(ui, theme, &mut items) {
+                sdxl.enable_upscale = items[0].1;
+                sdxl.enable_segs_detailer = items[1].1;
+                sdxl.enable_face_detailer = items[2].1;
+                sdxl.enable_eyes_detailer = items[3].1;
+                sdxl.enable_nsfw_detailer = items[4].1;
+                sdxl.enable_hand_detailer = items[5].1;
                 changed = true;
             }
             ui.add_space(8.0);

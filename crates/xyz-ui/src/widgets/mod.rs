@@ -55,6 +55,55 @@ pub fn rounded_rect(
     }
 }
 
+fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
+    (a as f32 + (b as f32 - a as f32) * t)
+        .round()
+        .clamp(0.0, 255.0) as u8
+}
+
+/// 圆角矩形线性渐变填充（135°：左上 `c0` → 右下 `c1`，对齐 CSS `linear-gradient(135deg, …)`）。
+pub fn gradient_rounded_rect(painter: &Painter, rect: Rect, radius: u8, c0: Color32, c1: Color32) {
+    let r = (radius as f32)
+        .min(rect.width() / 2.0)
+        .min(rect.height() / 2.0);
+    let color_at = |p: Pos2| -> Color32 {
+        let dx = (p.x - rect.left()) / rect.width().max(1.0);
+        let dy = (p.y - rect.top()) / rect.height().max(1.0);
+        let t = ((dx + dy) * 0.5).clamp(0.0, 1.0);
+        Color32::from_rgba_unmultiplied(
+            lerp_u8(c0.r(), c1.r(), t),
+            lerp_u8(c0.g(), c1.g(), t),
+            lerp_u8(c0.b(), c1.b(), t),
+            lerp_u8(c0.a(), c1.a(), t),
+        )
+    };
+    let mut pts: Vec<Pos2> = Vec::with_capacity(28);
+    let corners = [
+        (rect.left() + r, rect.top() + r, 180.0_f32),
+        (rect.right() - r, rect.top() + r, 270.0),
+        (rect.right() - r, rect.bottom() - r, 0.0),
+        (rect.left() + r, rect.bottom() - r, 90.0),
+    ];
+    for (cx, cy, start) in corners {
+        for i in 0..=6 {
+            let a = (start + 90.0 * i as f32 / 6.0).to_radians();
+            pts.push(Pos2::new(cx + r * a.cos(), cy + r * a.sin()));
+        }
+    }
+    let mut mesh = egui::Mesh::default();
+    let center = rect.center();
+    mesh.colored_vertex(center, color_at(center));
+    let start_idx = mesh.vertices.len() as u32;
+    for p in &pts {
+        mesh.colored_vertex(*p, color_at(*p));
+    }
+    let n = pts.len() as u32;
+    for i in 0..n {
+        mesh.add_triangle(0, start_idx + i, start_idx + (i + 1) % n);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 pub fn text(
     painter: &Painter,
     pos: Pos2,

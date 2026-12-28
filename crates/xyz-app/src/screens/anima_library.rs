@@ -33,7 +33,7 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, ellipsize, modal, modal_actions, muted_label,
-    number_input, pill, rounded_rect, segmented, select, text_area, text_input, text_width,
+    number_input, pill, rounded_rect, segmented_pills, select, text_area, text_input, text_width,
     ButtonKind, ButtonSize, UiCtx,
 };
 
@@ -1466,13 +1466,18 @@ fn manifest_label(state: &AppState) -> String {
     )
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
-    let now = ctx.input(|i| i.time);
     state.ensure_anima_gallery_index();
     header(ui, cx, state, &theme, &ctx);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ctx.input(|i| i.time);
     match state.anima_library.gallery.active_view {
         AnimaLibraryView::Gallery => gallery_view(ui, cx, state, &theme, &ctx, now),
         AnimaLibraryView::Composer => composer_view(ui, cx, state, &theme, &ctx, now),
@@ -1502,13 +1507,21 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, theme: &Theme, ctx:
             )
             .truncate(),
         );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let mut view = state.anima_library.gallery.active_view;
-            let options = AnimaLibraryView::ALL.map(|v| (v, v.label()));
-            if segmented(ui, theme, &mut view, &options) {
-                state.anima_library_set_view(ctx, view);
-            }
-        });
+        let mut view = state.anima_library.gallery.active_view;
+        let options = AnimaLibraryView::ALL.map(|v| (v, v.label()));
+        let pill_font = fonts::regular(12.5);
+        let total: f32 = options
+            .iter()
+            .map(|(_, label)| text_width(ui, label, pill_font.clone()) + 20.0)
+            .sum::<f32>()
+            + 6.0 * (options.len() - 1) as f32;
+        let avail = ui.available_width();
+        if avail > total {
+            ui.add_space(avail - total);
+        }
+        if segmented_pills(ui, theme, &mut view, &options) {
+            state.anima_library_set_view(ctx, view);
+        }
     });
 }
 
@@ -1524,7 +1537,7 @@ fn gallery_view(
 ) {
     let mut section = state.anima_library.gallery.section;
     let section_options = AnimaLibrarySection::ALL.map(|s| (s, s.label()));
-    if segmented(ui, theme, &mut section, &section_options) {
+    if segmented_pills(ui, theme, &mut section, &section_options) {
         state.anima_library_set_section(ctx, section);
     }
     ui.add_space(8.0);
@@ -1754,7 +1767,22 @@ fn gallery_card(
     tex: Option<(egui::TextureId, Vec2)>,
 ) -> Option<CardClick> {
     let cover_h = (width * ratio).round();
-    let body_h = 80.0;
+    let body_w = (width - 16.0).max(40.0);
+    let title_galley = clamp_lines(
+        ui.painter(),
+        &item.title,
+        fonts::bold(12.5),
+        theme.text(),
+        body_w,
+        2,
+    );
+    let title_h = title_galley.size().y.min(36.0);
+    let sub_h = if item.subtitle.is_empty() {
+        0.0
+    } else {
+        3.0 + 15.0
+    };
+    let body_h = (8.0 + title_h + sub_h + 4.0 + 24.0 + 8.0).max(80.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, cover_h + body_h), Sense::hover());
     let painter = ui.painter().clone();
     let hovered = ui.rect_contains_pointer(rect);
@@ -1842,17 +1870,8 @@ fn gallery_card(
     }
     let body = Rect::from_min_size(
         egui::pos2(rect.left() + 8.0, cover.bottom() + 8.0),
-        Vec2::new(width - 16.0, body_h - 8.0),
+        Vec2::new(body_w, body_h - 8.0),
     );
-    let title_galley = clamp_lines(
-        &painter,
-        &item.title,
-        fonts::bold(12.5),
-        theme.text(),
-        body.width(),
-        2,
-    );
-    let title_h = title_galley.size().y.min(36.0);
     painter.galley(body.min, title_galley, theme.text());
     let mut y = body.top() + title_h + 3.0;
     if !item.subtitle.is_empty() {
@@ -1864,7 +1883,7 @@ fn gallery_card(
             fonts::regular(11.0),
             theme.muted(),
         );
-        y += 16.0;
+        y += 15.0;
     }
     let _ = y;
     let actions_rect = Rect::from_min_max(
@@ -2013,7 +2032,7 @@ fn gallery_scroll(
     if page_indices.is_empty() {
         empty_state(ui, theme, width, "没有匹配的词条，试试清空搜索或切换筛选");
     } else {
-        let min_w = if width < 900.0 { 126.0 } else { 150.0 };
+        let min_w = 150.0;
         let gap = 12.0;
         let cols = (((width + gap) / (min_w + gap)).floor() as usize).max(1);
         let card_w = ((width - gap * (cols - 1) as f32) / cols as f32)

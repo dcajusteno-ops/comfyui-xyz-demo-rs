@@ -137,6 +137,288 @@ pub fn segmented<T: PartialEq + Clone>(
     changed
 }
 
+/// 分段网格（对齐 TS `.segmented`：`repeat(auto-fit, minmax(110px, 1fr))`，激活 = 强调色实底 + 白字）。
+pub fn segmented_fill<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    theme: &Theme,
+    selected: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    segmented_fill_cols(ui, theme, selected, options, 0, 0.0)
+}
+
+/// 同 `segmented_fill`；`cols > 0` 固定列数，`max_col_w > 0` 限制单列最大宽度。
+pub fn segmented_fill_cols<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    theme: &Theme,
+    selected: &mut T,
+    options: &[(T, &str)],
+    cols: usize,
+    max_col_w: f32,
+) -> bool {
+    if options.is_empty() {
+        return false;
+    }
+    let gap = 8.0_f32;
+    let height = 36.0_f32;
+    let avail = ui.available_width().max(80.0);
+    let cols = if cols > 0 {
+        cols.min(options.len())
+    } else {
+        (((avail + gap) / (110.0 + gap)).floor() as usize).clamp(1, options.len())
+    };
+    let mut col_w = (avail - gap * cols.saturating_sub(1) as f32) / cols as f32;
+    if max_col_w > 0.0 {
+        col_w = col_w.min(max_col_w);
+    }
+    let rows = options.len().div_ceil(cols);
+    let total_h = rows as f32 * height + rows.saturating_sub(1) as f32 * gap;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail, total_h), Sense::hover());
+    let painter = ui.painter().clone();
+    let font = fonts::regular(13.0);
+    let mut changed = false;
+    for (index, (value, label)) in options.iter().enumerate() {
+        let row = index / cols;
+        let col = index % cols;
+        let item_rect = Rect::from_min_size(
+            egui::pos2(
+                rect.left() + col as f32 * (col_w + gap),
+                rect.top() + row as f32 * (height + gap),
+            ),
+            Vec2::new(col_w, height),
+        );
+        let response = ui.interact(
+            item_rect,
+            ui.scope_id().with(("seg-fill", index, *label)),
+            Sense::click(),
+        );
+        let active = value == selected;
+        let hovered = response.hovered();
+        let (fill, stroke, fg) = if active {
+            (
+                if hovered {
+                    theme.accent_hover()
+                } else {
+                    theme.accent()
+                },
+                None,
+                theme.white(),
+            )
+        } else if hovered {
+            (
+                theme.surface_hover(),
+                Some(Stroke::new(1.0, theme.accent())),
+                theme.text(),
+            )
+        } else {
+            (
+                theme.surface_alt(),
+                Some(Stroke::new(1.0, theme.border())),
+                theme.text(),
+            )
+        };
+        rounded_rect(&painter, item_rect, 8, fill, stroke);
+        painter.text(
+            item_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            *label,
+            font.clone(),
+            fg,
+        );
+        if response.clicked() && !active {
+            *selected = value.clone();
+            changed = true;
+        }
+        let _ = response.on_hover_cursor(CursorIcon::PointingHand);
+    }
+    changed
+}
+
+/// 多选分段网格（对齐 TS `.segmented` 的开关用法：每个按钮独立切换，激活 = 强调色实底 + 白字）。
+pub fn toggle_grid(ui: &mut Ui, theme: &Theme, items: &mut [(&str, bool)]) -> bool {
+    if items.is_empty() {
+        return false;
+    }
+    let gap = 8.0_f32;
+    let height = 36.0_f32;
+    let avail = ui.available_width().max(80.0);
+    let cols = (((avail + gap) / (110.0 + gap)).floor() as usize).clamp(1, items.len());
+    let col_w = (avail - gap * cols.saturating_sub(1) as f32) / cols as f32;
+    let rows = items.len().div_ceil(cols);
+    let total_h = rows as f32 * height + rows.saturating_sub(1) as f32 * gap;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail, total_h), Sense::hover());
+    let painter = ui.painter().clone();
+    let font = fonts::regular(13.0);
+    let mut changed = false;
+    for (index, (label, active)) in items.iter_mut().enumerate() {
+        let row = index / cols;
+        let col = index % cols;
+        let item_rect = Rect::from_min_size(
+            egui::pos2(
+                rect.left() + col as f32 * (col_w + gap),
+                rect.top() + row as f32 * (height + gap),
+            ),
+            Vec2::new(col_w, height),
+        );
+        let response = ui.interact(
+            item_rect,
+            ui.scope_id().with(("toggle-grid", index, *label)),
+            Sense::click(),
+        );
+        let hovered = response.hovered();
+        let (fill, stroke, fg) = if *active {
+            (
+                if hovered {
+                    theme.accent_hover()
+                } else {
+                    theme.accent()
+                },
+                None,
+                theme.white(),
+            )
+        } else if hovered {
+            (
+                theme.surface_hover(),
+                Some(Stroke::new(1.0, theme.accent())),
+                theme.text(),
+            )
+        } else {
+            (
+                theme.surface_alt(),
+                Some(Stroke::new(1.0, theme.border())),
+                theme.text(),
+            )
+        };
+        rounded_rect(&painter, item_rect, 8, fill, stroke);
+        painter.text(
+            item_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            *label,
+            font.clone(),
+            fg,
+        );
+        if response.clicked() {
+            *active = !*active;
+            changed = true;
+        }
+        let _ = response.on_hover_cursor(CursorIcon::PointingHand);
+    }
+    changed
+}
+
+/// 内联分段（对齐 TS `.ds-segmented`：外框 + 内部按钮，激活 = 强调色实底 + 白字）。
+pub fn segmented_inline<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    theme: &Theme,
+    selected: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    if options.is_empty() {
+        return false;
+    }
+    let font = fonts::regular(12.5);
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|(_, label)| text_width(ui, label, font.clone()) + 24.0)
+        .collect();
+    let total: f32 = widths.iter().sum::<f32>() + 2.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(total, 32.0), Sense::hover());
+    let painter = ui.painter().clone();
+    rounded_rect(
+        &painter,
+        rect,
+        8,
+        theme.surface_alt(),
+        Some(Stroke::new(1.0, theme.border())),
+    );
+    let mut changed = false;
+    let mut x = rect.left() + 1.0;
+    for ((value, label), width) in options.iter().zip(widths.iter()) {
+        let item_rect =
+            Rect::from_min_size(egui::pos2(x, rect.top() + 1.0), Vec2::new(*width, 30.0));
+        let response = ui.interact(
+            item_rect,
+            ui.scope_id().with(("seg-inline", *label, x.to_bits())),
+            Sense::click(),
+        );
+        let active = value == selected;
+        if active {
+            rounded_rect(&painter, item_rect, 7, theme.accent(), None);
+        } else if response.hovered() {
+            rounded_rect(&painter, item_rect, 7, theme.surface_hover(), None);
+        }
+        painter.text(
+            item_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            *label,
+            font.clone(),
+            if active {
+                theme.white()
+            } else if response.hovered() {
+                theme.text()
+            } else {
+                theme.muted()
+            },
+        );
+        if response.clicked() && !active {
+            *selected = value.clone();
+            changed = true;
+        }
+        let _ = response.on_hover_cursor(CursorIcon::PointingHand);
+        x += width;
+    }
+    changed
+}
+
+/// 胶囊分段（对齐 TS `.al-panel .segmented`：横向换行，激活 = 强调色实底 + 白字）。
+pub fn segmented_pills<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    theme: &Theme,
+    selected: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    let font = fonts::regular(12.5);
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+        for (value, label) in options {
+            let width = text_width(ui, label, font.clone()) + 20.0;
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::click());
+            let painter = ui.painter().clone();
+            let active = value == selected;
+            let (fill, stroke, fg) = if active {
+                (theme.accent(), None, theme.white())
+            } else if response.hovered() {
+                (
+                    theme.surface_hover(),
+                    Some(Stroke::new(1.0, theme.accent())),
+                    theme.text(),
+                )
+            } else {
+                (
+                    theme.surface_alt(),
+                    Some(Stroke::new(1.0, theme.border())),
+                    theme.text(),
+                )
+            };
+            rounded_rect(&painter, rect, 8, fill, stroke);
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                *label,
+                font.clone(),
+                fg,
+            );
+            if response.clicked() && !active {
+                *selected = value.clone();
+                changed = true;
+            }
+            let _ = response.on_hover_cursor(CursorIcon::PointingHand);
+        }
+    });
+    changed
+}
+
 /// 胶囊标签（可点击）；`active` 时用强调色。
 pub fn pill(ui: &mut Ui, theme: &Theme, label: &str, active: bool) -> Response {
     let font = fonts::regular(12.0);

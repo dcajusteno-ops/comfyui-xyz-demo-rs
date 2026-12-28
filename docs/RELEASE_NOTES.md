@@ -35,6 +35,10 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - 54/54 Playwright E2E 对 Rust exe 全绿（`scripts/run-e2e-rust.ps1`）；Rust ↔ Go 双向读写 `data/` 回滚演练通过。
 - 内存（release exe 实测）：空载 20.7 MB WS / 70.6 MB Private；造型台 29.1 / 160.5 MB；Anima 词库 28.8 / 154.5 MB；LoRA 管理 22.5 / 157.9 MB；16 页签 Private 75.8–174.4 MB。
 
+## UI 审计与修复（S3.7）
+
+按 ui-ux-pro-max 技能对照 TS 基线逐页审计 16 页签 + 12 个弹窗并修复：面板头尾固定（底栏主按钮不再被滚动区裁掉）、堆叠布局卡片高度、侧栏/顶栏细节、分段与多选控件对齐 TS、多人/高修/Anima 预设条、图片识别固定底栏、记事本空态、转盘标签径向排布与 halo、生成页签底栏 flex:1 与文字特效渐变按钮、基础表单对齐 `BaseControls`、数据集工具栏换行、Anima 词库视图条与卡片、XYZ/工作台头部响应式、LoRA 管理 ≤1120 单列折叠、弹窗高度按窗口钳制。差异记录见 `docs/PORT_DIFF_AND_TODO.md` P2-122..P2-135。
+
 ## 回滚
 
 Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：

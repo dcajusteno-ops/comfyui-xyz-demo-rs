@@ -17,6 +17,7 @@ pub mod lora;
 pub mod multi;
 pub mod noobai;
 pub mod notes;
+pub mod preset_bar;
 pub mod prompt;
 pub mod sheet;
 pub mod tagging;
@@ -26,26 +27,92 @@ pub mod wheel;
 pub mod workbench;
 pub mod xyz;
 
-pub fn show_tab(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: TabId) {
+/// 面板固定头部（对齐 TS `.panel-header`：不随正文滚动）。
+pub fn show_header(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: TabId) {
     let theme = state.theme.clone();
     let mut cx = UiCtx::new(&theme, icons);
     match tab {
-        TabId::Anima => anima::show(ui, &mut cx, state),
-        TabId::AnimaLibrary => anima_library::show(ui, &mut cx, state),
-        TabId::Dataset => dataset::show(ui, &mut cx, state),
-        TabId::Default => default::show(ui, &mut cx, state),
-        TabId::Highres => highres::show(ui, &mut cx, state),
-        TabId::Loras => lora::show(ui, &mut cx, state),
-        TabId::Multi => multi::show(ui, &mut cx, state),
-        TabId::Notes => notes::show(ui, &mut cx, state),
-        TabId::Noobai => noobai::show(ui, &mut cx, state),
-        TabId::Sheet => sheet::show(ui, &mut cx, state),
-        TabId::Slots => wheel::show(ui, &mut cx, state),
-        TabId::Wd14 => tagging::show(ui, &mut cx, state),
-        TabId::Text => text::show(ui, &mut cx, state),
-        TabId::Wardrobe => wardrobe::show(ui, &mut cx, state),
-        TabId::Workbench => workbench::show(ui, &mut cx, state),
-        TabId::Xyz => xyz::show(ui, &mut cx, state),
+        TabId::Anima => anima::show_header(ui, &mut cx, state),
+        TabId::AnimaLibrary => anima_library::show_header(ui, &mut cx, state),
+        TabId::Dataset => dataset::show_header(ui, &mut cx, state),
+        TabId::Default => default::show_header(ui, &mut cx, state),
+        TabId::Highres => highres::show_header(ui, &mut cx, state),
+        TabId::Loras => lora::show_header(ui, &mut cx, state),
+        TabId::Multi => multi::show_header(ui, &mut cx, state),
+        TabId::Notes => notes::show_header(ui, &mut cx, state),
+        TabId::Noobai => noobai::show_header(ui, &mut cx, state),
+        TabId::Sheet => sheet::show_header(ui, &mut cx, state),
+        TabId::Slots => wheel::show_header(ui, &mut cx, state),
+        TabId::Wd14 => tagging::show_header(ui, &mut cx, state),
+        TabId::Text => text::show_header(ui, &mut cx, state),
+        TabId::Wardrobe => wardrobe::show_header(ui, &mut cx, state),
+        TabId::Workbench => workbench::show_header(ui, &mut cx, state),
+        TabId::Xyz => xyz::show_header(ui, &mut cx, state),
+    }
+}
+
+/// 面板正文（可滚动区域）。
+pub fn show_body(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: TabId) {
+    let theme = state.theme.clone();
+    let mut cx = UiCtx::new(&theme, icons);
+    match tab {
+        TabId::Anima => anima::show_body(ui, &mut cx, state),
+        TabId::AnimaLibrary => anima_library::show_body(ui, &mut cx, state),
+        TabId::Dataset => dataset::show_body(ui, &mut cx, state),
+        TabId::Default => default::show_body(ui, &mut cx, state),
+        TabId::Highres => highres::show_body(ui, &mut cx, state),
+        TabId::Loras => lora::show_body(ui, &mut cx, state),
+        TabId::Multi => multi::show_body(ui, &mut cx, state),
+        TabId::Notes => notes::show_body(ui, &mut cx, state),
+        TabId::Noobai => noobai::show_body(ui, &mut cx, state),
+        TabId::Sheet => sheet::show_body(ui, &mut cx, state),
+        TabId::Slots => wheel::show_body(ui, &mut cx, state),
+        TabId::Wd14 => tagging::show_body(ui, &mut cx, state),
+        TabId::Text => text::show_body(ui, &mut cx, state),
+        TabId::Wardrobe => wardrobe::show_body(ui, &mut cx, state),
+        TabId::Workbench => workbench::show_body(ui, &mut cx, state),
+        TabId::Xyz => xyz::show_body(ui, &mut cx, state),
+    }
+}
+
+/// 面板固定底栏（对齐 TS `.panel-footer`：不随正文滚动）。
+pub fn show_footer(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: TabId) {
+    let theme = state.theme.clone();
+    let mut cx = UiCtx::new(&theme, icons);
+    match tab {
+        TabId::Anima => anima::show_footer(ui, &mut cx, state),
+        TabId::Default => default::show_footer(ui, &mut cx, state),
+        TabId::Highres => highres::show_footer(ui, &mut cx, state),
+        TabId::Multi => multi::show_footer(ui, &mut cx, state),
+        TabId::Sheet => sheet::show_footer(ui, &mut cx, state),
+        TabId::Text => text::show_footer(ui, &mut cx, state),
+        TabId::Wd14 => tagging::show_footer(ui, &mut cx, state),
+        _ => {}
+    }
+}
+
+/// 是否有固定底栏（生成类 6 个页签）。
+pub fn has_footer(tab: TabId) -> bool {
+    matches!(
+        tab,
+        TabId::Default
+            | TabId::Multi
+            | TabId::Highres
+            | TabId::Anima
+            | TabId::Sheet
+            | TabId::Text
+            | TabId::Wd14
+    )
+}
+
+/// 固定底栏高度（含顶部分隔线与内边距）。
+pub fn footer_height(tab: TabId) -> f32 {
+    match tab {
+        TabId::Default => 58.0,
+        TabId::Multi | TabId::Highres | TabId::Anima | TabId::Sheet | TabId::Text | TabId::Wd14 => {
+            44.0
+        }
+        _ => 0.0,
     }
 }
 

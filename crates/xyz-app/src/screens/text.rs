@@ -15,8 +15,8 @@ use xyz_core::workflow::DrawTextParams;
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized_w, checkbox, divider, field, modal, modal_actions, muted_label,
-    number_input, pill, select, slider_f32, text_input, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized_w, checkbox, divider, field, gradient_button_w, modal, modal_actions,
+    muted_label, number_input, pill, select, slider_f32, text_input, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -504,9 +504,8 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, theme: &Theme) {
     });
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
-    let ctx = ui.ctx().clone();
     let now = ui.input(|i| i.time);
     if state.text_tab.status_until > 0.0 && now > state.text_tab.status_until {
         state.text_tab.status.clear();
@@ -516,6 +515,11 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(4.0);
     divider(ui, &theme);
     ui.add_space(10.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
 
     let mut dt = state
         .default_tab
@@ -997,7 +1001,26 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         state.default_tab.params.draw_text = Some(dt);
         state.persist_default_params();
     }
+}
 
+pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let default_size = (
+        state.default_tab.params.width,
+        state.default_tab.params.height,
+    );
+    let highres_size = (
+        state.highres_tab.params.base.width,
+        state.highres_tab.params.base.height,
+    );
+    let dt = state
+        .default_tab
+        .params
+        .draw_text
+        .clone()
+        .unwrap_or_default();
+    let (canvas_w, canvas_h) = resolve_canvas_size(&dt, default_size, Some(highres_size));
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         let gap = 10.0;
@@ -1021,43 +1044,43 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         {
             state.start_default_generation(&ctx);
         }
-        if button_sized_w(
+        if gradient_button_w(
             ui,
             cx,
-            ButtonKind::Secondary,
-            ButtonSize::Md,
             "多人",
             Some("UserRound"),
             true,
             btn_w,
+            Color32::from_rgb(0x74, 0x37, 0x95),
+            Color32::from_rgb(0x9b, 0x51, 0xe0),
         )
         .clicked()
         {
             state.start_multi_generation_with_text(&ctx);
         }
-        if button_sized_w(
+        if gradient_button_w(
             ui,
             cx,
-            ButtonKind::Primary,
-            ButtonSize::Md,
             "高清",
             Some("ImageUp"),
             !running,
             btn_w,
+            Color32::from_rgb(0x27, 0xae, 0x60),
+            Color32::from_rgb(0x2e, 0xcc, 0x71),
         )
         .clicked()
         {
             state.start_highres_generation_with_text(&ctx);
         }
-        if button_sized_w(
+        if gradient_button_w(
             ui,
             cx,
-            ButtonKind::Secondary,
-            ButtonSize::Md,
             "Anima",
             Some("Wand2"),
             true,
             btn_w,
+            Color32::from_rgb(0xd1, 0x7e, 0x47),
+            Color32::from_rgb(0xe1, 0x70, 0x55),
         )
         .clicked()
         {

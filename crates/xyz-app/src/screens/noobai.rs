@@ -65,10 +65,8 @@ pub fn browser_url(service_url: &str, dark: bool) -> String {
     format!("{base}/?theme={theme}")
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, _state: &mut AppState) {
     let theme = cx.theme.clone();
-    let ctx = ui.ctx().clone();
-    let now = ui.input(|i| i.time);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
         cx.icon(ui, "Tags", rect, theme.accent());
@@ -82,6 +80,12 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(6.0);
     divider(ui, &theme);
     ui.add_space(10.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ui.input(|i| i.time);
 
     let service_url = state.noobai.service_url();
     let (card, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 132.0), Sense::hover());

@@ -23,8 +23,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, ellipsize, field, modal, modal_actions, muted_label,
-    number_input, rounded_rect, segmented, select, slider_f32, text_area, text_input, text_width,
-    ButtonKind, ButtonSize, ToastKind, UiCtx,
+    number_input, rounded_rect, segmented_inline, select, slider_f32, text_area, text_input,
+    text_width, ButtonKind, ButtonSize, ToastKind, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -1150,13 +1150,19 @@ fn warn_hint(ui: &mut Ui, theme: &Theme, text: &str) {
     );
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
     let now = ctx.input(|i| i.time);
     state.dataset_shots(&ctx, now);
     header(ui, cx, state, &theme, &ctx, now);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ctx.input(|i| i.time);
     toolbar(ui, cx, state, &theme, &ctx, now);
     ui.add_space(10.0);
     let width = ui.available_width();
@@ -1229,7 +1235,7 @@ fn header(
         );
         let mut mode_value = mode.clone();
         let options = [("anima".to_owned(), "Anima"), ("sdxl".to_owned(), "SDXL")];
-        if segmented(ui, theme, &mut mode_value, &options) && !running {
+        if segmented_inline(ui, theme, &mut mode_value, &options) && !running {
             state.dataset_set_mode(&mode_value);
         }
         hint(
@@ -1308,8 +1314,8 @@ fn toolbar(
     let total = items.len();
     let save_text = state.default_tab.options.dataset_caps.save_text;
     let _ = save_text;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
         ui.add_enabled_ui(!running, |ui| {
             field(ui, theme, "目标张数", |ui| {
                 let mut target = state.dataset_tab.params.target_count;
@@ -1416,56 +1422,65 @@ fn toolbar(
         {
             state.dataset_recover(ctx);
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "manifest",
-                Some("FileJson"),
-                total > 0,
-            )
-            .clicked()
-            {
-                state.dataset_export_manifest(ctx);
+        let font = fonts::regular(12.0);
+        let btn_w = |label: &str| text_width(ui, label, font.clone()) + 20.0 + 16.0 + 6.0;
+        let img_w = btn_w("图片管理");
+        let cap_w = btn_w("caption 清单");
+        let man_w = btn_w("manifest");
+        let right_w = img_w + cap_w + man_w + 16.0;
+        let avail = (ui.max_rect().right() - ui.cursor().min.x).max(0.0);
+        if avail >= right_w + 12.0 {
+            ui.add_space(avail - right_w - 12.0);
+        } else if avail >= img_w + 20.0 {
+            ui.add_space(avail - img_w - 12.0);
+        }
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            "图片管理",
+            Some("FolderOpen"),
+            true,
+        )
+        .on_hover_text(format!(
+            "在浏览器中打开图片管理，并定位到 {}",
+            if state.dataset_tab.params.filename_root.is_empty() {
+                "ComfyUI 输出目录"
+            } else {
+                state.dataset_tab.params.filename_root.as_str()
             }
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "caption 清单",
-                Some("Download"),
-                success > 0,
-            )
-            .clicked()
-            {
-                state.dataset_export_captions(ctx);
-            }
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "图片管理",
-                Some("FolderOpen"),
-                true,
-            )
-            .on_hover_text(format!(
-                "在浏览器中打开图片管理，并定位到 {}",
-                if state.dataset_tab.params.filename_root.is_empty() {
-                    "ComfyUI 输出目录"
-                } else {
-                    state.dataset_tab.params.filename_root.as_str()
-                }
-            ))
-            .clicked()
-            {
-                state.dataset_open_image_manager(ctx);
-            }
-        });
+        ))
+        .clicked()
+        {
+            state.dataset_open_image_manager(ctx);
+        }
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            "caption 清单",
+            Some("Download"),
+            success > 0,
+        )
+        .clicked()
+        {
+            state.dataset_export_captions(ctx);
+        }
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            "manifest",
+            Some("FileJson"),
+            total > 0,
+        )
+        .clicked()
+        {
+            state.dataset_export_manifest(ctx);
+        }
     });
 }
 

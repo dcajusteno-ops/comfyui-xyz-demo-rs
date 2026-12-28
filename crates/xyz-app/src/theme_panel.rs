@@ -12,7 +12,7 @@ use xyz_ui::fonts;
 use xyz_ui::theme::{
     self, CaptionMode, Rgba, ThemeDefinition, ThemeLibraryState, WallpaperFit, WallpaperKind,
 };
-use xyz_ui::tokens::ThemeBase;
+use xyz_ui::tokens::{Theme, ThemeBase};
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, ellipsize, icon_button, modal, modal_actions,
     muted_label, rounded_rect, select, slider_f32, text_input, ButtonKind, ButtonSize, UiCtx,
@@ -278,14 +278,14 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool {
             let active = theme::get_active_theme(&library).clone();
             let editable = theme::is_theme_editable(&active);
             let dirty = is_dirty(&library, state.theme_panel.snapshot.as_ref());
-            let body_h = 470.0;
+            let body_h = (ctx.content_rect().height() - 230.0).clamp(220.0, 470.0);
 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.allocate_ui_with_layout(
                     Vec2::new(236.0, body_h),
                     Layout::top_down(Align::LEFT),
-                    |ui| library_column(ui, cx, state, &library, &active),
+                    |ui| library_column(ui, cx, state, &library, &active, body_h),
                 );
                 let (line, _) = ui.allocate_exact_size(Vec2::new(1.0, body_h), Sense::hover());
                 ui.painter().line_segment(
@@ -296,7 +296,7 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool {
                 ui.allocate_ui_with_layout(
                     Vec2::new(editor_w, body_h),
                     Layout::top_down(Align::LEFT),
-                    |ui| editor_column(ui, cx, state, &library, &active, editable),
+                    |ui| editor_column(ui, cx, state, &library, &active, editable, body_h),
                 );
             });
 
@@ -342,6 +342,7 @@ fn library_column(
     state: &mut AppState,
     library: &ThemeLibraryState,
     active: &ThemeDefinition,
+    body_h: f32,
 ) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
@@ -373,7 +374,7 @@ fn library_column(
                 });
             });
             ui.add_space(4.0);
-            let list_h = (ui.available_height() - 4.0).max(120.0);
+            let list_h = (body_h - 16.0 - 34.0 - 4.0).max(120.0);
             ScrollArea::vertical()
                 .id_salt("theme-library-list")
                 .max_height(list_h)
@@ -591,6 +592,7 @@ fn theme_row(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn editor_column(
     ui: &mut Ui,
     cx: &mut UiCtx,
@@ -598,6 +600,7 @@ fn editor_column(
     library: &ThemeLibraryState,
     active: &ThemeDefinition,
     editable: bool,
+    body_h: f32,
 ) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
@@ -645,10 +648,10 @@ fn editor_column(
                 });
             });
             ui.add_space(6.0);
-            let body_h = (ui.available_height() - 4.0).max(160.0);
+            let scroll_h = (body_h - 16.0 - 42.0 - 4.0).max(120.0);
             ScrollArea::vertical()
                 .id_salt("theme-editor-body")
-                .max_height(body_h)
+                .max_height(scroll_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| match state.theme_panel.tab {
                     ThemeTab::Palette => palette_tab(ui, cx, state, active, editable),
@@ -754,76 +757,105 @@ fn palette_group(
             .color(theme.muted()),
     );
     ui.add_space(2.0);
-    for item in group.tokens {
-        let own = active.palette.get(item.token).cloned();
-        let builtin = theme::base_fallback(active.base, item.token);
-        let effective = theme::effective_token(active, item.token);
-        let overridden = own.is_some();
+    let avail = ui.available_width();
+    let gap = 14.0;
+    let cols = if avail >= 560.0 { 2 } else { 1 };
+    let col_w = ((avail - gap * (cols - 1) as f32) / cols as f32).max(200.0);
+    for chunk in group.tokens.chunks(cols) {
         ui.horizontal(|ui| {
-            let label = if overridden {
-                format!("{} · 已改", item.label)
-            } else {
-                item.label.to_owned()
-            };
-            let (label_rect, _) = ui.allocate_exact_size(Vec2::new(128.0, 28.0), Sense::hover());
-            ui.painter().text(
-                egui::pos2(label_rect.left(), label_rect.center().y),
-                Align2::LEFT_CENTER,
-                label,
-                fonts::regular(12.0),
-                if overridden {
-                    theme.accent()
-                } else {
-                    theme.text()
-                },
-            );
-            if !item.text_only {
-                let mut color = swatch_color(effective.as_deref(), builtin);
-                let resp = egui::color_picker::color_edit_button_srgba(
-                    ui,
-                    &mut color,
-                    egui::color_picker::Alpha::Opaque,
+            ui.spacing_mut().item_spacing.x = gap;
+            for item in chunk {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_w, 36.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| palette_row(ui, cx, state, &theme, &ctx, active, editable, item),
                 );
-                if resp.changed() && editable {
-                    let hex = color32_hex(color);
-                    state.theme_panel_patch_active(&ctx, |t| {
-                        t.palette.insert(item.token.to_owned(), hex);
-                    });
-                }
+            }
+        });
+        ui.add_space(4.0);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn palette_row(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    theme: &Theme,
+    ctx: &Context,
+    active: &ThemeDefinition,
+    editable: bool,
+    item: &PaletteToken,
+) {
+    let own = active.palette.get(item.token).cloned();
+    let builtin = theme::base_fallback(active.base, item.token);
+    let effective = theme::effective_token(active, item.token);
+    let overridden = own.is_some();
+    let label = if overridden {
+        format!("{} · 已改", item.label)
+    } else {
+        item.label.to_owned()
+    };
+    let label_w = 92.0;
+    let (label_rect, _) = ui.allocate_exact_size(Vec2::new(label_w, 28.0), Sense::hover());
+    ui.painter().text(
+        egui::pos2(label_rect.left(), label_rect.center().y),
+        Align2::LEFT_CENTER,
+        ellipsize(ui, &label, fonts::regular(12.0), label_w - 4.0),
+        fonts::regular(12.0),
+        if overridden {
+            theme.accent()
+        } else {
+            theme.muted()
+        },
+    );
+    if !item.text_only {
+        let mut color = swatch_color(effective.as_deref(), builtin);
+        let resp = egui::color_picker::color_edit_button_srgba(
+            ui,
+            &mut color,
+            egui::color_picker::Alpha::Opaque,
+        );
+        if resp.changed() && editable {
+            let hex = color32_hex(color);
+            state.theme_panel_patch_active(ctx, |t| {
+                t.palette.insert(item.token.to_owned(), hex);
+            });
+        }
+    } else {
+        ui.add_space(28.0);
+    }
+    let reset_w = 32.0;
+    let input_w = (ui.available_width() - reset_w - 6.0).max(60.0);
+    let mut text = own.clone().unwrap_or_default();
+    let resp = text_input(ui, theme, &mut text, builtin.unwrap_or("（继承）"), input_w);
+    if resp.changed() && editable {
+        let value = text.trim().to_owned();
+        state.theme_panel_patch_active(ctx, |t| {
+            if value.is_empty() {
+                t.palette.remove(item.token);
             } else {
-                ui.add_space(28.0);
+                t.palette.insert(item.token.to_owned(), value);
             }
-            let mut text = own.clone().unwrap_or_default();
-            let resp = text_input(ui, &theme, &mut text, builtin.unwrap_or("（继承）"), 150.0);
-            if resp.changed() && editable {
-                let value = text.trim().to_owned();
-                state.theme_panel_patch_active(&ctx, |t| {
-                    if value.is_empty() {
-                        t.palette.remove(item.token);
-                    } else {
-                        t.palette.insert(item.token.to_owned(), value);
-                    }
-                });
-            }
-            if icon_button(
-                ui,
-                cx,
-                "RotateCcw",
-                None,
-                if overridden {
-                    "还原为内置值"
-                } else {
-                    "当前就是内置值"
-                },
-                false,
-                editable && overridden,
-            )
-            .clicked()
-            {
-                state.theme_panel_patch_active(&ctx, |t| {
-                    t.palette.remove(item.token);
-                });
-            }
+        });
+    }
+    if icon_button(
+        ui,
+        cx,
+        "RotateCcw",
+        None,
+        if overridden {
+            "还原为内置值"
+        } else {
+            "当前就是内置值"
+        },
+        false,
+        editable && overridden,
+    )
+    .clicked()
+    {
+        state.theme_panel_patch_active(ctx, |t| {
+            t.palette.remove(item.token);
         });
     }
 }

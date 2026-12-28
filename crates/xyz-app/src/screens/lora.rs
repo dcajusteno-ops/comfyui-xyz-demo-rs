@@ -2270,15 +2270,16 @@ fn folder_node(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sidebar(
     ui: &mut Ui,
     cx: &mut UiCtx,
     state: &mut AppState,
     theme: &Theme,
     ctx: &Context,
+    width: f32,
     height: f32,
 ) {
-    let width = 230.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let painter = ui.painter().clone();
     rounded_rect(
@@ -3065,28 +3066,42 @@ fn model_area(
     );
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    header(ui, cx, state, &theme, &ctx);
+    ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
     let width = ui.available_width();
-    header(ui, cx, state, &theme, &ctx);
-    ui.add_space(8.0);
     toolbar(ui, cx, state, &theme, &ctx);
     ui.add_space(10.0);
     let browser_h = ui.available_height().max(240.0);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        sidebar(ui, cx, state, &theme, &ctx, browser_h);
-        model_area(
-            ui,
-            cx,
-            state,
-            &theme,
-            &ctx,
-            browser_h,
-            (width - 230.0 - 12.0).max(300.0),
-        );
-    });
+    let collapsed = ui.ctx().content_rect().width() <= 1120.0;
+    if collapsed {
+        let side_h = 220.0_f32.min((browser_h * 0.4).max(120.0));
+        sidebar(ui, cx, state, &theme, &ctx, width, side_h);
+        ui.add_space(10.0);
+        let rest_h = (browser_h - side_h - 10.0).max(240.0);
+        model_area(ui, cx, state, &theme, &ctx, rest_h, width);
+    } else {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            sidebar(ui, cx, state, &theme, &ctx, 230.0, browser_h);
+            model_area(
+                ui,
+                cx,
+                state,
+                &theme,
+                &ctx,
+                browser_h,
+                (width - 230.0 - 12.0).max(300.0),
+            );
+        });
+    }
     detail_modal(&ctx, cx, state);
 }
 

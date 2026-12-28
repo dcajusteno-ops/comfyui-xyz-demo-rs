@@ -1,9 +1,12 @@
 //! 输入控件：单行 / 多行 / 数字 / 搜索（对齐 `FormFields.tsx` / `TextField` / `NumberField` / `TextAreaField`）。
 
-use egui::{CornerRadius, Frame, Margin, Response, Stroke, TextEdit, Ui};
+use egui::{
+    Align, CornerRadius, Frame, Layout, Margin, Rect, Response, Sense, Stroke, TextEdit, Ui, Vec2,
+};
 
 use crate::fonts;
 use crate::tokens::Theme;
+use crate::widgets::{checkbox, rounded_rect};
 
 fn input_frame(theme: &Theme) -> Frame {
     Frame::new()
@@ -128,6 +131,35 @@ pub fn slider_f32(
     } else {
         response.on_hover_text(label)
     }
+}
+
+/// 带边框的复选字段（对齐 `.checkbox-field`：与输入框同高、底对齐、无上方标签）。
+pub fn checkbox_field(
+    ui: &mut Ui,
+    theme: &Theme,
+    checked: &mut bool,
+    label: &str,
+    width: f32,
+) -> bool {
+    ui.add_space(16.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::hover());
+    let painter = ui.painter().clone();
+    rounded_rect(
+        &painter,
+        rect,
+        8,
+        theme.input_bg(),
+        Some(Stroke::new(1.0, theme.border())),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(
+                egui::pos2(rect.left() + 11.0, rect.top()),
+                Vec2::new((width - 22.0).max(20.0), 34.0),
+            ))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    checkbox(&mut child, theme, checked, label).changed()
 }
 
 /// 带标签的表单字段：标签在上、控件在下（对齐 `.field`）。

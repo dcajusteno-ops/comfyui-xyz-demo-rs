@@ -17,7 +17,24 @@ use crate::screens::wardrobe::persist::{
 use crate::screens::wardrobe::{self, level_label_of, level_num_of, WardrobeState};
 use crate::state::AppState;
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    if state.wardrobe.data_error.is_some() || state.wardrobe.data.is_none() {
+        return;
+    }
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ctx.input(|i| i.time);
+    header(ui, cx, state, &theme, &ctx, now);
+    ui.add_space(6.0);
+    toolbar(ui, cx, state, &theme, &ctx);
+    if state.wardrobe.show_dry {
+        ui.add_space(6.0);
+        wardrobe::result::dry_skin_bar(ui, cx, state);
+    }
+    ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
     let now = ctx.input(|i| i.time);
@@ -72,14 +89,6 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         return;
     }
 
-    header(ui, cx, state, &theme, &ctx, now);
-    ui.add_space(6.0);
-    toolbar(ui, cx, state, &theme, &ctx);
-    if state.wardrobe.show_dry {
-        ui.add_space(6.0);
-        wardrobe::result::dry_skin_bar(ui, cx, state);
-    }
-    ui.add_space(8.0);
     body(ui, cx, state, &theme, &ctx);
 
     wardrobe::result::generation_settings_modal(&ctx, cx, state);

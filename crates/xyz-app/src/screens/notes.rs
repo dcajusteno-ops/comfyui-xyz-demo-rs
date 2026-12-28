@@ -293,7 +293,9 @@ pub fn format_time(ms: i64) -> String {
     )
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(_ui: &mut Ui, _cx: &mut UiCtx, _state: &mut AppState) {}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
     let now = ui.input(|i| i.time);
@@ -339,7 +341,21 @@ fn sidebar(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                     .max_rect(row)
                     .layout(Layout::right_to_left(Align::Center)),
             );
-            if icon_button(&mut right, cx, "Plus", None, "新建笔记", false, true).clicked() {
+            let (add_rect, add_resp) =
+                right.allocate_exact_size(Vec2::new(28.0, 26.0), Sense::click());
+            let add_painter = right.painter().clone();
+            let add_fill = if add_resp.hovered() {
+                theme.surface_hover()
+            } else {
+                theme.accent_soft()
+            };
+            rounded_rect(&add_painter, add_rect, 5, add_fill, None);
+            cx.icon(&right, "Plus", add_rect.shrink(6.0), theme.accent());
+            if add_resp
+                .on_hover_text("新建笔记")
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 state.notes.add_note(now);
                 state.save_notes(&ctx, false);
             }
@@ -526,10 +542,60 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
     let Some(idx) = state.notes.active_index() else {
-        ui.add_space(80.0);
-        ui.vertical_centered(|ui| {
-            muted_label(ui, &theme, "选择或新建一条笔记");
-        });
+        let avail_h = ui.available_height().max(260.0);
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), avail_h), Sense::hover());
+        let painter = ui.painter().clone();
+        let center = rect.center();
+        let circle =
+            Rect::from_center_size(egui::pos2(center.x, center.y - 76.0), Vec2::splat(88.0));
+        painter.circle_filled(circle.center(), 44.0, theme.surface());
+        cx.icon(ui, "FileText", circle.shrink(20.0), theme.muted());
+        painter.text(
+            egui::pos2(center.x, center.y + 6.0),
+            Align2::CENTER_CENTER,
+            "请在左侧选择或新建笔记",
+            fonts::regular(13.0),
+            theme.muted(),
+        );
+        let btn_rect = Rect::from_center_size(
+            egui::pos2(center.x, center.y + 58.0),
+            Vec2::new(176.0, 40.0),
+        );
+        let resp = ui.interact(
+            btn_rect,
+            ui.scope_id().with("notes-empty-add"),
+            Sense::click(),
+        );
+        let fill = if resp.hovered() {
+            theme.accent_hover()
+        } else {
+            theme.accent()
+        };
+        rounded_rect(&painter, btn_rect, 8, fill, None);
+        cx.icon(
+            ui,
+            "Plus",
+            Rect::from_center_size(
+                egui::pos2(btn_rect.center().x - 52.0, btn_rect.center().y),
+                Vec2::splat(16.0),
+            ),
+            theme.white(),
+        );
+        painter.text(
+            egui::pos2(btn_rect.center().x + 8.0, btn_rect.center().y),
+            Align2::CENTER_CENTER,
+            "新建第一条笔记",
+            fonts::bold(14.0),
+            theme.white(),
+        );
+        if resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            state.notes.add_note(now);
+            state.save_notes(&ctx, false);
+        }
         return;
     };
     let mut title = state.notes.notes[idx].title.clone();

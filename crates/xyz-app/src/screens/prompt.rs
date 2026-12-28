@@ -2353,7 +2353,7 @@ pub fn show_editor(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool 
     }
     let screen = ctx.content_rect();
     let width = (screen.width() * 0.92).clamp(900.0, 1400.0);
-    let body_height = (screen.height() * 0.74).max(460.0);
+    let body_height = (screen.height() - 210.0).clamp(300.0, 720.0);
     let mut closed = false;
     let mut close_requested = false;
     let (outcome, _) = modal(
@@ -4716,144 +4716,155 @@ pub fn show_wildcard_helper(ctx: &Context, cx: &mut UiCtx, state: &mut AppState)
             let mut save_clicked = false;
             let mut cancel_edit = false;
             let mut insert_text: Option<String> = None;
-            for (name, entries) in &packs {
-                let editing = state.prompt.wildcards.editing.as_deref() == Some(name.as_str());
-                egui::Frame::new()
-                    .fill(theme.surface_alt())
-                    .stroke(Stroke::new(1.0, theme.border()))
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!("__{name}__"))
-                                    .font(fonts::mono(13.0))
-                                    .color(theme.accent()),
-                            );
-                            ui.label(
-                                egui::RichText::new(format!("{} 条", entries.len()))
-                                    .font(fonts::regular(11.0))
-                                    .color(theme.muted()),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if editing {
-                                    if button_sized(
-                                        ui,
-                                        cx,
-                                        ButtonKind::Primary,
-                                        ButtonSize::Sm,
-                                        "保存",
-                                        Some("Save"),
-                                        !state.prompt.wildcards.saving,
-                                    )
-                                    .clicked()
-                                    {
-                                        save_clicked = true;
-                                    }
-                                    if button_sized(
-                                        ui,
-                                        cx,
-                                        ButtonKind::Secondary,
-                                        ButtonSize::Sm,
-                                        "取消",
-                                        Some("X"),
-                                        !state.prompt.wildcards.saving,
-                                    )
-                                    .clicked()
-                                    {
-                                        cancel_edit = true;
-                                    }
-                                } else {
-                                    let has_file = state
-                                        .prompt
-                                        .wildcards
-                                        .files
-                                        .iter()
-                                        .any(|file| &file.name == name);
-                                    if button_sized(
-                                        ui,
-                                        cx,
-                                        ButtonKind::Secondary,
-                                        ButtonSize::Sm,
-                                        "编辑",
-                                        Some("Pencil"),
-                                        has_file,
-                                    )
-                                    .clicked()
-                                    {
-                                        start_edit = Some(name.clone());
-                                    }
-                                    if button_sized(
-                                        ui,
-                                        cx,
-                                        ButtonKind::Secondary,
-                                        ButtonSize::Sm,
-                                        "插入",
-                                        None,
-                                        true,
-                                    )
-                                    .clicked()
-                                    {
-                                        insert_text = Some(format!("__{name}__"));
-                                    }
-                                }
-                            });
-                        });
-                        ui.add_space(6.0);
-                        if editing {
-                            let mut draft = state.prompt.wildcards.draft.clone();
-                            let output = egui::TextEdit::multiline(&mut draft)
-                                .desired_width(f32::INFINITY)
-                                .desired_rows(8)
-                                .font(fonts::mono(12.0))
-                                .text_color(theme.text())
-                                .frame(
-                                    egui::Frame::new()
-                                        .fill(theme.surface())
-                                        .stroke(Stroke::new(1.0, theme.border()))
-                                        .corner_radius(egui::CornerRadius::same(6))
-                                        .inner_margin(egui::Margin::same(8)),
-                                )
-                                .show(ui);
-                            if output.response.changed() {
-                                state.prompt.wildcards.draft = draft;
-                            }
-                        } else {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                                for word in entries.iter().take(8) {
-                                    let w = text_width(ui, word, fonts::regular(11.0)) + 16.0;
-                                    let (rect, _) =
-                                        ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::hover());
-                                    let painter = ui.painter().clone();
-                                    rounded_rect(
-                                        &painter,
-                                        rect,
-                                        11,
-                                        theme.surface(),
-                                        Some(Stroke::new(1.0, theme.border())),
-                                    );
-                                    painter.text(
-                                        rect.center(),
-                                        egui::Align2::CENTER_CENTER,
-                                        ellipsize(ui, word, fonts::regular(11.0), w - 10.0),
-                                        fonts::regular(11.0),
-                                        theme.text(),
-                                    );
-                                }
-                                if entries.len() > 8 {
+            let list_h = (ctx.content_rect().height() - 310.0).clamp(140.0, 420.0);
+            egui::ScrollArea::vertical()
+                .id_salt("wildcard-pack-list")
+                .max_height(list_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (name, entries) in &packs {
+                        let editing =
+                            state.prompt.wildcards.editing.as_deref() == Some(name.as_str());
+                        egui::Frame::new()
+                            .fill(theme.surface_alt())
+                            .stroke(Stroke::new(1.0, theme.border()))
+                            .corner_radius(egui::CornerRadius::same(8))
+                            .inner_margin(egui::Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
                                     ui.label(
-                                        egui::RichText::new("…")
+                                        egui::RichText::new(format!("__{name}__"))
+                                            .font(fonts::mono(13.0))
+                                            .color(theme.accent()),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!("{} 条", entries.len()))
                                             .font(fonts::regular(11.0))
                                             .color(theme.muted()),
                                     );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if editing {
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Primary,
+                                                ButtonSize::Sm,
+                                                "保存",
+                                                Some("Save"),
+                                                !state.prompt.wildcards.saving,
+                                            )
+                                            .clicked()
+                                            {
+                                                save_clicked = true;
+                                            }
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                "取消",
+                                                Some("X"),
+                                                !state.prompt.wildcards.saving,
+                                            )
+                                            .clicked()
+                                            {
+                                                cancel_edit = true;
+                                            }
+                                        } else {
+                                            let has_file = state
+                                                .prompt
+                                                .wildcards
+                                                .files
+                                                .iter()
+                                                .any(|file| &file.name == name);
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                "编辑",
+                                                Some("Pencil"),
+                                                has_file,
+                                            )
+                                            .clicked()
+                                            {
+                                                start_edit = Some(name.clone());
+                                            }
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                "插入",
+                                                None,
+                                                true,
+                                            )
+                                            .clicked()
+                                            {
+                                                insert_text = Some(format!("__{name}__"));
+                                            }
+                                        }
+                                    });
+                                });
+                                ui.add_space(6.0);
+                                if editing {
+                                    let mut draft = state.prompt.wildcards.draft.clone();
+                                    let output = egui::TextEdit::multiline(&mut draft)
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(8)
+                                        .font(fonts::mono(12.0))
+                                        .text_color(theme.text())
+                                        .frame(
+                                            egui::Frame::new()
+                                                .fill(theme.surface())
+                                                .stroke(Stroke::new(1.0, theme.border()))
+                                                .corner_radius(egui::CornerRadius::same(6))
+                                                .inner_margin(egui::Margin::same(8)),
+                                        )
+                                        .show(ui);
+                                    if output.response.changed() {
+                                        state.prompt.wildcards.draft = draft;
+                                    }
+                                } else {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                        for word in entries.iter().take(8) {
+                                            let w =
+                                                text_width(ui, word, fonts::regular(11.0)) + 16.0;
+                                            let (rect, _) = ui.allocate_exact_size(
+                                                Vec2::new(w, 22.0),
+                                                Sense::hover(),
+                                            );
+                                            let painter = ui.painter().clone();
+                                            rounded_rect(
+                                                &painter,
+                                                rect,
+                                                11,
+                                                theme.surface(),
+                                                Some(Stroke::new(1.0, theme.border())),
+                                            );
+                                            painter.text(
+                                                rect.center(),
+                                                egui::Align2::CENTER_CENTER,
+                                                ellipsize(ui, word, fonts::regular(11.0), w - 10.0),
+                                                fonts::regular(11.0),
+                                                theme.text(),
+                                            );
+                                        }
+                                        if entries.len() > 8 {
+                                            ui.label(
+                                                egui::RichText::new("…")
+                                                    .font(fonts::regular(11.0))
+                                                    .color(theme.muted()),
+                                            );
+                                        }
+                                    });
                                 }
                             });
-                        }
-                    });
-                ui.add_space(8.0);
-            }
+                        ui.add_space(8.0);
+                    }
+                });
             if let Some(name) = start_edit {
                 if let Some(file) = state
                     .prompt

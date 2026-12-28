@@ -354,7 +354,7 @@ impl XyzApp {
                 // 导航区
                 let nav_rect = Rect::from_min_max(
                     header.left_bottom(),
-                    egui::pos2(rect.right(), rect.bottom() - 104.0),
+                    egui::pos2(rect.right(), rect.bottom() - 126.0),
                 );
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
@@ -366,7 +366,9 @@ impl XyzApp {
                 child.spacing_mut().item_spacing = Vec2::new(0.0, 4.0);
                 egui::ScrollArea::vertical()
                     .id_salt("nav-scroll")
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
                     .show(&mut child, |ui| {
                         for group in NAV_GROUPS {
                             let folded = self.state.folded_groups.iter().any(|g| g == group.id);
@@ -591,9 +593,6 @@ impl XyzApp {
 
                 ui.horizontal_centered(|ui| {
                     // 左：连接状态 + 显存徽标
-                    let (status_rect, status_resp) =
-                        ui.allocate_exact_size(Vec2::new(150.0, 28.0), Sense::hover());
-                    let p = ui.painter();
                     let (dot_color, status_text) = match self.state.connection.status {
                         ConnectionStatus::Online => (
                             theme.success(),
@@ -605,6 +604,11 @@ impl XyzApp {
                         ConnectionStatus::Offline => (theme.danger(), "离线".to_owned()),
                         ConnectionStatus::Checking => (theme.warning(), "正在连接...".to_owned()),
                     };
+                    let status_w =
+                        14.0 + widgets::text_width(ui, &status_text, fonts::regular(12.0)) + 12.0;
+                    let (status_rect, status_resp) =
+                        ui.allocate_exact_size(Vec2::new(status_w, 28.0), Sense::hover());
+                    let p = ui.painter();
                     p.circle_filled(
                         status_rect.left_center() + Vec2::new(4.0, 0.0),
                         4.0,
@@ -626,10 +630,7 @@ impl XyzApp {
                     );
                     let _ = status_resp;
 
-                    let (vram_rect, vram_resp) =
-                        ui.allocate_exact_size(Vec2::new(150.0, 28.0), Sense::hover());
-                    let p = ui.painter();
-                    let (vram_text, vram_color) = match &self.state.vram {
+                    let (vram_text, vram_color, vram_tight) = match &self.state.vram {
                         Some(info) => (
                             format!("显存 {:.1}/{:.1} GB", info.free_gb(), info.total_gb()),
                             if info.tight() {
@@ -637,9 +638,22 @@ impl XyzApp {
                             } else {
                                 theme.muted()
                             },
+                            info.tight(),
                         ),
-                        None => ("显存 --".to_owned(), theme.muted()),
+                        None => ("显存 --".to_owned(), theme.muted(), false),
                     };
+                    let vram_font = if vram_tight {
+                        fonts::bold(12.0)
+                    } else {
+                        fonts::regular(12.0)
+                    };
+                    let vram_w = 20.0
+                        + widgets::text_width(ui, &vram_text, vram_font.clone())
+                        + if vram_tight { 20.0 } else { 0.0 }
+                        + 12.0;
+                    let (vram_rect, vram_resp) =
+                        ui.allocate_exact_size(Vec2::new(vram_w, 28.0), Sense::hover());
+                    let p = ui.painter();
                     self.icons.draw(
                         &ctx,
                         p,
@@ -650,13 +664,25 @@ impl XyzApp {
                         ),
                         vram_color,
                     );
-                    p.text(
+                    let text_rect = p.text(
                         vram_rect.left_center() + Vec2::new(20.0, 0.0),
                         Align2::LEFT_CENTER,
                         &vram_text,
-                        fonts::regular(12.0),
+                        vram_font,
                         vram_color,
                     );
+                    if vram_tight {
+                        self.icons.draw(
+                            &ctx,
+                            p,
+                            "AlertTriangle",
+                            Rect::from_center_size(
+                                egui::pos2(text_rect.right() + 10.0, vram_rect.center().y),
+                                Vec2::splat(13.0),
+                            ),
+                            vram_color,
+                        );
+                    }
                     let vram_tip = match &self.state.vram {
                         Some(info) => format!(
                             "GPU：{}\n空闲 {:.1} / 共 {:.1} GB{}",
@@ -918,10 +944,16 @@ impl XyzApp {
                 if stacked {
                     let top = inner.top() + 14.0;
                     let avail_h = (inner.bottom() - 14.0 - top).max(260.0);
-                    let card_h = if full_width {
-                        438.0_f32.min(avail_h)
+                    let output_h = if self.state.results.is_empty() && self.state.preview.is_none()
+                    {
+                        146.0
                     } else {
-                        438.0_f32.min((avail_h - 14.0 - 220.0).max(260.0))
+                        220.0
+                    };
+                    let card_h = if full_width {
+                        avail_h
+                    } else {
+                        (avail_h - 14.0 - output_h).max(260.0)
                     };
                     let card = Rect::from_min_max(
                         egui::pos2(inner.left() + 18.0, top),
@@ -931,7 +963,7 @@ impl XyzApp {
                     if !full_width {
                         let output = Rect::from_min_max(
                             egui::pos2(card.left(), card.bottom() + 14.0),
-                            egui::pos2(card.right(), card.bottom() + 14.0 + 220.0),
+                            egui::pos2(card.right(), card.bottom() + 14.0 + output_h),
                         );
                         self.output_card(ui, output);
                     }
@@ -974,12 +1006,48 @@ impl XyzApp {
             Some(Stroke::new(1.0, theme.border())),
         );
         let inner = card.shrink(if wallpaper_on { 12.0 } else { 16.0 });
-        let mut child = ui.new_child(
+        let tab = self.state.active_tab;
+
+        // 1. 固定头部（对齐 TS `.panel-header`：不随正文滚动）
+        let mut header_ui = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(inner)
                 .layout(Layout::top_down(Align::LEFT)),
         );
-        let tab = self.state.active_tab;
+        screens::show_header(&mut header_ui, &mut self.state, &mut self.icons, tab);
+        let header_h = header_ui.min_rect().height().clamp(0.0, inner.height());
+
+        // 2. 固定底栏（对齐 TS `.panel-footer`：不随正文滚动）
+        let footer_h = if screens::has_footer(tab) {
+            screens::footer_height(tab).min((inner.height() - header_h).max(0.0))
+        } else {
+            0.0
+        };
+        let footer_top = inner.bottom() - footer_h;
+        if footer_h > 0.0 {
+            let footer_rect = Rect::from_min_max(egui::pos2(inner.left(), footer_top), inner.max);
+            ui.painter().line_segment(
+                [footer_rect.left_top(), footer_rect.right_top()],
+                Stroke::new(1.0, theme.border()),
+            );
+            let mut footer_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(footer_rect)
+                    .layout(Layout::top_down(Align::LEFT)),
+            );
+            screens::show_footer(&mut footer_ui, &mut self.state, &mut self.icons, tab);
+        }
+
+        // 3. 正文滚动区
+        let body_rect = Rect::from_min_max(
+            egui::pos2(inner.left(), inner.top() + header_h),
+            egui::pos2(inner.right(), footer_top),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(body_rect)
+                .layout(Layout::top_down(Align::LEFT)),
+        );
         let mut area = egui::ScrollArea::vertical()
             .id_salt(("workspace-scroll", tab.id()))
             .auto_shrink([false, false]);
@@ -992,7 +1060,7 @@ impl XyzApp {
             }
         }
         area.show(&mut child, |ui| {
-            screens::show_tab(ui, &mut self.state, &mut self.icons, tab);
+            screens::show_body(ui, &mut self.state, &mut self.icons, tab);
         });
     }
 

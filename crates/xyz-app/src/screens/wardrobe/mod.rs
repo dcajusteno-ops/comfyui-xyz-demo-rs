@@ -1506,8 +1506,12 @@ impl AppState {
     }
 }
 
-pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx, state: &mut AppState) {
-    panel::show(ui, cx, state);
+pub fn show_header(ui: &mut egui::Ui, cx: &mut UiCtx, state: &mut AppState) {
+    panel::show_header(ui, cx, state);
+}
+
+pub fn show_body(ui: &mut egui::Ui, cx: &mut UiCtx, state: &mut AppState) {
+    panel::show_body(ui, cx, state);
 }
 
 /// 供 `AppState::apply_ui_state` 调用：读入五个持久化键。

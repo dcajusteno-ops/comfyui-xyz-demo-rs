@@ -13,13 +13,14 @@ use xyz_core::workflow::{resolve_seed, LoraSelection};
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, divider, field, modal, modal_actions, muted_label,
-    number_input, rounded_rect, select, slider_f32, text_area, text_input, ButtonKind, ButtonSize,
-    UiCtx,
+    button, button_sized, button_sized_w, checkbox, checkbox_field, divider, field, modal,
+    modal_actions, muted_label, number_input, rounded_rect, segmented_fill_cols, select,
+    slider_f32, text_area, text_input, text_width, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
 use crate::screens::default::{Preset, PresetModal};
+use crate::screens::default::{PATH_PRESETS, RESOLUTION_PRESETS};
 use crate::screens::text::parse_hex_color;
 use crate::state::AppState;
 
@@ -267,9 +268,8 @@ fn f64_input(
     .changed()
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
-    let ctx = ui.ctx().clone();
     let now = ui.input(|i| i.time);
     if state.multi_tab.status_until > 0.0 && now > state.multi_tab.status_until {
         state.multi_tab.status.clear();
@@ -296,6 +296,11 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(4.0);
     divider(ui, &theme);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
 
     let mut changed = false;
     img2img_row(ui, cx, state, &ctx, &mut changed);
@@ -305,10 +310,15 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let gap = 14.0;
     let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(160.0);
 
-    // 行 1：大模型 / 宽 / 高
+    // 行 1：大模型 / 宽高预设 / 宽
     let mut checkpoint = state.multi_tab.params.base.checkpoint.clone();
     let mut width = state.multi_tab.params.base.width;
     let mut height = state.multi_tab.params.base.height;
+    let mut resolution_label = RESOLUTION_PRESETS
+        .iter()
+        .find(|(_, w, h)| *w == width && *h == height)
+        .map(|(label, _, _)| (*label).to_owned())
+        .unwrap_or_else(|| "custom".to_owned());
     let checkpoints = options.checkpoints.clone();
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
         0 => {
@@ -323,15 +333,27 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
         1 => {
-            field(ui, &theme, "宽", |ui| {
-                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
-                    changed = true;
+            field(ui, &theme, "宽高预设", |ui| {
+                let mut opts: Vec<(String, &str)> = RESOLUTION_PRESETS
+                    .iter()
+                    .map(|(label, _, _)| ((*label).to_owned(), *label))
+                    .collect();
+                opts.push(("custom".to_owned(), "custom"));
+                if select(ui, &theme, "multi-res", &mut resolution_label, &opts, w) {
+                    if let Some((_, pw, ph)) = RESOLUTION_PRESETS
+                        .iter()
+                        .find(|(l, _, _)| *l == resolution_label)
+                    {
+                        width = *pw;
+                        height = *ph;
+                        changed = true;
+                    }
                 }
             });
         }
         _ => {
-            field(ui, &theme, "高", |ui| {
-                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
+            field(ui, &theme, "宽", |ui| {
+                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
                     changed = true;
                 }
             });
@@ -343,19 +365,59 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         state.multi_tab.params.base.height = height;
     }
 
-    // 行 2：批量 / Seed / 随机
+    // 行 2：高 / 翻转宽高 / 批量
     let mut batch = state.multi_tab.params.base.batch_size;
-    let mut seed = state.multi_tab.params.base.seed as i64;
-    let mut randomize = state.multi_tab.params.base.randomize_seed;
+    let mut flip = false;
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
         0 => {
+            field(ui, &theme, "高", |ui| {
+                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
+                    changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "宽高", |ui| {
+                if button_sized_w(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Md,
+                    "翻转宽高",
+                    Some("RefreshCw"),
+                    true,
+                    w,
+                )
+                .clicked()
+                {
+                    flip = true;
+                }
+            });
+        }
+        _ => {
             field(ui, &theme, "批量", |ui| {
                 if number_input(ui, &theme, &mut batch, 1..=64, w).changed() {
                     changed = true;
                 }
             });
         }
-        1 => {
+    });
+    if flip {
+        std::mem::swap(&mut width, &mut height);
+        changed = true;
+    }
+    if changed {
+        state.multi_tab.params.base.width = width;
+        state.multi_tab.params.base.height = height;
+        state.multi_tab.params.base.batch_size = batch;
+    }
+
+    // 行 3：Seed / 随机 seed / Steps
+    let mut seed = state.multi_tab.params.base.seed as i64;
+    let mut randomize = state.multi_tab.params.base.randomize_seed;
+    let mut steps = state.multi_tab.params.base.steps;
+    grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
+        0 => {
             field(
                 ui,
                 &theme,
@@ -371,63 +433,47 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                 },
             );
         }
-        _ => {
-            field(ui, &theme, "随机", |ui| {
-                if checkbox(ui, &theme, &mut randomize, "每次随机").changed() {
-                    changed = true;
-                }
-            });
+        1 => {
+            if checkbox_field(ui, &theme, &mut randomize, "随机 seed", w) {
+                changed = true;
+            }
         }
-    });
-    if changed {
-        let base = &mut state.multi_tab.params.base;
-        base.batch_size = batch;
-        base.seed = seed as f64;
-        base.randomize_seed = randomize;
-    }
-
-    // 行 3：Steps / CFG / 降噪
-    let mut steps = state.multi_tab.params.base.steps;
-    let mut cfg = state.multi_tab.params.base.cfg;
-    let mut denoise = state.multi_tab.params.base.denoise;
-    grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
-        0 => {
+        _ => {
             field(ui, &theme, "Steps", |ui| {
                 if number_input(ui, &theme, &mut steps, 1..=200, w).changed() {
                     changed = true;
                 }
             });
         }
-        1 => {
+    });
+    if changed {
+        let base = &mut state.multi_tab.params.base;
+        base.seed = seed as f64;
+        base.randomize_seed = randomize;
+        base.steps = steps;
+    }
+
+    // 行 4：CFG / 降噪 / 采样器
+    let mut cfg = state.multi_tab.params.base.cfg;
+    let mut denoise = state.multi_tab.params.base.denoise;
+    let mut sampler = state.multi_tab.params.base.sampler_name.clone();
+    let samplers = options.samplers.clone();
+    grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
+        0 => {
             field(ui, &theme, "CFG", |ui| {
                 if f64_slider(ui, &theme, &mut cfg, 0.0..=30.0, w) {
                     changed = true;
                 }
             });
         }
-        _ => {
+        1 => {
             field(ui, &theme, "降噪", |ui| {
                 if f64_slider(ui, &theme, &mut denoise, 0.0..=1.0, w) {
                     changed = true;
                 }
             });
         }
-    });
-    if changed {
-        let base = &mut state.multi_tab.params.base;
-        base.steps = steps;
-        base.cfg = cfg;
-        base.denoise = denoise;
-    }
-
-    // 行 4：采样器 / 调度器 / 输出前缀
-    let mut sampler = state.multi_tab.params.base.sampler_name.clone();
-    let mut scheduler = state.multi_tab.params.base.scheduler.clone();
-    let mut prefix = state.multi_tab.params.base.filename_prefix.clone();
-    let samplers = options.samplers.clone();
-    let schedulers = options.schedulers.clone();
-    grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
-        0 => {
+        _ => {
             field(ui, &theme, "采样器", |ui| {
                 let opts: Vec<(String, &str)> =
                     samplers.iter().map(|s| (s.clone(), s.as_str())).collect();
@@ -436,12 +482,45 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                 }
             });
         }
-        1 => {
+    });
+    if changed {
+        let base = &mut state.multi_tab.params.base;
+        base.cfg = cfg;
+        base.denoise = denoise;
+        base.sampler_name = sampler;
+    }
+
+    // 行 5：调度器 / 输出路径预设 / 输出前缀
+    let mut scheduler = state.multi_tab.params.base.scheduler.clone();
+    let mut prefix = state.multi_tab.params.base.filename_prefix.clone();
+    let mut path_label = PATH_PRESETS
+        .iter()
+        .find(|(_, v)| *v == prefix)
+        .map(|(l, _)| (*l).to_owned())
+        .unwrap_or_else(|| "custom".to_owned());
+    let schedulers = options.schedulers.clone();
+    grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
+        0 => {
             field(ui, &theme, "调度器", |ui| {
                 let opts: Vec<(String, &str)> =
                     schedulers.iter().map(|s| (s.clone(), s.as_str())).collect();
                 if select(ui, &theme, "multi-scheduler", &mut scheduler, &opts, w) {
                     changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "输出路径预设", |ui| {
+                let mut opts: Vec<(String, &str)> = PATH_PRESETS
+                    .iter()
+                    .map(|(label, _)| ((*label).to_owned(), *label))
+                    .collect();
+                opts.push(("custom".to_owned(), "custom"));
+                if select(ui, &theme, "multi-path", &mut path_label, &opts, w) {
+                    if let Some((_, value)) = PATH_PRESETS.iter().find(|(l, _)| *l == path_label) {
+                        prefix = (*value).to_owned();
+                        changed = true;
+                    }
                 }
             });
         }
@@ -457,7 +536,6 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     });
     if changed {
         let base = &mut state.multi_tab.params.base;
-        base.sampler_name = sampler;
         base.scheduler = scheduler;
         base.filename_prefix = prefix;
     }
@@ -522,14 +600,23 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     if changed {
         state.persist_multi_params();
     }
+}
 
+pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ui.input(|i| i.time);
     ui.add_space(10.0);
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
         let running = state.progress.running;
-        if button(
+        let add_char_w = text_width(ui, "新增角色", fonts::regular(13.0)) + 28.0 + 16.0 + 6.0;
+        let flex_w = ((ui.available_width() - add_char_w - 16.0) / 2.0).max(120.0);
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Primary,
+            ButtonSize::Md,
             if running {
                 "生成中…"
             } else {
@@ -537,18 +624,21 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             },
             Some("UserRound"),
             !running,
+            flex_w,
         )
         .clicked()
         {
             state.start_multi_generation(&ctx);
         }
-        if button(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Secondary,
+            ButtonSize::Md,
             "新增角色",
             Some("Plus"),
             true,
+            add_char_w,
         )
         .clicked()
         {
@@ -556,13 +646,15 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                 core::add_character(&state.multi_tab.params.characters);
             state.persist_multi_params();
         }
-        if button(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Secondary,
+            ButtonSize::Md,
             "添加 LoRA",
             Some("Plus"),
             true,
+            flex_w,
         )
         .clicked()
         {
@@ -594,90 +686,24 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                 .color(theme.text()),
         );
         ui.add_space(10.0);
-        let presets: Vec<Preset> = state
-            .default_tab
-            .presets
-            .iter()
-            .filter(|p| p.target == "multi")
-            .cloned()
-            .collect();
-        let mut selected = state.multi_tab.selected_preset.clone();
-        let mut options: Vec<(String, &str)> = vec![(String::new(), "暂无预设")];
-        for preset in &presets {
-            options.push((preset.id.clone(), preset.name.as_str()));
-        }
-        if select(ui, &theme, "multi-preset", &mut selected, &options, 160.0) {
-            state.multi_tab.selected_preset = selected.clone();
-        }
-        let mut apply = false;
-        let mut save = false;
-        let mut remove = false;
-        if button_sized(
+        let action = crate::screens::preset_bar::preset_bar(
             ui,
             cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "应用",
-            Some("Play"),
-            !selected.is_empty(),
-        )
-        .clicked()
-        {
-            apply = true;
-        }
-        if button_sized(
-            ui,
-            cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "保存",
-            Some("Save"),
-            true,
-        )
-        .clicked()
-        {
-            save = true;
-        }
-        if button_sized(
-            ui,
-            cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "删除",
-            Some("Trash2"),
-            !selected.is_empty(),
-        )
-        .clicked()
-        {
-            remove = true;
-        }
-        if apply {
-            if let Some(preset) = presets.iter().find(|p| p.id == selected) {
-                if let Ok(parsed) =
-                    serde_json::from_value::<MultiGenerationParams>(preset.snapshot.clone())
-                {
-                    state.multi_tab.params = parsed;
-                    state.persist_multi_params();
-                    state
-                        .multi_tab
-                        .flash(format!("已应用预设「{}」", preset.name), now);
-                } else {
-                    state.multi_tab.flash("预设快照与多人工作流参数不兼容", now);
-                }
-            }
-        }
-        if save {
-            state.multi_tab.preset_draft.clear();
-            state.multi_tab.preset_modal = Some(PresetModal::Save);
-        }
-        if remove {
-            if let Some(preset) = presets.iter().find(|p| p.id == selected) {
-                state.default_tab.presets.retain(|p| p.id != preset.id);
-                state.multi_tab.selected_preset.clear();
-                state.persist_presets();
+            state,
+            crate::screens::preset_bar::PresetTarget::Multi,
+            now,
+        );
+        if let crate::screens::preset_bar::PresetBarAction::Apply(preset) = action {
+            if let Ok(parsed) =
+                serde_json::from_value::<MultiGenerationParams>(preset.snapshot.clone())
+            {
+                state.multi_tab.params = parsed;
+                state.persist_multi_params();
                 state
                     .multi_tab
-                    .flash(format!("已删除「{}」", preset.name), now);
+                    .flash(format!("已应用预设「{}」", preset.name), now);
+            } else {
+                state.multi_tab.flash("预设快照与多人工作流参数不兼容", now);
             }
         }
     });
@@ -699,43 +725,62 @@ fn img2img_row(
         .clone()
         .unwrap_or_default();
     let mut local_changed = false;
+    let mut enabled = img2img.enabled;
     ui.horizontal(|ui| {
-        if checkbox(ui, &theme, &mut img2img.enabled, "图生图").changed() {
+        if segmented_fill_cols(ui, &theme, &mut enabled, &[(true, "图生图")], 1, 150.0) {
+            img2img.enabled = enabled;
             local_changed = true;
         }
-        if img2img.enabled {
-            let name = if img2img.image_name.is_empty() {
-                "未选择参考图".to_owned()
-            } else {
-                img2img.image_name.clone()
-            };
-            muted_label(ui, &theme, &name);
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "选择参考图",
-                Some("ImagePlus"),
-                true,
-            )
-            .clicked()
-            {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
-                    .pick_file()
-                {
-                    crate::screens::default::spawn_upload_reference(ctx, state, path);
-                }
-            }
-            let mut fit = img2img.fit.clone();
-            let options = [("stretch".to_owned(), "拉伸"), ("crop".to_owned(), "裁剪")];
-            if select(ui, &theme, "multi-i2i-fit", &mut fit, &options, 100.0) {
-                img2img.fit = fit;
-                local_changed = true;
-            }
-        }
     });
+    if img2img.enabled {
+        ui.add_space(8.0);
+        egui::Frame::new()
+            .fill(theme.surface_alt())
+            .stroke(Stroke::new(1.0, theme.border()))
+            .corner_radius(8)
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    egui::RichText::new("图生图参数")
+                        .font(fonts::bold(13.0))
+                        .color(theme.text()),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let name = if img2img.image_name.is_empty() {
+                        "未选择参考图".to_owned()
+                    } else {
+                        img2img.image_name.clone()
+                    };
+                    muted_label(ui, &theme, &name);
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        "选择参考图",
+                        Some("ImagePlus"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
+                            .pick_file()
+                        {
+                            crate::screens::default::spawn_upload_reference(ctx, state, path);
+                        }
+                    }
+                    let mut fit = img2img.fit.clone();
+                    let options = [("stretch".to_owned(), "拉伸"), ("crop".to_owned(), "裁剪")];
+                    if select(ui, &theme, "multi-i2i-fit", &mut fit, &options, 100.0) {
+                        img2img.fit = fit;
+                        local_changed = true;
+                    }
+                });
+            });
+    }
     if local_changed {
         state.multi_tab.params.base.img2img = Some(img2img);
         *changed = true;

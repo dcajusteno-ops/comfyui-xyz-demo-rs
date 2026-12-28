@@ -5,15 +5,16 @@
 use egui::{Align, Context, Id, Layout, Sense, Stroke, Ui, Vec2};
 use serde_json::Value;
 use xyz_core::anima::{
-    self as core, anima_preset_labels, anima_stage_cost, anima_stage_preset, match_anima_preset,
+    self as core, anima_preset_labels, anima_stage_preset, match_anima_preset,
     AnimaGenerationParams, ANIMA_STAGE_META,
 };
 use xyz_core::workflow::{resolve_seed, DetailerParams, LoraSelection};
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, divider, field, modal, modal_actions, muted_label,
-    number_input, pill, select, slider_f32, text_area, text_input, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized, button_sized_w, checkbox, checkbox_field, divider, field, modal,
+    modal_actions, muted_label, number_input, select, slider_f32, text_area, text_input,
+    text_width, toggle_grid, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
@@ -168,9 +169,8 @@ pub(crate) fn select_list(
     }
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
-    let ctx = ui.ctx().clone();
     let now = ui.input(|i| i.time);
     if state.anima_tab.status_until > 0.0 && now > state.anima_tab.status_until {
         state.anima_tab.status.clear();
@@ -180,6 +180,11 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(4.0);
     divider(ui, &theme);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
 
     let options = state.default_tab.options.clone();
     let mut changed = false;
@@ -247,9 +252,6 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         .clicked()
         {
             reset_full = true;
-        }
-        if let Some((_, _, hint)) = labels.iter().find(|(id, _, _)| *id == current_preset) {
-            muted_label(ui, &theme, hint);
         }
     });
     if let Some(id) = apply_preset {
@@ -342,21 +344,15 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         });
     ui.add_space(8.0);
 
-    // 12 个阶段开关
-    let mut toggle_stage: Option<&'static str> = None;
-    ui.horizontal_wrapped(|ui| {
-        for (key, label) in ANIMA_STAGE_META {
-            let active = state.anima_tab.params.stages.get(key);
-            let response = pill(ui, &theme, label, active)
-                .on_hover_text(format!("{label} · 约 {}× 基础耗时", anima_stage_cost(key)));
-            if response.clicked() {
-                toggle_stage = Some(key);
-            }
+    // 阶段开关（对齐 TS `.segmented`：等宽网格 + 强调色实底）
+    let mut stage_items: Vec<(&str, bool)> = ANIMA_STAGE_META
+        .iter()
+        .map(|(key, label)| (*label, state.anima_tab.params.stages.get(key)))
+        .collect();
+    if toggle_grid(ui, &theme, &mut stage_items) {
+        for (index, (key, _)) in ANIMA_STAGE_META.iter().enumerate() {
+            state.anima_tab.params.stages.set(key, stage_items[index].1);
         }
-    });
-    if let Some(key) = toggle_stage {
-        let next = !state.anima_tab.params.stages.get(key);
-        state.anima_tab.params.stages.set(key, next);
         changed = true;
     }
     ui.add_space(8.0);
@@ -478,11 +474,9 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             );
         }
         _ => {
-            field(ui, &theme, "随机", |ui| {
-                if checkbox(ui, &theme, &mut randomize, "每次随机").changed() {
-                    local = true;
-                }
-            });
+            if checkbox_field(ui, &theme, &mut randomize, "随机 seed", w) {
+                local = true;
+            }
         }
     });
     if local {
@@ -651,14 +645,27 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     if changed {
         state.persist_anima_params();
     }
+}
 
+pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ui.input(|i| i.time);
     ui.add_space(10.0);
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
         let running = state.progress.running;
-        if button(
+        let font = fonts::regular(13.0);
+        let lib_w = text_width(ui, "词库", font.clone()) + 28.0 + 16.0 + 6.0;
+        let wd_w = text_width(ui, "造型台", font.clone()) + 28.0 + 16.0 + 6.0;
+        let lora_w = text_width(ui, "添加 LoRA", font) + 28.0 + 16.0 + 6.0;
+        let side_w = lib_w + wd_w + lora_w + 24.0;
+        let flex_w = (ui.available_width() - side_w).max(120.0);
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Primary,
+            ButtonSize::Md,
             if running {
                 "生成中…"
             } else {
@@ -666,33 +673,49 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             },
             Some("Sparkles"),
             !running,
+            flex_w,
         )
         .clicked()
         {
             state.start_anima_generation(&ctx);
         }
-        if button(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Secondary,
+            ButtonSize::Md,
             "词库",
             Some("LibraryBig"),
             true,
+            lib_w,
         )
         .clicked()
         {
             state.switch_tab(&ctx, crate::tabs::TabId::AnimaLibrary);
         }
-        if button(ui, cx, ButtonKind::Secondary, "造型台", Some("Shirt"), true).clicked() {
-            state.switch_tab(&ctx, crate::tabs::TabId::Wardrobe);
-        }
-        if button(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Secondary,
+            ButtonSize::Md,
+            "造型台",
+            Some("Shirt"),
+            true,
+            wd_w,
+        )
+        .clicked()
+        {
+            state.switch_tab(&ctx, crate::tabs::TabId::Wardrobe);
+        }
+        if button_sized_w(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Md,
             "添加 LoRA",
             Some("Plus"),
             true,
+            lora_w,
         )
         .clicked()
         {
@@ -724,90 +747,24 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                 .color(theme.text()),
         );
         ui.add_space(10.0);
-        let presets: Vec<Preset> = state
-            .default_tab
-            .presets
-            .iter()
-            .filter(|p| p.target == "anima")
-            .cloned()
-            .collect();
-        let mut selected = state.anima_tab.selected_preset.clone();
-        let mut options: Vec<(String, &str)> = vec![(String::new(), "暂无预设")];
-        for preset in &presets {
-            options.push((preset.id.clone(), preset.name.as_str()));
-        }
-        if select(ui, &theme, "anima-preset", &mut selected, &options, 160.0) {
-            state.anima_tab.selected_preset = selected.clone();
-        }
-        let mut apply = false;
-        let mut save = false;
-        let mut remove = false;
-        if button_sized(
+        let action = crate::screens::preset_bar::preset_bar(
             ui,
             cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "应用",
-            Some("Play"),
-            !selected.is_empty(),
-        )
-        .clicked()
-        {
-            apply = true;
-        }
-        if button_sized(
-            ui,
-            cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "保存",
-            Some("Save"),
-            true,
-        )
-        .clicked()
-        {
-            save = true;
-        }
-        if button_sized(
-            ui,
-            cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "删除",
-            Some("Trash2"),
-            !selected.is_empty(),
-        )
-        .clicked()
-        {
-            remove = true;
-        }
-        if apply {
-            if let Some(preset) = presets.iter().find(|p| p.id == selected) {
-                if let Ok(parsed) =
-                    serde_json::from_value::<AnimaGenerationParams>(preset.snapshot.clone())
-                {
-                    state.anima_tab.params = parsed;
-                    state.persist_anima_params();
-                    state
-                        .anima_tab
-                        .flash(format!("已应用预设「{}」", preset.name), now);
-                } else {
-                    state.anima_tab.flash("预设快照与 Anima 参数不兼容", now);
-                }
-            }
-        }
-        if save {
-            state.anima_tab.preset_draft.clear();
-            state.anima_tab.preset_modal = Some(PresetModal::Save);
-        }
-        if remove {
-            if let Some(preset) = presets.iter().find(|p| p.id == selected) {
-                state.default_tab.presets.retain(|p| p.id != preset.id);
-                state.anima_tab.selected_preset.clear();
-                state.persist_presets();
+            state,
+            crate::screens::preset_bar::PresetTarget::Anima,
+            now,
+        );
+        if let crate::screens::preset_bar::PresetBarAction::Apply(preset) = action {
+            if let Ok(parsed) =
+                serde_json::from_value::<AnimaGenerationParams>(preset.snapshot.clone())
+            {
+                state.anima_tab.params = parsed;
+                state.persist_anima_params();
                 state
                     .anima_tab
-                    .flash(format!("已删除「{}」", preset.name), now);
+                    .flash(format!("已应用预设「{}」", preset.name), now);
+            } else {
+                state.anima_tab.flash("预设快照与 Anima 参数不兼容", now);
             }
         }
     });

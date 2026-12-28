@@ -783,9 +783,8 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, theme: &Theme) {
     }
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
-    let ctx = ui.ctx().clone();
     let now = ui.input(|input| input.time);
     if state.tagging_tab.status_until > 0.0 && now > state.tagging_tab.status_until {
         state.tagging_tab.status.clear();
@@ -795,6 +794,12 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(4.0);
     divider(ui, &theme);
     ui.add_space(10.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ui.input(|input| input.time);
 
     let tab = state.tagging_tab.tab.clone();
     match tab.as_str() {
@@ -806,6 +811,43 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
     mobile_connect_modal(&ctx, cx, state);
     confirm_clear_modal(&ctx, cx, state);
+}
+
+pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let tab = state.tagging_tab.tab.clone();
+    let running = state.progress.running;
+    let (label, action) = match tab.as_str() {
+        "cl_single" => ("开始 CL 单图识别", 1),
+        "cl_batch" => ("开始 CL 批量打标", 2),
+        "wd_batch" => ("开始 WD 批量打标", 3),
+        "mobile_sync" => return,
+        _ => ("开始单图识别", 0),
+    };
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        if button(
+            ui,
+            cx,
+            ButtonKind::Primary,
+            label,
+            Some("ScanSearch"),
+            !running,
+        )
+        .clicked()
+        {
+            match action {
+                1 => state.start_cl_single(&ctx),
+                2 => state.start_batch_tagger(&ctx, TaggingJobKind::BatchCl),
+                3 => state.start_batch_tagger(&ctx, TaggingJobKind::BatchWd),
+                _ => state.start_wd14(&ctx),
+            }
+        }
+        if !state.tagging_tab.status.is_empty() {
+            muted_label(ui, &theme, &state.tagging_tab.status);
+        }
+    });
 }
 
 fn form_frame<R>(ui: &mut Ui, theme: &Theme, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -833,18 +875,16 @@ fn single_form(
     let mut params = state.tagging_tab.wd14.clone();
     let wd_file = state.tagging_tab.wd_file.clone();
     let wd_tags = state.tagging_tab.wd_tags.clone();
-    let running = state.progress.running;
     let copied = state.tagging_tab.copied_id.as_deref() == Some(COPY_WD_TAGS)
         && now < state.tagging_tab.copied_until;
     let mut changed = false;
     let mut pick: Option<ImagePick> = None;
-    let mut run = false;
     let mut copy = false;
 
     form_frame(ui, theme, |ui| {
         let gap = 14.0;
         let col_w = ((ui.available_width() - gap) / 2.0).max(180.0);
-        row2(ui, gap, col_w, 92.0, |ui, col, w| match col {
+        row2(ui, gap, col_w, 104.0, |ui, col, w| match col {
             0 => {
                 field(ui, theme, "图片", |ui| {
                     pick = image_picker(
@@ -928,21 +968,6 @@ fn single_form(
         if output_textarea(ui, cx, theme, &wd_tags, copied) {
             copy = true;
         }
-        ui.add_space(10.0);
-        divider(ui, theme);
-        ui.add_space(10.0);
-        if button(
-            ui,
-            cx,
-            ButtonKind::Primary,
-            "开始单图识别",
-            Some("ScanSearch"),
-            !running,
-        )
-        .clicked()
-        {
-            run = true;
-        }
     });
 
     if changed {
@@ -967,9 +992,6 @@ fn single_form(
         state.tagging_tab.copied_id = Some(COPY_WD_TAGS.to_owned());
         state.tagging_tab.copied_until = now + 2.0;
     }
-    if run {
-        state.start_wd14(ctx);
-    }
 }
 
 fn cl_single_form(
@@ -984,18 +1006,16 @@ fn cl_single_form(
     let mut params = state.tagging_tab.cl_single.clone();
     let cl_file = state.tagging_tab.cl_file.clone();
     let wd_tags = state.tagging_tab.wd_tags.clone();
-    let running = state.progress.running;
     let copied = state.tagging_tab.copied_id.as_deref() == Some(COPY_WD_TAGS)
         && now < state.tagging_tab.copied_until;
     let mut changed = false;
     let mut pick: Option<ImagePick> = None;
-    let mut run = false;
     let mut copy = false;
 
     form_frame(ui, theme, |ui| {
         let gap = 14.0;
         let col_w = ((ui.available_width() - gap) / 2.0).max(180.0);
-        row2(ui, gap, col_w, 92.0, |ui, col, w| match col {
+        row2(ui, gap, col_w, 104.0, |ui, col, w| match col {
             0 => {
                 field(ui, theme, "图片", |ui| {
                     pick = image_picker(ui, theme, w, cl_file.as_deref(), "", "");
@@ -1080,21 +1100,6 @@ fn cl_single_form(
         if output_textarea(ui, cx, theme, &wd_tags, copied) {
             copy = true;
         }
-        ui.add_space(10.0);
-        divider(ui, theme);
-        ui.add_space(10.0);
-        if button(
-            ui,
-            cx,
-            ButtonKind::Primary,
-            "开始 CL 单图识别",
-            Some("ScanSearch"),
-            !running,
-        )
-        .clicked()
-        {
-            run = true;
-        }
     });
 
     if changed {
@@ -1119,9 +1124,6 @@ fn cl_single_form(
         state.tagging_tab.copied_id = Some(COPY_WD_TAGS.to_owned());
         state.tagging_tab.copied_until = now + 2.0;
     }
-    if run {
-        state.start_cl_single(ctx);
-    }
 }
 
 fn cl_batch_form(
@@ -1134,9 +1136,7 @@ fn cl_batch_form(
 ) {
     let options = state.default_tab.options.clone();
     let mut params = state.tagging_tab.cl_batch.clone();
-    let running = state.progress.running;
     let mut changed = false;
-    let mut run = false;
     let image_h = folder_row_height(state.tagging_tab.folder_browse.get("cl_image"));
     let output_h = folder_row_height(state.tagging_tab.folder_browse.get("cl_output"));
     let folder_h = image_h.max(output_h);
@@ -1265,29 +1265,11 @@ fn cl_batch_form(
         if checkbox(ui, theme, &mut params.replace_space, "替换空格为下划线").changed() {
             changed = true;
         }
-        ui.add_space(10.0);
-        divider(ui, theme);
-        ui.add_space(10.0);
-        if button(
-            ui,
-            cx,
-            ButtonKind::Primary,
-            "开始 CL 批量打标",
-            Some("ScanSearch"),
-            !running,
-        )
-        .clicked()
-        {
-            run = true;
-        }
     });
 
     if changed {
         state.tagging_tab.cl_batch = params;
         state.persist_cl_batch_params();
-    }
-    if run {
-        state.start_batch_tagger(ctx, TaggingJobKind::BatchCl);
     }
 }
 
@@ -1301,9 +1283,7 @@ fn wd_batch_form(
 ) {
     let options = state.default_tab.options.clone();
     let mut params = state.tagging_tab.wd_batch.clone();
-    let running = state.progress.running;
     let mut changed = false;
-    let mut run = false;
     let image_h = folder_row_height(state.tagging_tab.folder_browse.get("wd_image"));
     let output_h = folder_row_height(state.tagging_tab.folder_browse.get("wd_output"));
     let folder_h = image_h.max(output_h);
@@ -1437,29 +1417,11 @@ fn wd_batch_form(
             }
             _ => {}
         });
-        ui.add_space(10.0);
-        divider(ui, theme);
-        ui.add_space(10.0);
-        if button(
-            ui,
-            cx,
-            ButtonKind::Primary,
-            "开始 WD 批量打标",
-            Some("ScanSearch"),
-            !running,
-        )
-        .clicked()
-        {
-            run = true;
-        }
     });
 
     if changed {
         state.tagging_tab.wd_batch = params;
         state.persist_wd_batch_params();
-    }
-    if run {
-        state.start_batch_tagger(ctx, TaggingJobKind::BatchWd);
     }
 }
 

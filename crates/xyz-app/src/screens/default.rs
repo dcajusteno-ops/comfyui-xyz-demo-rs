@@ -5,9 +5,9 @@ use serde_json::{json, Value};
 use xyz_core::workflow::{resolve_seed, BaseGenerationParams, LoraSelection};
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, field, modal, modal_actions, muted_label, number_input,
-    rounded_rect, segmented, select, slider_f32, text_area, text_input, ButtonKind, ButtonSize,
-    UiCtx,
+    button, button_sized, button_sized_w, checkbox, checkbox_field, field, modal, modal_actions,
+    muted_label, number_input, rounded_rect, segmented_fill_cols, select, slider_f32, text_area,
+    text_input, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::{JobMeta, Options};
@@ -118,7 +118,7 @@ impl DefaultTabState {
     }
 }
 
-const RESOLUTION_PRESETS: &[(&str, i64, i64)] = &[
+pub(crate) const RESOLUTION_PRESETS: &[(&str, i64, i64)] = &[
     ("512x768", 512, 768),
     ("768x1024", 768, 1024),
     ("832x1216", 832, 1216),
@@ -135,7 +135,7 @@ const RESOLUTION_PRESETS: &[(&str, i64, i64)] = &[
     ("1536x1024", 1536, 1024),
 ];
 
-const PATH_PRESETS: &[(&str, &str)] = &[
+pub(crate) const PATH_PRESETS: &[(&str, &str)] = &[
     ("日期 / ComfyUI", "%date:yyyy-MM-dd%/ComfyUI"),
     ("ComfyUI / 日期", "ComfyUI/%date:yyyy-MM-dd%"),
     (
@@ -171,7 +171,7 @@ fn grid_row(ui: &mut Ui, gap: f32, col_w: f32, mut add: impl FnMut(&mut Ui, usiz
     });
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let now = ui.input(|i| i.time);
     if state.default_tab.status_until > 0.0 && now > state.default_tab.status_until {
@@ -182,6 +182,10 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(4.0);
     xyz_ui::widgets::divider(ui, &theme);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
 
     img2img_controls(ui, cx, state);
     ui.add_space(8.0);
@@ -264,7 +268,7 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         }
         1 => {
             field(ui, &theme, "宽高", |ui| {
-                if button_sized(
+                if button_sized_w(
                     ui,
                     cx,
                     ButtonKind::Secondary,
@@ -272,6 +276,7 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                     "翻转宽高",
                     Some("RefreshCw"),
                     true,
+                    w,
                 )
                 .clicked()
                 {
@@ -312,11 +317,9 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
         1 => {
-            field(ui, &theme, "随机", |ui| {
-                if checkbox(ui, &theme, &mut randomize, "随机 seed").changed() {
-                    changed = true;
-                }
-            });
+            if checkbox_field(ui, &theme, &mut randomize, "随机 seed", w) {
+                changed = true;
+            }
         }
         _ => {
             field(ui, &theme, "Steps", |ui| {
@@ -539,7 +542,10 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
 
     ui.add_space(8.0);
     lora_list(ui, cx, state);
+}
 
+pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
     ui.add_space(10.0);
     // 底部操作栏
     let running = state.progress.running;
@@ -914,10 +920,10 @@ fn img2img_controls(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         .as_ref()
         .map(|i| i.enabled)
         .unwrap_or(false);
-    let mut mode = if enabled { 1 } else { 0 };
+    let mut mode = enabled;
     let mut changed = false;
     ui.horizontal(|ui| {
-        if segmented(ui, &theme, &mut mode, &[(0, "文生图"), (1, "图生图")]) {
+        if segmented_fill_cols(ui, &theme, &mut mode, &[(true, "图生图")], 1, 150.0) {
             changed = true;
         }
     });
@@ -927,10 +933,10 @@ fn img2img_controls(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             .params
             .img2img
             .get_or_insert_with(Default::default);
-        img2img.enabled = mode == 1;
+        img2img.enabled = mode;
         state.persist_default_params();
     }
-    if mode == 1 {
+    if mode {
         let img2img = state
             .default_tab
             .params

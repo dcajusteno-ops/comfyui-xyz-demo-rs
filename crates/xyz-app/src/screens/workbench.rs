@@ -146,12 +146,18 @@ impl AppState {
     }
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
     let now = ctx.input(|i| i.time);
     header(ui, cx, state, &theme, &ctx, now);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ctx.input(|i| i.time);
     composer_view(ui, cx, state, &theme, &ctx, now);
     confirm_modal(&ctx, cx, state, now);
 }
@@ -164,68 +170,96 @@ fn header(
     ctx: &Context,
     now: f64,
 ) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-        cx.icon(ui, "Blocks", rect, theme.accent());
-        ui.add_space(6.0);
+    let sub = "公共工作台 · 词库与造型台的词在这里合流 · 输出顺序 = Anima 官方（质量 → 画师 → 角色 → 服装 → 背景 → 姿势 → 额外）";
+    let title_font = fonts::bold(17.0);
+    let sub_font = fonts::regular(12.0);
+    let btn_font = fonts::regular(13.0);
+    let title_w = 20.0 + 6.0 + text_width(ui, "Anima 工作台", title_font.clone());
+    let sub_w = text_width(ui, sub, sub_font.clone());
+    let w1 = text_width(ui, "← 词库拼接台", btn_font.clone()) + 28.0 + 16.0 + 6.0;
+    let w2 = text_width(ui, "← 造型台上一轮", btn_font) + 28.0 + 16.0 + 6.0;
+    let sources_w = w1 + w2 + 8.0;
+    let avail = ui.available_width();
+    let gap = 10.0;
+    let title = |ui: &mut Ui, cx: &mut UiCtx| {
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+            cx.icon(ui, "Blocks", rect, theme.accent());
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new("Anima 工作台")
+                    .font(title_font.clone())
+                    .color(theme.text()),
+            );
+        });
+    };
+    let sources = |ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            "← 词库拼接台",
+            Some("Blocks"),
+            true,
+        )
+        .on_hover_text("把 Anima 词库拼接台的分区内容追加进来")
+        .clicked()
+        {
+            state.workbench_pull_from_library(now);
+        }
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            "← 造型台上一轮",
+            Some("Shirt"),
+            true,
+        )
+        .on_hover_text("把造型台上一轮抽取结果并进来（内容分区替换、画师保留）")
+        .clicked()
+        {
+            state.workbench_pull_from_wardrobe(now);
+        }
+    };
+    if title_w + gap + sub_w + gap + sources_w <= avail {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            title(ui, cx);
+            ui.label(
+                egui::RichText::new(sub)
+                    .font(sub_font.clone())
+                    .color(theme.muted()),
+            );
+            let rest = ui.available_width();
+            ui.allocate_ui_with_layout(
+                Vec2::new(rest, 30.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    sources(ui, cx, state);
+                },
+            );
+        });
+    } else {
+        title(ui, cx);
+        ui.add_space(4.0);
         ui.label(
-            egui::RichText::new("Anima 工作台")
-                .font(fonts::bold(17.0))
-                .color(theme.text()),
+            egui::RichText::new(sub)
+                .font(sub_font.clone())
+                .color(theme.muted()),
         );
-        ui.add_space(10.0);
-        let btn_font = fonts::regular(13.0);
-        let w1 = text_width(ui, "← 词库拼接台", btn_font.clone()) + 14.0 + 24.0;
-        let w2 = text_width(ui, "← 造型台上一轮", btn_font) + 14.0 + 24.0;
-        let buttons_w = w1 + w2 + 8.0;
-        let sub_w = (ui.available_width() - buttons_w - 12.0).max(80.0);
+        ui.add_space(6.0);
+        let avail = ui.available_width();
         ui.allocate_ui_with_layout(
-            Vec2::new(sub_w, 20.0),
-            Layout::left_to_right(Align::Center),
+            Vec2::new(avail, 30.0),
+            Layout::right_to_left(Align::Center),
             |ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(
-                            "公共工作台 · 词库与造型台的词在这里合流 · 输出顺序 = Anima 官方（质量 → 画师 → 角色 → 服装 → 背景 → 姿势 → 额外）",
-                        )
-                        .font(fonts::regular(12.0))
-                        .color(theme.muted()),
-                    )
-                    .truncate(),
-                );
+                sources(ui, cx, state);
             },
         );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "← 造型台上一轮",
-                Some("Shirt"),
-                true,
-            )
-            .on_hover_text("把造型台上一轮抽取结果并进来（内容分区替换、画师保留）")
-            .clicked()
-            {
-                state.workbench_pull_from_wardrobe(now);
-            }
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "← 词库拼接台",
-                Some("Blocks"),
-                true,
-            )
-            .on_hover_text("把 Anima 词库拼接台的分区内容追加进来")
-            .clicked()
-            {
-                state.workbench_pull_from_library(now);
-            }
-        });
-    });
+    }
     let _ = ctx;
 }
 

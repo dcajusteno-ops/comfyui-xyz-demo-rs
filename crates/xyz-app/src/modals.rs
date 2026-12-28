@@ -1101,9 +1101,10 @@ pub fn show_welcome(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool
                 "本项目深度依赖以下 ComfyUI 第三方插件，请确保已正确安装：",
             );
             ui.add_space(8.0);
+            let welcome_h = (ctx.content_rect().height() - 240.0).clamp(160.0, 420.0);
             ScrollArea::vertical()
                 .id_salt("welcome-body")
-                .max_height(420.0)
+                .max_height(welcome_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     section_title(ui, &theme, "核心插件列表");

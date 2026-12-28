@@ -2,17 +2,19 @@
 //!
 //! 参数存 `comfyui_highres_params`（与前端 `HighresParams` 同 JSON）；预设复用 `comfyui_presets`（target=highres）。
 
-use egui::{Align, Context, Id, Layout, Sense, Ui, Vec2};
+use egui::{Align, Context, Id, Layout, Sense, Stroke, Ui, Vec2};
 use serde_json::Value;
 use xyz_core::workflow::{resolve_seed, DetailerParams, HighresParams, LoraSelection};
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, field, modal, modal_actions, muted_label, number_input, pill,
-    select, slider_f32, text_area, text_input, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized, button_sized_w, checkbox, checkbox_field, field, modal, modal_actions,
+    muted_label, number_input, segmented_fill_cols, select, slider_f32, text_area, text_input,
+    toggle_grid, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
 use crate::screens::default::{Preset, PresetModal};
+use crate::screens::default::{PATH_PRESETS, RESOLUTION_PRESETS};
 use crate::state::AppState;
 
 pub const HIGHRES_PARAMS_KEY: &str = "comfyui_highres_params";
@@ -108,9 +110,8 @@ fn f64_slider(
     changed
 }
 
-pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
-    let ctx = ui.ctx().clone();
     let now = ui.input(|i| i.time);
     if state.highres_tab.status_until > 0.0 && now > state.highres_tab.status_until {
         state.highres_tab.status.clear();
@@ -120,32 +121,31 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(4.0);
     xyz_ui::widgets::divider(ui, &theme);
     ui.add_space(8.0);
+}
+
+pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
 
     let mut changed = false;
-    ui.horizontal_wrapped(|ui| {
-        let toggles: [(&str, bool); 6] = [
-            ("高清放大", state.highres_tab.params.enable_upscale),
-            ("全图修复", state.highres_tab.params.enable_segs_detailer),
-            ("脸部修复", state.highres_tab.params.enable_face_detailer),
-            ("眼部修复", state.highres_tab.params.enable_eyes_detailer),
-            ("NSFW修复", state.highres_tab.params.enable_nsfw_detailer),
-            ("手部修复", state.highres_tab.params.enable_hand_detailer),
-        ];
-        for (index, (label, active)) in toggles.iter().enumerate() {
-            if pill(ui, &theme, label, *active).clicked() {
-                let p = &mut state.highres_tab.params;
-                match index {
-                    0 => p.enable_upscale = !p.enable_upscale,
-                    1 => p.enable_segs_detailer = !p.enable_segs_detailer,
-                    2 => p.enable_face_detailer = !p.enable_face_detailer,
-                    3 => p.enable_eyes_detailer = !p.enable_eyes_detailer,
-                    4 => p.enable_nsfw_detailer = !p.enable_nsfw_detailer,
-                    _ => p.enable_hand_detailer = !p.enable_hand_detailer,
-                }
-                changed = true;
-            }
-        }
-    });
+    let mut toggles: [(&str, bool); 6] = [
+        ("高清放大", state.highres_tab.params.enable_upscale),
+        ("全图修复", state.highres_tab.params.enable_segs_detailer),
+        ("脸部修复", state.highres_tab.params.enable_face_detailer),
+        ("眼部修复", state.highres_tab.params.enable_eyes_detailer),
+        ("NSFW修复", state.highres_tab.params.enable_nsfw_detailer),
+        ("手部修复", state.highres_tab.params.enable_hand_detailer),
+    ];
+    if toggle_grid(ui, &theme, &mut toggles) {
+        let p = &mut state.highres_tab.params;
+        p.enable_upscale = toggles[0].1;
+        p.enable_segs_detailer = toggles[1].1;
+        p.enable_face_detailer = toggles[2].1;
+        p.enable_eyes_detailer = toggles[3].1;
+        p.enable_nsfw_detailer = toggles[4].1;
+        p.enable_hand_detailer = toggles[5].1;
+        changed = true;
+    }
     ui.add_space(8.0);
 
     img2img_row(ui, cx, state, &ctx, &mut changed);
@@ -155,10 +155,15 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let gap = 14.0;
     let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(160.0);
 
-    // 行 1：大模型 / 宽 / 高
+    // 行 1：大模型 / 宽高预设 / 宽
     let mut checkpoint = state.highres_tab.params.base.checkpoint.clone();
     let mut width = state.highres_tab.params.base.width;
     let mut height = state.highres_tab.params.base.height;
+    let mut resolution_label = RESOLUTION_PRESETS
+        .iter()
+        .find(|(_, w, h)| *w == width && *h == height)
+        .map(|(label, _, _)| (*label).to_owned())
+        .unwrap_or_else(|| "custom".to_owned());
     let checkpoints = options.checkpoints.clone();
     grid_row(ui, gap, col_w, |ui, col, w| match col {
         0 => {
@@ -173,15 +178,27 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
         1 => {
-            field(ui, &theme, "宽", |ui| {
-                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
-                    changed = true;
+            field(ui, &theme, "宽高预设", |ui| {
+                let mut opts: Vec<(String, &str)> = RESOLUTION_PRESETS
+                    .iter()
+                    .map(|(label, _, _)| ((*label).to_owned(), *label))
+                    .collect();
+                opts.push(("custom".to_owned(), "custom"));
+                if select(ui, &theme, "highres-res", &mut resolution_label, &opts, w) {
+                    if let Some((_, pw, ph)) = RESOLUTION_PRESETS
+                        .iter()
+                        .find(|(l, _, _)| *l == resolution_label)
+                    {
+                        width = *pw;
+                        height = *ph;
+                        changed = true;
+                    }
                 }
             });
         }
         _ => {
-            field(ui, &theme, "高", |ui| {
-                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
+            field(ui, &theme, "宽", |ui| {
+                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
                     changed = true;
                 }
             });
@@ -193,19 +210,59 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         state.highres_tab.params.base.height = height;
     }
 
-    // 行 2：批量 / Seed / 随机
+    // 行 2：高 / 翻转宽高 / 批量
     let mut batch = state.highres_tab.params.base.batch_size;
-    let mut seed = state.highres_tab.params.base.seed as i64;
-    let mut randomize = state.highres_tab.params.base.randomize_seed;
+    let mut flip = false;
     grid_row(ui, gap, col_w, |ui, col, w| match col {
         0 => {
+            field(ui, &theme, "高", |ui| {
+                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
+                    changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "宽高", |ui| {
+                if button_sized_w(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Md,
+                    "翻转宽高",
+                    Some("RefreshCw"),
+                    true,
+                    w,
+                )
+                .clicked()
+                {
+                    flip = true;
+                }
+            });
+        }
+        _ => {
             field(ui, &theme, "批量", |ui| {
                 if number_input(ui, &theme, &mut batch, 1..=64, w).changed() {
                     changed = true;
                 }
             });
         }
-        1 => {
+    });
+    if flip {
+        std::mem::swap(&mut width, &mut height);
+        changed = true;
+    }
+    if changed {
+        state.highres_tab.params.base.width = width;
+        state.highres_tab.params.base.height = height;
+        state.highres_tab.params.base.batch_size = batch;
+    }
+
+    // 行 3：Seed / 随机 seed / Steps
+    let mut seed = state.highres_tab.params.base.seed as i64;
+    let mut randomize = state.highres_tab.params.base.randomize_seed;
+    let mut steps = state.highres_tab.params.base.steps;
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
             field(
                 ui,
                 &theme,
@@ -221,63 +278,47 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                 },
             );
         }
-        _ => {
-            field(ui, &theme, "随机", |ui| {
-                if checkbox(ui, &theme, &mut randomize, "每次随机").changed() {
-                    changed = true;
-                }
-            });
+        1 => {
+            if checkbox_field(ui, &theme, &mut randomize, "随机 seed", w) {
+                changed = true;
+            }
         }
-    });
-    if changed {
-        let base = &mut state.highres_tab.params.base;
-        base.batch_size = batch;
-        base.seed = seed as f64;
-        base.randomize_seed = randomize;
-    }
-
-    // 行 3：Steps / CFG / 降噪
-    let mut steps = state.highres_tab.params.base.steps;
-    let mut cfg = state.highres_tab.params.base.cfg;
-    let mut denoise = state.highres_tab.params.base.denoise;
-    grid_row(ui, gap, col_w, |ui, col, w| match col {
-        0 => {
+        _ => {
             field(ui, &theme, "Steps", |ui| {
                 if number_input(ui, &theme, &mut steps, 1..=200, w).changed() {
                     changed = true;
                 }
             });
         }
-        1 => {
+    });
+    if changed {
+        let base = &mut state.highres_tab.params.base;
+        base.seed = seed as f64;
+        base.randomize_seed = randomize;
+        base.steps = steps;
+    }
+
+    // 行 4：CFG / 降噪 / 采样器
+    let mut cfg = state.highres_tab.params.base.cfg;
+    let mut denoise = state.highres_tab.params.base.denoise;
+    let mut sampler = state.highres_tab.params.base.sampler_name.clone();
+    let samplers = options.samplers.clone();
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
             field(ui, &theme, "CFG", |ui| {
                 if f64_slider(ui, &theme, &mut cfg, 0.0..=30.0, w) {
                     changed = true;
                 }
             });
         }
-        _ => {
+        1 => {
             field(ui, &theme, "降噪", |ui| {
                 if f64_slider(ui, &theme, &mut denoise, 0.0..=1.0, w) {
                     changed = true;
                 }
             });
         }
-    });
-    if changed {
-        let base = &mut state.highres_tab.params.base;
-        base.steps = steps;
-        base.cfg = cfg;
-        base.denoise = denoise;
-    }
-
-    // 行 4：采样器 / 调度器 / 输出前缀
-    let mut sampler = state.highres_tab.params.base.sampler_name.clone();
-    let mut scheduler = state.highres_tab.params.base.scheduler.clone();
-    let mut prefix = state.highres_tab.params.base.filename_prefix.clone();
-    let samplers = options.samplers.clone();
-    let schedulers = options.schedulers.clone();
-    grid_row(ui, gap, col_w, |ui, col, w| match col {
-        0 => {
+        _ => {
             field(ui, &theme, "采样器", |ui| {
                 let opts: Vec<(String, &str)> =
                     samplers.iter().map(|s| (s.clone(), s.as_str())).collect();
@@ -286,12 +327,45 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                 }
             });
         }
-        1 => {
+    });
+    if changed {
+        let base = &mut state.highres_tab.params.base;
+        base.cfg = cfg;
+        base.denoise = denoise;
+        base.sampler_name = sampler;
+    }
+
+    // 行 5：调度器 / 输出路径预设 / 输出前缀
+    let mut scheduler = state.highres_tab.params.base.scheduler.clone();
+    let mut prefix = state.highres_tab.params.base.filename_prefix.clone();
+    let mut path_label = PATH_PRESETS
+        .iter()
+        .find(|(_, v)| *v == prefix)
+        .map(|(l, _)| (*l).to_owned())
+        .unwrap_or_else(|| "custom".to_owned());
+    let schedulers = options.schedulers.clone();
+    grid_row(ui, gap, col_w, |ui, col, w| match col {
+        0 => {
             field(ui, &theme, "调度器", |ui| {
                 let opts: Vec<(String, &str)> =
                     schedulers.iter().map(|s| (s.clone(), s.as_str())).collect();
                 if select(ui, &theme, "highres-scheduler", &mut scheduler, &opts, w) {
                     changed = true;
+                }
+            });
+        }
+        1 => {
+            field(ui, &theme, "输出路径预设", |ui| {
+                let mut opts: Vec<(String, &str)> = PATH_PRESETS
+                    .iter()
+                    .map(|(label, _)| ((*label).to_owned(), *label))
+                    .collect();
+                opts.push(("custom".to_owned(), "custom"));
+                if select(ui, &theme, "highres-path", &mut path_label, &opts, w) {
+                    if let Some((_, value)) = PATH_PRESETS.iter().find(|(l, _)| *l == path_label) {
+                        prefix = (*value).to_owned();
+                        changed = true;
+                    }
                 }
             });
         }
@@ -313,7 +387,6 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     });
     if changed {
         let base = &mut state.highres_tab.params.base;
-        base.sampler_name = sampler;
         base.scheduler = scheduler;
         base.filename_prefix = prefix;
     }
@@ -379,14 +452,22 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     if changed {
         state.persist_highres_params();
     }
+}
 
+pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
+    let theme = cx.theme.clone();
+    let ctx = ui.ctx().clone();
+    let now = ui.input(|i| i.time);
     ui.add_space(10.0);
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
         let running = state.progress.running;
-        if button(
+        let flex_w = ((ui.available_width() - 8.0) / 2.0).max(120.0);
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Primary,
+            ButtonSize::Md,
             if running {
                 "生成中…"
             } else {
@@ -394,18 +475,21 @@ pub fn show(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             },
             Some("ImageUp"),
             !running,
+            flex_w,
         )
         .clicked()
         {
             state.start_highres_generation(&ctx);
         }
-        if button(
+        if button_sized_w(
             ui,
             cx,
             ButtonKind::Secondary,
+            ButtonSize::Md,
             "添加 LoRA",
             Some("Plus"),
             true,
+            flex_w,
         )
         .clicked()
         {
@@ -437,89 +521,22 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                 .color(theme.text()),
         );
         ui.add_space(10.0);
-        let presets: Vec<Preset> = state
-            .default_tab
-            .presets
-            .iter()
-            .filter(|p| p.target == "highres")
-            .cloned()
-            .collect();
-        let mut selected = state.highres_tab.selected_preset.clone();
-        let mut options: Vec<(String, &str)> = vec![(String::new(), "暂无预设")];
-        for preset in &presets {
-            options.push((preset.id.clone(), preset.name.as_str()));
-        }
-        if select(ui, &theme, "highres-preset", &mut selected, &options, 160.0) {
-            state.highres_tab.selected_preset = selected.clone();
-        }
-        let mut apply = false;
-        let mut save = false;
-        let mut remove = false;
-        if button_sized(
+        let action = crate::screens::preset_bar::preset_bar(
             ui,
             cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "应用",
-            Some("Play"),
-            !selected.is_empty(),
-        )
-        .clicked()
-        {
-            apply = true;
-        }
-        if button_sized(
-            ui,
-            cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "保存",
-            Some("Save"),
-            true,
-        )
-        .clicked()
-        {
-            save = true;
-        }
-        if button_sized(
-            ui,
-            cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "删除",
-            Some("Trash2"),
-            !selected.is_empty(),
-        )
-        .clicked()
-        {
-            remove = true;
-        }
-        if apply {
-            if let Some(preset) = presets.iter().find(|p| p.id == selected) {
-                if let Ok(parsed) = serde_json::from_value::<HighresParams>(preset.snapshot.clone())
-                {
-                    state.highres_tab.params = parsed;
-                    state.persist_highres_params();
-                    state
-                        .highres_tab
-                        .flash(format!("已应用预设「{}」", preset.name), now);
-                } else {
-                    state.highres_tab.flash("预设快照与高清修复参数不兼容", now);
-                }
-            }
-        }
-        if save {
-            state.highres_tab.preset_draft.clear();
-            state.highres_tab.preset_modal = Some(PresetModal::Save);
-        }
-        if remove {
-            if let Some(preset) = presets.iter().find(|p| p.id == selected) {
-                state.default_tab.presets.retain(|p| p.id != preset.id);
-                state.highres_tab.selected_preset.clear();
-                state.persist_presets();
+            state,
+            crate::screens::preset_bar::PresetTarget::Highres,
+            now,
+        );
+        if let crate::screens::preset_bar::PresetBarAction::Apply(preset) = action {
+            if let Ok(parsed) = serde_json::from_value::<HighresParams>(preset.snapshot.clone()) {
+                state.highres_tab.params = parsed;
+                state.persist_highres_params();
                 state
                     .highres_tab
-                    .flash(format!("已删除「{}」", preset.name), now);
+                    .flash(format!("已应用预设「{}」", preset.name), now);
+            } else {
+                state.highres_tab.flash("预设快照与高清修复参数不兼容", now);
             }
         }
     });
@@ -541,43 +558,62 @@ fn img2img_row(
         .clone()
         .unwrap_or_default();
     let mut local_changed = false;
+    let mut enabled = img2img.enabled;
     ui.horizontal(|ui| {
-        if checkbox(ui, &theme, &mut img2img.enabled, "图生图").changed() {
+        if segmented_fill_cols(ui, &theme, &mut enabled, &[(true, "图生图")], 1, 150.0) {
+            img2img.enabled = enabled;
             local_changed = true;
         }
-        if img2img.enabled {
-            let name = if img2img.image_name.is_empty() {
-                "未选择参考图".to_owned()
-            } else {
-                img2img.image_name.clone()
-            };
-            muted_label(ui, &theme, &name);
-            if button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "选择参考图",
-                Some("ImagePlus"),
-                true,
-            )
-            .clicked()
-            {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
-                    .pick_file()
-                {
-                    crate::screens::default::spawn_upload_reference(ctx, state, path);
-                }
-            }
-            let mut fit = img2img.fit.clone();
-            let options = [("stretch".to_owned(), "拉伸"), ("crop".to_owned(), "裁剪")];
-            if select(ui, &theme, "highres-i2i-fit", &mut fit, &options, 100.0) {
-                img2img.fit = fit;
-                local_changed = true;
-            }
-        }
     });
+    if img2img.enabled {
+        ui.add_space(8.0);
+        egui::Frame::new()
+            .fill(theme.surface_alt())
+            .stroke(Stroke::new(1.0, theme.border()))
+            .corner_radius(8)
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    egui::RichText::new("图生图参数")
+                        .font(fonts::bold(13.0))
+                        .color(theme.text()),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let name = if img2img.image_name.is_empty() {
+                        "未选择参考图".to_owned()
+                    } else {
+                        img2img.image_name.clone()
+                    };
+                    muted_label(ui, &theme, &name);
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        "选择参考图",
+                        Some("ImagePlus"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp"])
+                            .pick_file()
+                        {
+                            crate::screens::default::spawn_upload_reference(ctx, state, path);
+                        }
+                    }
+                    let mut fit = img2img.fit.clone();
+                    let options = [("stretch".to_owned(), "拉伸"), ("crop".to_owned(), "裁剪")];
+                    if select(ui, &theme, "highres-i2i-fit", &mut fit, &options, 100.0) {
+                        img2img.fit = fit;
+                        local_changed = true;
+                    }
+                });
+            });
+    }
     if local_changed {
         state.highres_tab.params.base.img2img = Some(img2img);
         *changed = true;
