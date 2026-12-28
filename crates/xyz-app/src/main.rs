@@ -8,6 +8,8 @@ mod api;
 mod app;
 mod generation;
 mod modals;
+#[cfg(test)]
+mod real_submit;
 mod screens;
 mod state;
 mod tabs;

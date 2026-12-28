@@ -563,13 +563,23 @@ impl AppState {
                     self.anima_tab.params = parsed;
                 }
             }
-            if let Some(params) = data.get(SHEET_PARAMS_KEY) {
-                if let Ok(parsed) =
+            self.sheet_tab.params = match data.get(SHEET_PARAMS_KEY) {
+                Some(params) => {
                     serde_json::from_value::<xyz_core::sheet::SheetParams>(params.clone())
-                {
-                    self.sheet_tab.params = parsed;
+                        .unwrap_or_else(|_| {
+                            xyz_core::sheet::default_sheet_params(
+                                &self.anima_tab.params,
+                                &self.default_tab.params,
+                                &self.highres_tab.params,
+                            )
+                        })
                 }
-            }
+                None => xyz_core::sheet::default_sheet_params(
+                    &self.anima_tab.params,
+                    &self.default_tab.params,
+                    &self.highres_tab.params,
+                ),
+            };
             if let Some(params) = data.get(WD14_PARAMS_KEY) {
                 if let Ok(parsed) =
                     serde_json::from_value::<xyz_core::tagging::Wd14Params>(params.clone())

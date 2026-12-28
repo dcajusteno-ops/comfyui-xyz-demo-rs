@@ -208,6 +208,7 @@ impl Default for SheetParams {
         default_sheet_params(
             &AnimaGenerationParams::default(),
             &BaseGenerationParams::default(),
+            &HighresParams::default(),
         )
     }
 }
@@ -216,6 +217,7 @@ impl Default for SheetParams {
 pub fn default_sheet_params(
     anima: &AnimaGenerationParams,
     sdxl_base: &BaseGenerationParams,
+    sdxl_fix: &HighresParams,
 ) -> SheetParams {
     let mut style = BTreeMap::new();
     style.insert("anima".to_owned(), SHEET_DEFAULT_STYLE_ANIMA.to_owned());
@@ -235,7 +237,7 @@ pub fn default_sheet_params(
     anima_params.stages = sheet_anima_stages();
     anima_params.img2img.image_name.clear();
 
-    let mut sdxl = HighresParams::default();
+    let mut sdxl = sdxl_fix.clone();
     sdxl.base.checkpoint = sdxl_base.checkpoint.clone();
     sdxl.base.positive_prompt.clear();
     sdxl.base.negative_prompt = SHEET_DEFAULT_NEGATIVE_SDXL.to_owned();

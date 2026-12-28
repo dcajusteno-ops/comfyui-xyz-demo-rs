@@ -389,19 +389,24 @@ pub struct WardrobeGenerationState {
 
 impl Default for WardrobeGenerationState {
     fn default() -> Self {
-        Self {
-            version: 1,
-            params: default_wardrobe_generation_params(),
-            auto_trigger: true,
-            manual_triggers: Vec::new(),
-            continuous_count: 4,
-        }
+        default_wardrobe_generation(&AnimaGenerationParams::default())
     }
 }
 
 /// 首次使用：继承 Anima 的模型 / 采样 / 尺寸作为起点，提示词与 LoRA 全部清空。
-pub fn default_wardrobe_generation_params() -> AnimaGenerationParams {
-    let mut params = AnimaGenerationParams::default();
+pub fn default_wardrobe_generation(anima: &AnimaGenerationParams) -> WardrobeGenerationState {
+    WardrobeGenerationState {
+        version: 1,
+        params: default_wardrobe_generation_params(anima),
+        auto_trigger: true,
+        manual_triggers: Vec::new(),
+        continuous_count: 4,
+    }
+}
+
+/// 首次使用：继承 Anima 的模型 / 采样 / 尺寸作为起点，提示词与 LoRA 全部清空。
+pub fn default_wardrobe_generation_params(anima: &AnimaGenerationParams) -> AnimaGenerationParams {
+    let mut params = anima.clone();
     params.base.positive_prompt.clear();
     params.base.batch_size = 1;
     params.stages.img2img = false;
@@ -1520,9 +1525,11 @@ fn unique_trimmed(items: Vec<String>, max: usize) -> Vec<String> {
     unique_strings(items).into_iter().take(max).collect()
 }
 
-pub fn normalize_wardrobe_generation(stored: Option<&Value>) -> WardrobeGenerationState {
-    let defaults = WardrobeGenerationState::default();
-    let default_value = serde_json::to_value(&defaults).expect("generation defaults");
+pub fn normalize_wardrobe_generation_with(
+    stored: Option<&Value>,
+    defaults: &WardrobeGenerationState,
+) -> WardrobeGenerationState {
+    let default_value = serde_json::to_value(defaults).expect("generation defaults");
     let obj = merged_object(default_value, stored);
     let raw_params = obj
         .get("params")
@@ -1531,7 +1538,7 @@ pub fn normalize_wardrobe_generation(stored: Option<&Value>) -> WardrobeGenerati
         .unwrap_or_default();
     let mut params: AnimaGenerationParams =
         serde_json::from_value(Value::Object(raw_params.clone())).unwrap_or_else(|_| {
-            let mut p = default_wardrobe_generation_params();
+            let mut p = default_wardrobe_generation_params(&defaults.params);
             p.base.negative_prompt =
                 js_string(raw_params.get("negativePrompt").unwrap_or(&Value::Null));
             p
@@ -2003,7 +2010,8 @@ mod tests {
             "manualTriggers": ["m", "m"],
             "continuousCount": 99
         });
-        let state = normalize_wardrobe_generation(Some(&stored));
+        let state =
+            normalize_wardrobe_generation_with(Some(&stored), &WardrobeGenerationState::default());
         assert_eq!(state.params.base.positive_prompt, "");
         assert_eq!(state.params.base.negative_prompt, "bad hands");
         assert_eq!(state.params.base.width, 4096);

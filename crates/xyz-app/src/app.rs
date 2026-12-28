@@ -205,6 +205,37 @@ impl XyzApp {
         if std::env::var("XYZ_SHOTS_FOLDER_BROWSE").is_ok() {
             self.state.seed_folder_browse_for_shots();
         }
+        if let Ok(file) = std::env::var("XYZ_SHOTS_RESULT") {
+            let subfolder = std::env::var("XYZ_SHOTS_RESULT_SUBFOLDER").unwrap_or_default();
+            let mut path = format!(
+                "/comfy/api/view?filename={}&type=output",
+                xyz_core::exampleimages::query_escape(&file)
+            );
+            if !subfolder.is_empty() {
+                path.push_str(&format!(
+                    "&subfolder={}",
+                    xyz_core::exampleimages::query_escape(&subfolder)
+                ));
+            }
+            self.state.results.push(crate::generation::JobResult {
+                prompt_id: "shot-result".to_owned(),
+                images: vec![crate::generation::JobImage {
+                    filename: file.clone(),
+                    subfolder: subfolder.clone(),
+                    kind: "output".to_owned(),
+                    path,
+                    node_title: None,
+                }],
+                texts: Vec::new(),
+                meta: Some(crate::generation::JobMeta {
+                    label: "Anima 生图".to_owned(),
+                    width: 1024,
+                    height: 1536,
+                    steps: 8,
+                    seed: 60228420309234,
+                }),
+            });
+        }
         self.trim_at = Some(now + 4.0);
         ctx.request_repaint_after(Duration::from_millis(500));
     }
@@ -1177,7 +1208,7 @@ impl XyzApp {
                                 .font(fonts::regular(12.0))
                                 .color(theme.muted()),
                         );
-                        let w = ui.available_width();
+                        let w = ui.available_width().min(body.width());
                         let h = (w * 1.2).min(360.0);
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
                         widgets::rounded_image(
@@ -1197,23 +1228,39 @@ impl XyzApp {
                             ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                         ui.painter()
                             .circle_filled(icon_rect.center(), 7.0, theme.success());
+                        let title = widgets::ellipsize(
+                            ui,
+                            &result.title(),
+                            fonts::regular(12.0),
+                            ui.available_width(),
+                        );
                         ui.label(
-                            egui::RichText::new(result.title())
+                            egui::RichText::new(title)
                                 .font(fonts::regular(12.0))
                                 .color(theme.text()),
                         );
                     });
                     for image in &result.images {
                         state.ensure_image(&ctx, &image.path);
-                        let w = ui.available_width();
+                        let w = ui.available_width().min(body.width());
                         if let Some(tex) = state.textures.get(&image.path) {
                             let size = tex.resolution_vec2();
-                            let h = if size.x > 0.0 { w * size.y / size.x } else { w };
+                            let full_h = if size.x > 0.0 { w * size.y / size.x } else { w };
+                            let h = full_h.min(440.0);
                             let (rect, resp) =
                                 ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
-                            ui.painter().image(
+                            let draw_w = if full_h > h && size.y > 0.0 {
+                                h * size.x / size.y
+                            } else {
+                                w
+                            };
+                            let img_rect =
+                                Rect::from_center_size(rect.center(), Vec2::new(draw_w, h));
+                            widgets::rounded_image(
+                                ui.painter(),
                                 tex.id(),
-                                rect,
+                                img_rect,
+                                egui::CornerRadius::same(6),
                                 Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                                 Color32::WHITE,
                             );

@@ -1532,9 +1532,11 @@ pub fn load_persisted(state: &mut AppState, data: &serde_json::Map<String, Value
     if let Some(value) = data.get(WARDROBE_OUTFITS_KEY) {
         state.wardrobe.outfits = normalize_outfits(Some(value));
     }
-    if let Some(value) = data.get(WARDROBE_GENERATION_KEY) {
-        state.wardrobe.generation = normalize_wardrobe_generation(Some(value));
-    }
+    let generation_defaults = default_wardrobe_generation(&state.anima_tab.params);
+    state.wardrobe.generation = match data.get(WARDROBE_GENERATION_KEY) {
+        Some(value) => normalize_wardrobe_generation_with(Some(value), &generation_defaults),
+        None => generation_defaults,
+    };
     state.wardrobe.char_limit = state.wardrobe.ui.ui.char_page_size.max(1) as usize;
     state.wardrobe.overlays_dirty = true;
 }

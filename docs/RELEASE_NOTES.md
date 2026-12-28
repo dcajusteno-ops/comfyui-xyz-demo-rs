@@ -50,6 +50,13 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **窗口居中**：启动时按主屏工作区居中窗口（对齐 Go 版），不再被 Windows 级联推到屏幕下方。
 - **卡片悬停按钮稳定**：LoRA 卡片「添加到 X」与造型台角色卡收藏 / 服装按钮不再闪烁，点击可靠命中。
 
+## 输出面板修复 + 静默真实提交测试（S3.9）
+
+- **输出面板图片溢出修复**：结果标题省略号截断（长标题不再撑宽滚动区内容），图片宽度钳制到面板正文宽度、高度按 TS `max-height: 440px; object-fit: contain` 居中、6px 圆角；修复图片溢出面板右侧被窗口裁切的问题（用户反馈「图片输出的位置有 bug」；截图中的白边经测量在 PNG 文件本身，来自模型生成）。
+- **造型台生图默认参数继承 Anima**：首次使用继承当前 Anima 模型栈 / 采样 / 阶段（对齐 TS `defaultWardrobeGeneration(animaParams)`），修复首次一键生图 400。
+- **三视图默认参数继承**：首次使用继承 Anima / 默认生图 / 高清修复参数（对齐 TS `makeSheetParams`），修复模型栈与 checkpoint 为空导致 400。
+- **静默真实提交测试（不拉起 GUI）**：`cargo test -p xyz-app --offline real_submit -- --ignored --nocapture --test-threads=1` 覆盖造型台一键生图 / 连抽、数据集试跑、XYZ 顺序执行、多人 / 高修 / 三视图、WD1.4、LoRA 一键拉取示例图，9/9 通过（235.5s，真实 ComfyUI 0.50.0）。
+
 ## 回滚
 
 Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
@@ -60,6 +67,6 @@ Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
 
 ## 已知差异
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-144）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-149）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
 
 > 2026-12-28 补丁（S3.4 + S3.5 + S3.6）：补齐任务队列面板、文字特效页签「多人/高清/Anima」按钮、转盘四目标应用、默认生图「送到高修」、Anima 注入文字特效、Ctrl+Enter/Ctrl+S 全局快捷键，以及全部生成页签的标签块与 lint 徽标（P2-101）；实机验证真实 ComfyUI 生成/中断/数据集队列与中文输入；修复 150% DPI 窗口尺寸换算与堆叠布局输出面板裁切。

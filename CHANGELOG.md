@@ -83,6 +83,14 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 - **窗口居中**：启动时按主屏工作区居中窗口（对齐 Go 版 `Center: true`），修复多次启动后窗口被 Windows 级联推到屏幕下方、底部按钮不可见的问题。
 - **卡片悬停按钮稳定**：LoRA 卡片与造型台角色卡的 `hovered` 改用 `rect_contains_pointer`，修复悬停到封面快捷按钮（「添加到 X」/ 收藏 / 服装）时按钮闪烁、点击落到卡片上的问题。
 
+### 输出面板溢出修复 + 静默真实提交测试（S3.9）
+
+- **输出面板图片溢出（用户反馈「图片输出的位置有 bug」）**：结果标题改用 `ellipsize` 截断（此前长标题把 ScrollArea 内容 `max_rect` 从 298 撑到 432，图片按 `available_width()` 绘制溢出面板右侧被窗口裁切）；图片宽度钳制到 `body.width()`、高度按 TS `max-height: 440px; object-fit: contain` 居中、改 `rounded_image` 6px 圆角；预览图宽度同样钳制。截图验证标题「Anima 生图 · 1024×1536 · 8 步 · seed 6022842…」、图片完整落在面板内。
+- **造型台生图默认参数继承 Anima**：`default_wardrobe_generation(anima)` + `normalize_wardrobe_generation_with`（对齐 TS `defaultWardrobeGeneration(animaParams)`），修复首次一键生图模型栈为空 / 阶段全开且 hires 模型名为空导致 ComfyUI 400。
+- **三视图默认参数继承**：`default_sheet_params(anima, sdxl_base, sdxl_fix)` + `apply_ui_state` 缺省时使用（对齐 TS `makeSheetParams(animaParams, defaultParams, highresParams)`），修复模型栈与 checkpoint 为空导致 400。
+- **静默真实提交测试**：新增 `crates/xyz-app/src/real_submit.rs`（9 个 `#[ignore]` 测试，不拉起 GUI）：进程内起本地服务 + `AppState` 真实路径提交真实 ComfyUI，覆盖造型台一键生图 / 连抽、数据集试跑 3 张、XYZ 顺序执行、多人 / 高修 / 三视图、WD1.4 打标、LoRA 一键拉取示例图；全套 9/9 通过（235.5s）。运行：`cargo test -p xyz-app --offline real_submit -- --ignored --nocapture --test-threads=1`。
+- **截图钩子**：`XYZ_SHOTS_RESULT` / `XYZ_SHOTS_RESULT_SUBFOLDER` 种子输出面板结果用于布局验证。
+
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-144）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-149）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
