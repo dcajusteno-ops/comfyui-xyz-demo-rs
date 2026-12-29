@@ -133,7 +133,8 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
 - **覆盖字段**：默认生图 / 多人（反向提示词、全局 prompt、角色 prompt）/ 高修 / Anima 的正反向提示词，高修与 Anima 的 5 个细节器「独立正向提示词」，多人工作台「角色 prompt」。
 - **单测**：`prompt_field_keys_match_ts_collapse_keys`、`collapsed_preview_collapses_whitespace_and_truncates`、`apply_ui_state_reads_prompt_collapsed_and_translation_writeback`；差异见 `docs/PORT_DIFF_AND_TODO.md` P2-170。
 - **侧边栏贴边修复**：导航滚动区改为撑满侧栏宽度 + `content_margin(12, 12)`，浮动滚动条落在右侧边距里、导航高亮左右各留 12px（不再贴着滚动条 / 右边缘）；折叠态图标栏图标居中（对齐 TS `.sidebar-nav { padding: 12px }`、`.app-sidebar.is-collapsed .nav-item { justify-content: center }`）。
+- **侧边栏收起 / 展开动画**：对齐 TS `.app-sidebar { transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1) }`——新增 `SidebarAnim` 宽度过渡与 `cubic_bezier_ease`，每帧推进并请求重绘，中途反向从当前宽度续接，启动首帧不播动画；折叠态底部「主题 / 收起」图标居中。
 
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-171）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-172）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

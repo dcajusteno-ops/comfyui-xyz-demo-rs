@@ -31,6 +31,8 @@ use crate::tabs::{TabId, DIGIT_TABS, NAV_GROUPS};
 pub const APP_TITLE: &str = "ComfyUI XYZ Web";
 pub const SIDEBAR_WIDTH: f32 = 220.0;
 pub const SIDEBAR_COLLAPSED_WIDTH: f32 = 64.0;
+/// 侧栏收起 / 展开过渡时长（对齐 TS `.app-sidebar { transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1) }`）。
+pub const SIDEBAR_ANIM_SECS: f64 = 0.3;
 pub const TOPBAR_HEIGHT: f32 = 54.0;
 pub const OUTPUT_WIDTH: f32 = 330.0;
 pub const STACK_BREAKPOINT: f32 = 1280.0;
@@ -70,6 +72,84 @@ pub struct XyzApp {
     pub frames: u64,
     pub last_error: Option<String>,
     pub mem: MemStats,
+    pub sidebar_anim: SidebarAnim,
+}
+
+/// 侧栏宽度过渡状态：目标变化时从当前宽度重新起动画（0.3s，cubic-bezier(0.4, 0, 0.2, 1)）。
+#[derive(Debug, Clone, Copy)]
+pub struct SidebarAnim {
+    pub width: f32,
+    pub from: f32,
+    pub target: f32,
+    pub start: f64,
+    pub active: bool,
+    pub initialized: bool,
+}
+
+impl Default for SidebarAnim {
+    fn default() -> Self {
+        Self {
+            width: SIDEBAR_WIDTH,
+            from: SIDEBAR_WIDTH,
+            target: SIDEBAR_WIDTH,
+            start: 0.0,
+            active: false,
+            initialized: false,
+        }
+    }
+}
+
+/// CSS `cubic-bezier(0.4, 0, 0.2, 1)`：输入时间进度 0..1，输出缓动后的进度。
+pub fn cubic_bezier_ease(t: f32) -> f32 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let x1 = 0.4f32;
+    let x2 = 0.2f32;
+    let mut lo = 0.0f32;
+    let mut hi = 1.0f32;
+    let mut u = t;
+    for _ in 0..18 {
+        let x = 3.0 * (1.0 - u) * (1.0 - u) * u * x1 + 3.0 * (1.0 - u) * u * u * x2 + u * u * u;
+        if x < t {
+            lo = u;
+        } else {
+            hi = u;
+        }
+        u = (lo + hi) * 0.5;
+    }
+    3.0 * (1.0 - u) * u * u + u * u * u
+}
+
+impl SidebarAnim {
+    /// 推进过渡并返回当前宽度；首帧直接落到目标宽度（启动时不播动画）。
+    pub fn tick(&mut self, target: f32, now: f64) -> f32 {
+        if !self.initialized {
+            self.initialized = true;
+            self.width = target;
+            self.from = target;
+            self.target = target;
+            return self.width;
+        }
+        if (target - self.target).abs() > 0.01 {
+            self.from = self.width;
+            self.target = target;
+            self.start = now;
+            self.active = true;
+        }
+        if self.active {
+            let t = ((now - self.start) / SIDEBAR_ANIM_SECS).clamp(0.0, 1.0) as f32;
+            self.width = self.from + (self.target - self.from) * cubic_bezier_ease(t);
+            if t >= 1.0 {
+                self.width = self.target;
+                self.active = false;
+            }
+        }
+        self.width
+    }
 }
 
 /// 侧栏内存指示（RSS / 纹理 MB / 字体数），每秒刷新。
@@ -125,6 +205,7 @@ impl XyzApp {
                 at: -1.0,
                 ..Default::default()
             },
+            sidebar_anim: SidebarAnim::default(),
         }
     }
 
@@ -379,11 +460,16 @@ impl XyzApp {
     fn sidebar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let theme = self.state.theme.clone();
-        let width = if self.state.sidebar_collapsed {
+        let now = ctx.input(|i| i.time);
+        let target_width = if self.state.sidebar_collapsed {
             SIDEBAR_COLLAPSED_WIDTH
         } else {
             SIDEBAR_WIDTH
         };
+        let width = self.sidebar_anim.tick(target_width, now);
+        if self.sidebar_anim.active {
+            ctx.request_repaint();
+        }
         egui::Panel::left("sidebar")
             .resizable(false)
             .show_separator_line(false)
@@ -566,12 +652,17 @@ impl XyzApp {
                 let (theme_row, theme_resp) = footer
                     .allocate_exact_size(Vec2::new(footer_rect.width(), 40.0), Sense::click());
                 let p = footer.painter();
+                let footer_icon_x = if self.state.sidebar_collapsed {
+                    theme_row.center().x
+                } else {
+                    theme_row.left_center().x + 10.0
+                };
                 self.icons.draw(
                     &ctx,
                     p,
                     "Palette",
                     Rect::from_center_size(
-                        theme_row.left_center() + Vec2::new(10.0, 0.0),
+                        egui::pos2(footer_icon_x, theme_row.center().y),
                         Vec2::splat(18.0),
                     ),
                     theme.muted(),
@@ -593,6 +684,11 @@ impl XyzApp {
                 let (collapse_row, collapse_resp) = footer
                     .allocate_exact_size(Vec2::new(footer_rect.width(), 40.0), Sense::click());
                 let p = footer.painter();
+                let collapse_icon_x = if self.state.sidebar_collapsed {
+                    collapse_row.center().x
+                } else {
+                    collapse_row.left_center().x + 10.0
+                };
                 self.icons.draw(
                     &ctx,
                     p,
@@ -602,7 +698,7 @@ impl XyzApp {
                         "ChevronLeft"
                     },
                     Rect::from_center_size(
-                        collapse_row.left_center() + Vec2::new(10.0, 0.0),
+                        egui::pos2(collapse_icon_x, collapse_row.center().y),
                         Vec2::splat(18.0),
                     ),
                     theme.muted(),
@@ -1864,5 +1960,72 @@ impl XyzApp {
         if self.state.toasts.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cubic_bezier_ease_matches_ts_curve() {
+        assert_eq!(cubic_bezier_ease(0.0), 0.0);
+        assert_eq!(cubic_bezier_ease(1.0), 1.0);
+        // cubic-bezier(0.4, 0, 0.2, 1)：起步快、收尾缓（参考值由同一曲线数值解算得）
+        let mid = cubic_bezier_ease(0.5);
+        assert!((mid - 0.7756).abs() < 0.005, "mid={mid}");
+        let early = cubic_bezier_ease(0.1);
+        assert!((early - 0.0259).abs() < 0.005, "early={early}");
+        let late = cubic_bezier_ease(0.9);
+        assert!((late - 0.9944).abs() < 0.005, "late={late}");
+        let mut last = 0.0;
+        for i in 0..=20 {
+            let v = cubic_bezier_ease(i as f32 / 20.0);
+            assert!(v >= last, "non-monotonic at {i}: {v} < {last}");
+            last = v;
+        }
+    }
+
+    #[test]
+    fn sidebar_anim_animates_over_300ms_and_snaps_first_frame() {
+        let mut anim = SidebarAnim::default();
+        // 首帧直接落到目标宽度（启动不播动画）
+        assert_eq!(
+            anim.tick(SIDEBAR_COLLAPSED_WIDTH, 0.0),
+            SIDEBAR_COLLAPSED_WIDTH
+        );
+        assert!(!anim.active);
+        // 展开：0.3s 内从 64 过渡到 220
+        let start = anim.tick(SIDEBAR_WIDTH, 10.0);
+        assert!((start - SIDEBAR_COLLAPSED_WIDTH).abs() < 0.01);
+        assert!(anim.active);
+        let mid = anim.tick(SIDEBAR_WIDTH, 10.15);
+        assert!(
+            mid > SIDEBAR_COLLAPSED_WIDTH && mid < SIDEBAR_WIDTH,
+            "mid={mid}"
+        );
+        assert!(anim.active);
+        let end = anim.tick(SIDEBAR_WIDTH, 10.31);
+        assert_eq!(end, SIDEBAR_WIDTH);
+        assert!(!anim.active);
+        // 中途反向：从当前宽度重新起动画
+        let first = anim.tick(SIDEBAR_COLLAPSED_WIDTH, 20.0);
+        assert_eq!(first, SIDEBAR_WIDTH);
+        let mid = anim.tick(SIDEBAR_COLLAPSED_WIDTH, 20.15);
+        assert!(
+            mid < SIDEBAR_WIDTH && mid > SIDEBAR_COLLAPSED_WIDTH,
+            "mid={mid}"
+        );
+        // 反向瞬间宽度不跳变，随后朝新目标移动
+        let reversed = anim.tick(SIDEBAR_WIDTH, 20.2);
+        assert!(
+            (reversed - mid).abs() < 0.01,
+            "reversed={reversed} mid={mid}"
+        );
+        let growing = anim.tick(SIDEBAR_WIDTH, 20.35);
+        assert!(
+            growing > mid && growing < SIDEBAR_WIDTH,
+            "growing={growing} mid={mid}"
+        );
     }
 }

@@ -201,3 +201,4 @@
   - `fold-highres`（高修）：真实 `ui-state.json` 已有 `comfyui_prompt_collapsed:highres:反向提示词=true` → 反向默认折叠，与 TS / Go 共享折叠状态。
   - `fold-multi` / `fold-multi-char`（多人）：反向提示词折叠、全局 prompt 与角色 prompt 的折叠 / 翻译按钮正常。
 - 侧边栏贴边修复（用户反馈「侧边栏贴边了」）：`shot-hook.sh sidebar-fix default 1280x800` → 高亮 x=18..311（侧栏 0..329，左右各 18px = 12 逻辑 px）；`sidebar-collapsed`（`comfyui_xyz_sidebar_collapsed=true`）→ 64px 图标栏图标居中。
+- 侧边栏收起 / 展开动画（用户反馈「侧边栏收起、展开要有动画」）：实机点击「收起」逐帧量测侧栏宽度 221.3 → 212.0 → 88.0 → 65.3（逻辑 px，0.3s 内）；点击折叠态「展开」逐帧 65.3 → 140.7 → 190.0 → 210.7 → 219.3 → 221.3；单测 `cubic_bezier_ease_matches_ts_curve`（t=0.1/0.5/0.9 → 0.0259/0.7756/0.9944）、`sidebar_anim_animates_over_300ms_and_snaps_first_frame`（首帧落位、0.3s 过渡、中途反向不跳变）。
