@@ -124,7 +124,8 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
   - 差异：灯箱「复制」按钮复制图片地址文本（TS 复制图片到剪贴板，未引入 arboard 依赖）；水印弹窗预览用 resvg 后台渲染（120ms 防抖）而非 canvas rAF。
 - **静默真实提交测试**：新增 `real_submit_auto_watermark`（开启 auto + 「测试水印」72px 红 100% 右下 → 等 baked → 断言 default/multi/highres 配置 + 工作流含 `wm_load`/`wm_mix` + 两张上传图不同 → 真实提交 → 关闭 auto 后写回 disabled 且工作流无 `wm_load`）；`Harness::new` 重置 watermark 状态、`active_tab = TabId::Default` 并设 `connection.status = Online`；全套 18/18 通过（294.17s）。
 - **截图钩子**：`XYZ_SHOTS_MODAL=watermark`（种子参数「千 玖」72px 白 80% 右下 + 打开弹窗）、`XYZ_SHOTS_MODAL=lightbox`；`advance_capture` 在水印弹窗打开时等待预览就绪。
+- **顶栏纯图标按钮居中**：`action_group` / `icon_button` 无文字标签时图标按按钮中心绘制（此前一律 `left + 20`，通知 / 设置 / 翻译 / 外部工具图标偏右 3 / 2 逻辑 px）。
 
 ### 已知近似项
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-168）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-169）：视觉/交互近似（如原生端不播放视频、无拖放上传、部分弹窗形态差异、系统通知改为应用内 toast 等），功能与数据契约保持一致。

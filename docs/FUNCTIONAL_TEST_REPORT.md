@@ -182,6 +182,7 @@
 | Anima 长标签 | `shot-hook.sh fix-anima anima` / `fix-anima2` | `.scratch/ui-audit/hook/fix-anima*/out/shell-dark.png` | 长标签块在列内换行、放大设置 3 列正常、LoRA 卡片数值框完整 |
 | 文字水印弹窗 | `shot-modal.sh watermark default 1280x800` | `.scratch/ui-audit/modal/watermark/out/shell-dark.png` | 左预览（源图 + 叠加「千 玖」白 80% 右下）、右参数栏（文字/字号/颜色/不透明度/九宫格/平铺/边距/旋转/自动开关/说明/下载+关闭）正常 |
 | 图片灯箱 | `shot-modal.sh lightbox default 1280x800` | `.scratch/ui-audit/modal/lightbox/out/shell-dark.png` | 黑 200 遮罩 + 96vw×92vh 面板 + 20px 棋盘格 + 图片 fit + 右上浮动工具栏（ZoomIn/ZoomOut/RefreshCw \| Stamp/Copy/Download \| X）正常 |
+| 顶栏图标居中 | `shot-hook.sh verify-topbar default 1280x800` | `.scratch/ui-audit/hook/verify-topbar/out/shell-dark.png` | 通知（ListFilter）、设置（Settings）、翻译、外部工具图标在各自按钮内居中（修复前偏右 3 逻辑 px） |
 
 ### 9.3 自动水印真实提交（`real_submit_auto_watermark`）
 

@@ -312,10 +312,12 @@ pub fn icon_button(
     } else {
         theme.muted()
     };
-    let icon_rect = Rect::from_center_size(
-        egui::pos2(rect.left() + 20.0, rect.center().y),
-        Vec2::splat(18.0),
-    );
+    let icon_x = if label.is_some() {
+        rect.left() + 20.0
+    } else {
+        rect.center().x
+    };
+    let icon_rect = Rect::from_center_size(egui::pos2(icon_x, rect.center().y), Vec2::splat(18.0));
     cx.icon(ui, icon, icon_rect, fg);
     if let Some(label) = label {
         painter.text(
@@ -407,10 +409,14 @@ pub fn action_group(
             )
         };
         rounded_rect(&painter, rect, 8, fill, Some(stroke));
-        let icon_rect = Rect::from_center_size(
-            egui::pos2(rect.left() + 10.0 + 10.0, rect.center().y),
-            Vec2::splat(18.0),
-        );
+        // 仅图标按钮：图标居中（此前一律 left+20，无标签的 34px 按钮会偏右 3px）。
+        let icon_x = if label.is_some() {
+            rect.left() + 10.0 + 10.0
+        } else {
+            rect.center().x
+        };
+        let icon_rect =
+            Rect::from_center_size(egui::pos2(icon_x, rect.center().y), Vec2::splat(18.0));
         cx.icon(ui, icon, icon_rect, fg);
         if let Some(text) = label {
             painter.text(
