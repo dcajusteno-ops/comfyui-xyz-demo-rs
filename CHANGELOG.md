@@ -122,7 +122,7 @@ Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL
   - `screens/lightbox.rs`：对齐 TS `ImageLightbox`（黑 200 遮罩、96vw×92vh 面板圆角 12、14px 内边距、20px 棋盘格 accent_soft、fit 95%×zoom + offset、右上浮动工具栏 ZoomIn/ZoomOut/RefreshCw | Stamp(仅 `/comfy/api/view`)/Copy/Download | X、滚轮缩放、放大后拖拽平移、键盘 +/=/-/_/0/Esc、点击面板外关闭、`download_image` rfd 保存）。
   - `app.rs`：`modals()` 水印弹窗优先、否则灯箱；输出面板图片在 `watermark_overlay_active()` 时用 overlay key 纹理；输出面板「自动水印」勾选且文字为空时 toast 提示。
   - 差异：灯箱「复制」按钮复制图片地址文本（TS 复制图片到剪贴板，未引入 arboard 依赖）；水印弹窗预览用 resvg 后台渲染（120ms 防抖）而非 canvas rAF。
-- **静默真实提交测试**：新增 `real_submit_auto_watermark`（开启 auto + 「测试水印」72px 红 100% 右下 → 等 baked → 断言 default/multi/highres 配置 + 工作流含 `wm_load`/`wm_mix` + 两张上传图不同 → 真实提交 → 关闭 auto 后写回 disabled 且工作流无 `wm_load`）；`Harness::new` 重置 watermark 状态并设 `connection.status = Online`。
+- **静默真实提交测试**：新增 `real_submit_auto_watermark`（开启 auto + 「测试水印」72px 红 100% 右下 → 等 baked → 断言 default/multi/highres 配置 + 工作流含 `wm_load`/`wm_mix` + 两张上传图不同 → 真实提交 → 关闭 auto 后写回 disabled 且工作流无 `wm_load`）；`Harness::new` 重置 watermark 状态、`active_tab = TabId::Default` 并设 `connection.status = Online`；全套 18/18 通过（294.17s）。
 - **截图钩子**：`XYZ_SHOTS_MODAL=watermark`（种子参数「千 玖」72px 白 80% 右下 + 打开弹窗）、`XYZ_SHOTS_MODAL=lightbox`；`advance_capture` 在水印弹窗打开时等待预览就绪。
 
 ### 已知近似项

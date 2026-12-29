@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **记事本工具栏**：左组按钮换行、右组（zoom / 保存 / 全屏）整体右对齐。
 - **NoobAI 页**：左栏 14px 内边距（卡片不贴右栏边框）、折叠箭头改图标（不再 tofu）。
 - **文字水印（完整实现）**：自动水印烘焙（0.6s 防抖上传 `xyz_watermark.png` / `xyz_watermark_mask.png`，写 default/multi/highres `drawText.watermark`，工作流链尾 `wm_load`/`wm_mix` 合成；失败/关闭回退前端叠加 + toast）、灯箱（缩放/平移/水印入口/复制地址/下载/键盘）、水印弹窗（预览 + 文字/字号/颜色/不透明度/九宫格/平铺/边距/旋转/自动开关/下载 PNG）；输出面板勾选「自动水印」但文字为空时 toast 提示。
-- **测试**：`real_submit_auto_watermark` 真实提交通过（`output/默认生图/2026-12-28/ComfyUI_00014_.png` / `ComfyUI_00015_.png`）；静默真实提交首跑 17/18（`real_submit_lora_pull_all` 修复 `Harness::new` 重置 `active_tab` 后单独复跑 968/968 通过）、54/54 E2E、fmt/clippy/test 全绿。
+- **测试**：`real_submit_auto_watermark` 真实提交通过（`output/默认生图/2026-12-28/ComfyUI_00014_.png` / `ComfyUI_00015_.png`、`2026-12-29/ComfyUI_00001_.png`）；静默真实提交 18/18 通过（294.17s；首跑 `real_submit_lora_pull_all` 因真实 ui-state 页签=loras 被 `LoraExampleInfo` 覆盖，修复 `Harness::new` 重置 `active_tab` 后全套复跑 968/968）、54/54 E2E、fmt/clippy/test 全绿。
 
 ## 回滚
 
