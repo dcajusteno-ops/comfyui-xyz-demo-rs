@@ -200,3 +200,4 @@
   - `fold-anima-scroll`（Anima）：正向 [折叠] + 文本框；反向 [展开] + 虚线预览显示真实反向词（来自用户 data 副本）。
   - `fold-highres`（高修）：真实 `ui-state.json` 已有 `comfyui_prompt_collapsed:highres:反向提示词=true` → 反向默认折叠，与 TS / Go 共享折叠状态。
   - `fold-multi` / `fold-multi-char`（多人）：反向提示词折叠、全局 prompt 与角色 prompt 的折叠 / 翻译按钮正常。
+- 侧边栏贴边修复（用户反馈「侧边栏贴边了」）：`shot-hook.sh sidebar-fix default 1280x800` → 高亮 x=18..311（侧栏 0..329，左右各 18px = 12 逻辑 px）；`sidebar-collapsed`（`comfyui_xyz_sidebar_collapsed=true`）→ 64px 图标栏图标居中。

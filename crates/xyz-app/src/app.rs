@@ -429,14 +429,16 @@ impl XyzApp {
                 );
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
-                        .max_rect(nav_rect.shrink2(Vec2::new(12.0, 12.0)))
+                        .max_rect(nav_rect)
                         .layout(Layout::top_down(Align::LEFT)),
                 );
                 let mut toggled_group: Option<String> = None;
                 let mut clicked_tab: Option<TabId> = None;
                 child.spacing_mut().item_spacing = Vec2::new(0.0, 4.0);
+                // 滚动区撑满侧栏宽度、内容用 12px 内边距：浮动滚动条落在右侧边距里，不再压着导航高亮（对齐 TS `.sidebar-nav { padding: 12px }`）。
                 egui::ScrollArea::vertical()
                     .id_salt("nav-scroll")
+                    .content_margin(Margin::symmetric(12, 12))
                     .scroll_bar_visibility(
                         egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
@@ -493,10 +495,13 @@ impl XyzApp {
                                     rounded_rect(p, row, 8, theme.surface_hover(), None);
                                 }
                                 let fg = if active { theme.white() } else { theme.muted() };
-                                let icon_rect = Rect::from_center_size(
-                                    row.left_center() + Vec2::new(22.0, 0.0),
-                                    Vec2::splat(20.0),
-                                );
+                                let icon_center = if self.state.sidebar_collapsed {
+                                    row.center()
+                                } else {
+                                    row.left_center() + Vec2::new(22.0, 0.0)
+                                };
+                                let icon_rect =
+                                    Rect::from_center_size(icon_center, Vec2::splat(20.0));
                                 self.icons.draw(&ctx, p, tab.icon(), icon_rect, fg);
                                 if !self.state.sidebar_collapsed {
                                     p.text(
