@@ -8,8 +8,7 @@ use xyz_core::workflow::{resolve_seed, DetailerParams, HighresParams};
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
     button, button_sized_w, checkbox, checkbox_field, field, modal, modal_actions, muted_label,
-    number_input, select, slider_f32, text_area, text_input, toggle_grid, ButtonKind, ButtonSize,
-    UiCtx,
+    number_input, select, slider_f32, text_input, toggle_grid, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
@@ -397,18 +396,30 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let prompt_w = ((ui.available_width() - 14.0) / 2.0).max(160.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
-        field(ui, &theme, "正向提示词", |ui| {
-            if text_area(ui, &theme, &mut positive, "输入正向提示词", 4, prompt_w).changed()
-            {
-                changed = true;
-            }
-        });
-        field(ui, &theme, "反向提示词", |ui| {
-            if text_area(ui, &theme, &mut negative, "输入反向提示词", 4, prompt_w).changed()
-            {
-                changed = true;
-            }
-        });
+        if crate::screens::prompt::prompt_field(
+            ui,
+            cx,
+            state,
+            crate::screens::prompt::PromptFieldKey::HighresPositive,
+            &mut positive,
+            "输入正向提示词",
+            4,
+            prompt_w,
+        ) {
+            changed = true;
+        }
+        if crate::screens::prompt::prompt_field(
+            ui,
+            cx,
+            state,
+            crate::screens::prompt::PromptFieldKey::HighresNegative,
+            &mut negative,
+            "输入反向提示词",
+            4,
+            prompt_w,
+        ) {
+            changed = true;
+        }
     });
     if changed {
         state.highres_tab.params.base.positive_prompt = positive;
@@ -421,7 +432,13 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     );
     let positive = state.highres_tab.params.base.positive_prompt.clone();
     let negative = state.highres_tab.params.base.negative_prompt.clone();
-    let (new_positive, new_negative) = crate::screens::prompt::prompt_tag_blocks_pair(
+    let pos_collapsed = state
+        .prompt
+        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::HighresPositive);
+    let neg_collapsed = state
+        .prompt
+        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::HighresNegative);
+    let (new_positive, new_negative) = crate::screens::prompt::prompt_tag_blocks_pair_masked(
         ui,
         cx,
         state,
@@ -430,6 +447,8 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         &positive,
         &negative,
         &lint_ctx,
+        !pos_collapsed,
+        !neg_collapsed,
     );
     if let Some(next) = new_positive {
         state.highres_tab.params.base.positive_prompt = next;
@@ -738,7 +757,7 @@ fn detailer_grid(
         return;
     }
     ui.add_space(4.0);
-    for (title, detector_key, mut detailer) in panels {
+    for (index, (title, detector_key, mut detailer)) in panels.into_iter().enumerate() {
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
         let _ = rect;
@@ -920,20 +939,19 @@ fn detailer_grid(
                 }
             });
         });
-        field(ui, &theme, "独立正向提示词", |ui| {
-            if text_area(
-                ui,
-                &theme,
-                &mut prompt,
-                "留空则继承全局正向提示词，输入空格则完全清空",
-                2,
-                ui.available_width(),
-            )
-            .changed()
-            {
-                local_changed = true;
-            }
-        });
+        let prompt_w = ui.available_width();
+        if crate::screens::prompt::prompt_field(
+            ui,
+            cx,
+            state,
+            crate::screens::prompt::PromptFieldKey::HighresDetailer(index),
+            &mut prompt,
+            "留空则继承全局正向提示词，输入空格则完全清空",
+            2,
+            prompt_w,
+        ) {
+            local_changed = true;
+        }
         detailer.guide_size = guide as f64;
         detailer.max_size = max_size as f64;
         detailer.steps = steps as f64;

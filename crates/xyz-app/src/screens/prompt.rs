@@ -130,6 +130,80 @@ pub enum TranslationTarget {
         side: EditorSide,
         index: usize,
     },
+    /// 生成页签提示词输入框（对齐 TS `TextAreaField` 的「翻译为英文」）。
+    Field {
+        key: PromptFieldKey,
+    },
+}
+
+/// 生成页签提示词输入框标识：决定折叠状态持久化 key 与翻译回填目标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PromptFieldKey {
+    DefaultPositive,
+    DefaultNegative,
+    MultiNegative,
+    MultiGlobal,
+    HighresPositive,
+    HighresNegative,
+    HighresDetailer(usize),
+    AnimaPositive,
+    AnimaNegative,
+    AnimaDetailer(usize),
+    MultiCharacter(usize),
+}
+
+/// 详情修复器标题（对齐 TS `DetailerControls` 的 `title`，折叠 key 用）。
+pub const DETAILER_TITLES: [&str; 5] = [
+    "全图修复参数",
+    "手部修复参数",
+    "脸部修复参数",
+    "眼部修复参数",
+    "NSFW修复参数",
+];
+
+pub fn detailer_title(index: usize) -> &'static str {
+    DETAILER_TITLES.get(index).copied().unwrap_or("")
+}
+
+impl PromptFieldKey {
+    /// 标签文本（折叠 key 与翻译回填共用；与 TS `TextAreaField` 的 `label` 一致）。
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::DefaultPositive | Self::HighresPositive | Self::AnimaPositive => "正向提示词",
+            Self::DefaultNegative
+            | Self::MultiNegative
+            | Self::HighresNegative
+            | Self::AnimaNegative => "反向提示词",
+            Self::MultiGlobal => "全局 prompt",
+            Self::HighresDetailer(_) | Self::AnimaDetailer(_) => "独立正向提示词",
+            Self::MultiCharacter(_) => "角色 prompt",
+        }
+    }
+
+    /// 与 TS `TextAreaField` 相同的折叠持久化 key：`comfyui_prompt_collapsed:{scope}:{label}`。
+    pub fn collapse_key(self) -> String {
+        let scope = match self {
+            Self::DefaultPositive | Self::DefaultNegative => "default".to_owned(),
+            Self::MultiNegative | Self::MultiGlobal => "multi".to_owned(),
+            Self::HighresPositive | Self::HighresNegative => "highres".to_owned(),
+            Self::HighresDetailer(index) => format!("highres:{}", detailer_title(index)),
+            Self::AnimaPositive | Self::AnimaNegative => "anima".to_owned(),
+            Self::AnimaDetailer(index) => format!("anima:{}", detailer_title(index)),
+            Self::MultiCharacter(_) => "multi-workspace".to_owned(),
+        };
+        format!("comfyui_prompt_collapsed:{scope}:{}", self.label())
+    }
+
+    /// TS：反向提示词默认折叠，其余默认展开。
+    pub fn default_collapsed(self) -> bool {
+        matches!(
+            self,
+            Self::DefaultNegative
+                | Self::MultiNegative
+                | Self::HighresNegative
+                | Self::AnimaNegative
+        )
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -421,6 +495,10 @@ pub struct PromptState {
     pub tab_tag_blocks: HashMap<TagBlockTarget, TagBlocksState>,
     /// 各生成页签 lint 徽标的展开状态。
     pub lint_open: HashMap<TagBlockTarget, bool>,
+    /// 生成页签提示词折叠状态（key 见 `PromptFieldKey::collapse_key`，与 TS / Go 同 key）。
+    pub collapsed_prompts: HashMap<String, bool>,
+    /// 正在翻译的生成页签提示词字段（collapse key）。
+    pub translating_prompts: HashSet<String>,
 }
 
 impl PromptState {
@@ -430,6 +508,14 @@ impl PromptState {
 
     pub fn set_lint_expanded(&mut self, target: TagBlockTarget, value: bool) {
         self.lint_open.insert(target, value);
+    }
+
+    /// 提示词字段是否折叠（未保存过时按 TS 默认：反向折叠、其余展开）。
+    pub fn prompt_collapsed(&self, key: PromptFieldKey) -> bool {
+        *self
+            .collapsed_prompts
+            .get(&key.collapse_key())
+            .unwrap_or(&key.default_collapsed())
     }
 }
 
@@ -1128,6 +1214,16 @@ impl AppState {
         self.persist_prompts(ctx);
     }
 
+    /// 生成页签提示词输入框的「翻译为英文」：结果按 `PromptFieldKey` 回填（见 `apply_prompt_field_translation`）。
+    pub fn prompt_field_translate(&mut self, ctx: &Context, key: PromptFieldKey, text: String) {
+        self.spawn_translation(
+            ctx,
+            text,
+            TranslationDirection::Zh2En,
+            TranslationTarget::Field { key },
+        );
+    }
+
     pub fn prompt_editor_translate(&mut self, ctx: &Context, direction: TranslationDirection) {
         let side = self.prompt.editor.active_editor;
         let value = self.prompt.editor.base(side).to_owned();
@@ -1769,6 +1865,208 @@ fn set_text_selection(ctx: &Context, id: Id, start: usize, end: usize) {
  * 标签块（PromptTagBlocks）与 lint 徽标（PromptLintBadge）
  * ------------------------------------------------------------------ */
 
+/// 生成页签提示词输入框（对齐 TS `TextAreaField` 的折叠 / 展开 + 折叠预览 + 翻译为英文）：
+/// - 标签行右侧：折叠 / 展开按钮（持久化到 `comfyui_prompt_collapsed:{scope}:{label}`）+ 翻译为英文按钮；
+/// - 折叠时只显示单行虚线预览（点击展开），调用方按 `state.prompt.prompt_collapsed(key)` 跳过标签块 / lint 徽标；
+/// - 反向提示词默认折叠，其余默认展开。返回内容是否被编辑（展开 / 折叠与翻译回填不算）。
+#[allow(clippy::too_many_arguments)]
+pub fn prompt_field(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    key: PromptFieldKey,
+    value: &mut String,
+    hint: &str,
+    rows: usize,
+    width: f32,
+) -> bool {
+    let theme = cx.theme.clone();
+    let collapse_key = key.collapse_key();
+    let collapsed = state.prompt.prompt_collapsed(key);
+    let translating = state.prompt.translating_prompts.contains(&collapse_key);
+    let mut changed = false;
+    let mut toggle = false;
+    let mut translate = false;
+
+    ui.vertical(|ui| {
+        let (row_rect, _) = ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::hover());
+        let painter = ui.painter().clone();
+        painter.text(
+            egui::pos2(row_rect.left(), row_rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            key.label(),
+            fonts::regular(12.0),
+            theme.muted(),
+        );
+        // 翻译为英文（右对齐，距右边缘 8px；对齐 TS inline style）
+        let trans_label = if translating {
+            "翻译中..."
+        } else {
+            "翻译为英文"
+        };
+        let trans_font = fonts::regular(12.0);
+        let trans_w = 8.0 + 12.0 + 4.0 + text_width(ui, trans_label, trans_font.clone()) + 8.0;
+        let trans_rect = Rect::from_min_size(
+            egui::pos2(row_rect.right() - 8.0 - trans_w, row_rect.center().y - 11.0),
+            Vec2::new(trans_w, 22.0),
+        );
+        let trans_resp = ui.interact(
+            trans_rect,
+            ui.scope_id().with(("prompt-translate", key)),
+            Sense::click(),
+        );
+        rounded_rect(
+            &painter,
+            trans_rect,
+            4,
+            theme.accent_soft(),
+            Some(Stroke::new(1.0, theme.accent())),
+        );
+        cx.icon(
+            ui,
+            "Globe2",
+            Rect::from_center_size(
+                egui::pos2(trans_rect.left() + 8.0 + 6.0, trans_rect.center().y),
+                Vec2::splat(12.0),
+            ),
+            theme.accent(),
+        );
+        painter.text(
+            egui::pos2(trans_rect.left() + 8.0 + 12.0 + 4.0, trans_rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            trans_label,
+            trans_font,
+            theme.accent(),
+        );
+        let trans_resp = if trans_resp.hovered() {
+            trans_resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            trans_resp
+        };
+        if trans_resp.clicked() && !translating && !value.trim().is_empty() {
+            translate = true;
+        }
+
+        // 折叠 / 展开（在翻译按钮左侧，间距 6px）
+        let fold_label = if collapsed { "展开" } else { "折叠" };
+        let fold_font = fonts::regular(12.0);
+        let fold_w = text_width(ui, fold_label, fold_font.clone()) + 16.0;
+        let fold_rect = Rect::from_min_size(
+            egui::pos2(trans_rect.left() - 6.0 - fold_w, row_rect.center().y - 11.0),
+            Vec2::new(fold_w, 22.0),
+        );
+        let fold_resp = ui.interact(
+            fold_rect,
+            ui.scope_id().with(("prompt-fold", key)),
+            Sense::click(),
+        );
+        let fold_hovered = fold_resp.hovered();
+        let (fold_fg, fold_stroke) = if fold_hovered {
+            (theme.accent(), Stroke::new(1.0, theme.accent()))
+        } else {
+            (theme.muted(), Stroke::new(1.0, theme.border()))
+        };
+        rounded_rect(
+            &painter,
+            fold_rect,
+            4,
+            theme.surface_alt(),
+            Some(fold_stroke),
+        );
+        painter.text(
+            fold_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            fold_label,
+            fold_font,
+            fold_fg,
+        );
+        let fold_resp = fold_resp.on_hover_text(if collapsed {
+            "展开提示词"
+        } else {
+            "折叠提示词"
+        });
+        let fold_resp = if fold_resp.hovered() {
+            fold_resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            fold_resp
+        };
+        if fold_resp.clicked() {
+            toggle = true;
+        }
+
+        if collapsed {
+            ui.add_space(4.0);
+            let preview = collapsed_preview(value);
+            let (preview_rect, preview_resp) =
+                ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click());
+            let hovered = preview_resp.hovered();
+            let painter = ui.painter().clone();
+            let border = if hovered {
+                theme.accent()
+            } else {
+                theme.border()
+            };
+            rounded_rect(&painter, preview_rect, 6, theme.surface_alt(), None);
+            let stroke = Stroke::new(1.0, border);
+            let inset = preview_rect.shrink(0.5);
+            for (a, b) in [
+                (inset.left_top(), inset.right_top()),
+                (inset.right_top(), inset.right_bottom()),
+                (inset.right_bottom(), inset.left_bottom()),
+                (inset.left_bottom(), inset.left_top()),
+            ] {
+                painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 4.0, 3.0));
+            }
+            let text = ellipsize(ui, &preview, fonts::regular(12.0), (width - 20.0).max(40.0));
+            painter.text(
+                egui::pos2(preview_rect.left() + 10.0, preview_rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                text,
+                fonts::regular(12.0),
+                if hovered { theme.text() } else { theme.muted() },
+            );
+            let preview_resp = preview_resp.on_hover_text("点击展开提示词");
+            let preview_resp = if preview_resp.hovered() {
+                preview_resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            } else {
+                preview_resp
+            };
+            if preview_resp.clicked() {
+                toggle = true;
+            }
+        } else if text_area(ui, &theme, value, hint, rows, width).changed() {
+            changed = true;
+        }
+    });
+
+    if toggle {
+        let next = !collapsed;
+        state
+            .prompt
+            .collapsed_prompts
+            .insert(collapse_key.clone(), next);
+        state.persist(&collapse_key, Value::Bool(next));
+    }
+    if translate {
+        state.prompt.translating_prompts.insert(collapse_key);
+        state.prompt_field_translate(ui.ctx(), key, value.clone());
+    }
+    changed
+}
+
+/// TS `TextAreaField` 折叠预览：trim + 连续空白折叠为单空格，截前 120 字符；空内容显示「（空）」。
+fn collapsed_preview(value: &str) -> String {
+    let preview = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    if preview.is_empty() {
+        return "（空）".to_owned();
+    }
+    let mut out: String = preview.chars().take(120).collect();
+    if preview.chars().count() > 120 {
+        out.push('…');
+    }
+    out
+}
+
 pub fn prompt_tag_blocks(
     ui: &mut Ui,
     cx: &mut UiCtx,
@@ -1945,9 +2243,10 @@ pub fn lint_context(
     }
 }
 
-/// 两列提示词下方的标签块 + lint 徽标（高修 / Anima 共用）：返回 (正向, 反向) 的新值。
+/// 两列标签块 + lint 徽标（高修 / Anima 共用）：返回 (正向, 反向) 的新值；
+/// `show_positive` / `show_negative` 为 false（提示词已折叠）时整列跳过。
 #[allow(clippy::too_many_arguments)]
-pub fn prompt_tag_blocks_pair(
+pub fn prompt_tag_blocks_pair_masked(
     ui: &mut Ui,
     cx: &mut UiCtx,
     state: &mut AppState,
@@ -1956,48 +2255,54 @@ pub fn prompt_tag_blocks_pair(
     positive: &str,
     negative: &str,
     lint_ctx: &PromptLintContext,
+    show_positive: bool,
+    show_negative: bool,
 ) -> (Option<String>, Option<String>) {
     let mut new_positive: Option<String> = None;
     let mut new_negative: Option<String> = None;
     let spacing = ui.spacing().item_spacing.x;
     ui.spacing_mut().item_spacing.x = 14.0;
     ui.columns(2, |cols| {
-        if let Some(next) = prompt_tag_blocks(
-            &mut cols[0],
-            cx,
-            state,
-            positive_target,
-            EditorSide::Positive,
-            positive,
-        ) {
-            new_positive = Some(next);
+        if show_positive {
+            if let Some(next) = prompt_tag_blocks(
+                &mut cols[0],
+                cx,
+                state,
+                positive_target,
+                EditorSide::Positive,
+                positive,
+            ) {
+                new_positive = Some(next);
+            }
+            let mut expanded = state.prompt.lint_expanded(positive_target);
+            let current = new_positive.as_deref().unwrap_or(positive);
+            if let Some(next) =
+                prompt_lint_badge(&mut cols[0], cx, current, lint_ctx, &mut expanded, None)
+            {
+                new_positive = Some(next);
+            }
+            state.prompt.set_lint_expanded(positive_target, expanded);
         }
-        let mut expanded = state.prompt.lint_expanded(positive_target);
-        let current = new_positive.as_deref().unwrap_or(positive);
-        if let Some(next) =
-            prompt_lint_badge(&mut cols[0], cx, current, lint_ctx, &mut expanded, None)
-        {
-            new_positive = Some(next);
+        if show_negative {
+            if let Some(next) = prompt_tag_blocks(
+                &mut cols[1],
+                cx,
+                state,
+                negative_target,
+                EditorSide::Negative,
+                negative,
+            ) {
+                new_negative = Some(next);
+            }
+            let mut expanded = state.prompt.lint_expanded(negative_target);
+            let current = new_negative.as_deref().unwrap_or(negative);
+            if let Some(next) =
+                prompt_lint_badge(&mut cols[1], cx, current, lint_ctx, &mut expanded, None)
+            {
+                new_negative = Some(next);
+            }
+            state.prompt.set_lint_expanded(negative_target, expanded);
         }
-        state.prompt.set_lint_expanded(positive_target, expanded);
-        if let Some(next) = prompt_tag_blocks(
-            &mut cols[1],
-            cx,
-            state,
-            negative_target,
-            EditorSide::Negative,
-            negative,
-        ) {
-            new_negative = Some(next);
-        }
-        let mut expanded = state.prompt.lint_expanded(negative_target);
-        let current = new_negative.as_deref().unwrap_or(negative);
-        if let Some(next) =
-            prompt_lint_badge(&mut cols[1], cx, current, lint_ctx, &mut expanded, None)
-        {
-            new_negative = Some(next);
-        }
-        state.prompt.set_lint_expanded(negative_target, expanded);
     });
     ui.spacing_mut().item_spacing.x = spacing;
     (new_positive, new_negative)
@@ -4917,6 +5222,78 @@ mod tests {
     use super::*;
     use crate::tabs::TabId;
     use serde_json::json;
+
+    #[test]
+    fn prompt_field_keys_match_ts_collapse_keys() {
+        assert_eq!(
+            PromptFieldKey::DefaultPositive.collapse_key(),
+            "comfyui_prompt_collapsed:default:正向提示词"
+        );
+        assert_eq!(
+            PromptFieldKey::DefaultNegative.collapse_key(),
+            "comfyui_prompt_collapsed:default:反向提示词"
+        );
+        assert_eq!(
+            PromptFieldKey::MultiNegative.collapse_key(),
+            "comfyui_prompt_collapsed:multi:反向提示词"
+        );
+        assert_eq!(
+            PromptFieldKey::MultiGlobal.collapse_key(),
+            "comfyui_prompt_collapsed:multi:全局 prompt"
+        );
+        assert_eq!(
+            PromptFieldKey::HighresNegative.collapse_key(),
+            "comfyui_prompt_collapsed:highres:反向提示词"
+        );
+        assert_eq!(
+            PromptFieldKey::HighresDetailer(0).collapse_key(),
+            "comfyui_prompt_collapsed:highres:全图修复参数:独立正向提示词"
+        );
+        assert_eq!(
+            PromptFieldKey::AnimaDetailer(4).collapse_key(),
+            "comfyui_prompt_collapsed:anima:NSFW修复参数:独立正向提示词"
+        );
+        assert_eq!(
+            PromptFieldKey::MultiCharacter(2).collapse_key(),
+            "comfyui_prompt_collapsed:multi-workspace:角色 prompt"
+        );
+        // TS：反向提示词默认折叠，其余默认展开
+        for key in [
+            PromptFieldKey::DefaultNegative,
+            PromptFieldKey::MultiNegative,
+            PromptFieldKey::HighresNegative,
+            PromptFieldKey::AnimaNegative,
+        ] {
+            assert!(key.default_collapsed(), "{key:?}");
+        }
+        for key in [
+            PromptFieldKey::DefaultPositive,
+            PromptFieldKey::HighresPositive,
+            PromptFieldKey::AnimaPositive,
+            PromptFieldKey::MultiGlobal,
+            PromptFieldKey::AnimaDetailer(0),
+            PromptFieldKey::MultiCharacter(0),
+        ] {
+            assert!(!key.default_collapsed(), "{key:?}");
+        }
+        let mut state = PromptState::default();
+        assert!(state.prompt_collapsed(PromptFieldKey::AnimaNegative));
+        state
+            .collapsed_prompts
+            .insert(PromptFieldKey::AnimaNegative.collapse_key(), false);
+        assert!(!state.prompt_collapsed(PromptFieldKey::AnimaNegative));
+    }
+
+    #[test]
+    fn collapsed_preview_collapses_whitespace_and_truncates() {
+        assert_eq!(collapsed_preview("  a  b\n c "), "a b c");
+        assert_eq!(collapsed_preview("   "), "（空）");
+        let long: String = "x".repeat(130);
+        let preview = collapsed_preview(&long);
+        assert_eq!(preview.chars().count(), 121);
+        assert!(preview.ends_with('…'));
+        assert_eq!(collapsed_preview(&"y".repeat(120)), "y".repeat(120));
+    }
 
     fn test_state() -> AppState {
         let runtime = tokio::runtime::Builder::new_multi_thread()

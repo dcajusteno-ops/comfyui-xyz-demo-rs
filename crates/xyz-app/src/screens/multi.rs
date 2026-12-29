@@ -14,8 +14,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, button_sized_w, checkbox, checkbox_field, divider, field, modal,
-    modal_actions, muted_label, number_input, rounded_rect, select, slider_f32, text_area,
-    text_input, text_width, ButtonKind, ButtonSize, UiCtx,
+    modal_actions, muted_label, number_input, rounded_rect, select, slider_f32, text_input,
+    text_width, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
@@ -542,51 +542,62 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
 
     ui.add_space(6.0);
     let mut negative = state.multi_tab.params.base.negative_prompt.clone();
-    field(ui, &theme, "反向提示词", |ui| {
-        if text_area(
-            ui,
-            &theme,
-            &mut negative,
-            "输入反向提示词",
-            3,
-            (ui.available_width() - 8.0).max(160.0),
-        )
-        .changed()
-        {
-            changed = true;
-        }
-    });
-    if changed {
-        state.multi_tab.params.base.negative_prompt = negative;
-    }
-    let lint_ctx =
-        crate::screens::prompt::lint_context(&state.multi_tab.params.base.loras, &state.wildcards);
-    let mut negative = state.multi_tab.params.base.negative_prompt.clone();
-    if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+    let neg_w = (ui.available_width() - 8.0).max(160.0);
+    if crate::screens::prompt::prompt_field(
         ui,
         cx,
         state,
-        crate::screens::prompt::TagBlockTarget::MultiNegative,
-        crate::screens::prompt::EditorSide::Negative,
-        &negative,
+        crate::screens::prompt::PromptFieldKey::MultiNegative,
+        &mut negative,
+        "输入反向提示词",
+        3,
+        neg_w,
     ) {
-        state.multi_tab.params.base.negative_prompt = next.clone();
-        negative = next;
         changed = true;
     }
-    let mut expanded = state
+    if changed {
+        state.multi_tab.params.base.negative_prompt = negative;
+    }
+    if !state
         .prompt
-        .lint_expanded(crate::screens::prompt::TagBlockTarget::MultiNegative);
-    if let Some(next) =
-        crate::screens::prompt::prompt_lint_badge(ui, cx, &negative, &lint_ctx, &mut expanded, None)
+        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::MultiNegative)
     {
-        state.multi_tab.params.base.negative_prompt = next;
-        changed = true;
+        let lint_ctx = crate::screens::prompt::lint_context(
+            &state.multi_tab.params.base.loras,
+            &state.wildcards,
+        );
+        let mut negative = state.multi_tab.params.base.negative_prompt.clone();
+        if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+            ui,
+            cx,
+            state,
+            crate::screens::prompt::TagBlockTarget::MultiNegative,
+            crate::screens::prompt::EditorSide::Negative,
+            &negative,
+        ) {
+            state.multi_tab.params.base.negative_prompt = next.clone();
+            negative = next;
+            changed = true;
+        }
+        let mut expanded = state
+            .prompt
+            .lint_expanded(crate::screens::prompt::TagBlockTarget::MultiNegative);
+        if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+            ui,
+            cx,
+            &negative,
+            &lint_ctx,
+            &mut expanded,
+            None,
+        ) {
+            state.multi_tab.params.base.negative_prompt = next;
+            changed = true;
+        }
+        state.prompt.set_lint_expanded(
+            crate::screens::prompt::TagBlockTarget::MultiNegative,
+            expanded,
+        );
     }
-    state.prompt.set_lint_expanded(
-        crate::screens::prompt::TagBlockTarget::MultiNegative,
-        expanded,
-    );
 
     ui.add_space(8.0);
     lora_list(ui, cx, state, &mut changed);
@@ -773,58 +784,62 @@ fn multi_settings(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut global = state.multi_tab.params.global_prompt.clone();
-            field(ui, theme, "全局 prompt", |ui| {
-                if text_area(
-                    ui,
-                    theme,
-                    &mut global,
-                    "输入全局提示词（作用于所有角色）",
-                    2,
-                    (ui.available_width() - 8.0).max(160.0),
-                )
-                .changed()
-                {
-                    *changed = true;
-                }
-            });
-            if *changed {
-                state.multi_tab.params.global_prompt = global;
-            }
-            let lint_ctx = crate::screens::prompt::lint_context(
-                &state.multi_tab.params.base.loras,
-                &state.wildcards,
-            );
-            let mut global = state.multi_tab.params.global_prompt.clone();
-            if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+            let global_w = (ui.available_width() - 8.0).max(160.0);
+            if crate::screens::prompt::prompt_field(
                 ui,
                 cx,
                 state,
-                crate::screens::prompt::TagBlockTarget::MultiGlobal,
-                crate::screens::prompt::EditorSide::Positive,
-                &global,
+                crate::screens::prompt::PromptFieldKey::MultiGlobal,
+                &mut global,
+                "输入全局提示词（作用于所有角色）",
+                2,
+                global_w,
             ) {
-                state.multi_tab.params.global_prompt = next.clone();
-                global = next;
                 *changed = true;
             }
-            let mut expanded = state
+            if *changed {
+                state.multi_tab.params.global_prompt = global;
+            }
+            if !state
                 .prompt
-                .lint_expanded(crate::screens::prompt::TagBlockTarget::MultiGlobal);
-            if let Some(next) = crate::screens::prompt::prompt_lint_badge(
-                ui,
-                cx,
-                &global,
-                &lint_ctx,
-                &mut expanded,
-                None,
-            ) {
-                state.multi_tab.params.global_prompt = next;
-                *changed = true;
+                .prompt_collapsed(crate::screens::prompt::PromptFieldKey::MultiGlobal)
+            {
+                let lint_ctx = crate::screens::prompt::lint_context(
+                    &state.multi_tab.params.base.loras,
+                    &state.wildcards,
+                );
+                let mut global = state.multi_tab.params.global_prompt.clone();
+                if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+                    ui,
+                    cx,
+                    state,
+                    crate::screens::prompt::TagBlockTarget::MultiGlobal,
+                    crate::screens::prompt::EditorSide::Positive,
+                    &global,
+                ) {
+                    state.multi_tab.params.global_prompt = next.clone();
+                    global = next;
+                    *changed = true;
+                }
+                let mut expanded = state
+                    .prompt
+                    .lint_expanded(crate::screens::prompt::TagBlockTarget::MultiGlobal);
+                if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+                    ui,
+                    cx,
+                    &global,
+                    &lint_ctx,
+                    &mut expanded,
+                    None,
+                ) {
+                    state.multi_tab.params.global_prompt = next;
+                    *changed = true;
+                }
+                state.prompt.set_lint_expanded(
+                    crate::screens::prompt::TagBlockTarget::MultiGlobal,
+                    expanded,
+                );
             }
-            state.prompt.set_lint_expanded(
-                crate::screens::prompt::TagBlockTarget::MultiGlobal,
-                expanded,
-            );
             ui.add_space(6.0);
             let gap = 14.0;
             let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(140.0);
@@ -1224,12 +1239,18 @@ fn character_panel(
             });
             ui.add_space(4.0);
             let prompt_w = (ui.available_width() - 8.0).max(120.0);
-            field(ui, theme, "角色 prompt", |ui| {
-                if text_area(ui, theme, &mut next.prompt, "输入角色提示词", 3, prompt_w).changed()
-                {
-                    local = true;
-                }
-            });
+            if crate::screens::prompt::prompt_field(
+                ui,
+                cx,
+                state,
+                crate::screens::prompt::PromptFieldKey::MultiCharacter(active_index),
+                &mut next.prompt,
+                "输入角色提示词",
+                3,
+                prompt_w,
+            ) {
+                local = true;
+            }
             ui.add_space(4.0);
             let gap = 10.0;
             let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(80.0);

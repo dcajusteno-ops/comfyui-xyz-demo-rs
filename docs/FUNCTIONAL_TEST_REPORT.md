@@ -191,3 +191,12 @@
   - 2026-12-28：`output/默认生图/2026-12-28/ComfyUI_00014_.png`、`ComfyUI_00015_.png`（自动水印）、`00016_.png`（文字水印）、`00017_.png`（手写水印）、`00018_.png`（图生图）、`00019_.png` / `00020_.png`（XYZ）；`output/造型台/2026-12-28/ComfyUI_00011_.png`..`00013_.png`、`output/多人/2026-12-28/ComfyUI_00004_.png`、`output/高清修复/2026-12-28/ComfyUI_00004_.png`、`output/Datasets/dataset/001_00004_.png`..`003_00004_.png`。
   - 2026-12-29（全套复跑）：`output/默认生图/2026-12-29/ComfyUI_00001_.png`（自动水印）、`00002_.png`（文字水印）、`00003_.png`（手写水印）、`00004_.png`（图生图）、`00005_.png` / `00006_.png`（XYZ）；`output/造型台/2026-12-29/ComfyUI_00001_.png`..`00003_.png`、`output/多人/2026-12-29/ComfyUI_00001_.png`、`output/高清修复/2026-12-29/ComfyUI_00001_.png`、`output/Datasets/dataset/001_00005_.png`..`003_00005_.png`、`output/xyz-tag-batch-cl|wd/`。
   - ComfyUI `input/xyz_watermark.png`、`input/xyz_watermark_mask.png`、`input/xyz-tag-batch/`、`input/xyz-i2i-test.png`、`input/xyz-cl-test.png`、`input/xyz-mobile-test.png`、`input/xyz-wd14-test.png`、`input/xyz_handwriting*.png`。
+
+### 9.4 S3.12 提示词折叠 / 展开（用户反馈「原项目的这个折叠功能也要在本项目上有啊」）
+
+- 单测：`cargo test -p xyz-app --offline` 全绿（xyz-app 172 passed / 18 ignored；新增 `prompt_field_keys_match_ts_collapse_keys`、`collapsed_preview_collapses_whitespace_and_truncates`、`apply_ui_state_reads_prompt_collapsed_and_translation_writeback`）。
+- 截图对照（debug exe，`shot-hook.sh` + `XYZ_SHOTS_SCROLL`）：
+  - `fold-default-scroll`（默认生图）：正向 [折叠][翻译为英文] + 文本框；反向 [展开][翻译为英文] + 虚线预览「（空）」。
+  - `fold-anima-scroll`（Anima）：正向 [折叠] + 文本框；反向 [展开] + 虚线预览显示真实反向词（来自用户 data 副本）。
+  - `fold-highres`（高修）：真实 `ui-state.json` 已有 `comfyui_prompt_collapsed:highres:反向提示词=true` → 反向默认折叠，与 TS / Go 共享折叠状态。
+  - `fold-multi` / `fold-multi-char`（多人）：反向提示词折叠、全局 prompt 与角色 prompt 的折叠 / 翻译按钮正常。

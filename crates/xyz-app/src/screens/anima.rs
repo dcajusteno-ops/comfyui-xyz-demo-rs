@@ -13,8 +13,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, button_sized_w, checkbox_field, divider, field, modal, modal_actions,
-    muted_label, number_input, select, slider_f32, text_area, text_input, text_width, toggle_grid,
-    ButtonKind, ButtonSize, UiCtx,
+    muted_label, number_input, select, slider_f32, text_input, text_width, toggle_grid, ButtonKind,
+    ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
@@ -642,18 +642,30 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let mut local = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
-        field(ui, &theme, "正向提示词", |ui| {
-            if text_area(ui, &theme, &mut positive, "输入正向提示词", 4, prompt_w).changed()
-            {
-                local = true;
-            }
-        });
-        field(ui, &theme, "反向提示词", |ui| {
-            if text_area(ui, &theme, &mut negative, "输入反向提示词", 4, prompt_w).changed()
-            {
-                local = true;
-            }
-        });
+        if crate::screens::prompt::prompt_field(
+            ui,
+            cx,
+            state,
+            crate::screens::prompt::PromptFieldKey::AnimaPositive,
+            &mut positive,
+            "输入正向提示词",
+            4,
+            prompt_w,
+        ) {
+            local = true;
+        }
+        if crate::screens::prompt::prompt_field(
+            ui,
+            cx,
+            state,
+            crate::screens::prompt::PromptFieldKey::AnimaNegative,
+            &mut negative,
+            "输入反向提示词",
+            4,
+            prompt_w,
+        ) {
+            local = true;
+        }
     });
     if local {
         state.anima_tab.params.base.positive_prompt = positive;
@@ -665,7 +677,13 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         crate::screens::prompt::lint_context(&state.anima_tab.params.base.loras, &state.wildcards);
     let positive = state.anima_tab.params.base.positive_prompt.clone();
     let negative = state.anima_tab.params.base.negative_prompt.clone();
-    let (new_positive, new_negative) = crate::screens::prompt::prompt_tag_blocks_pair(
+    let pos_collapsed = state
+        .prompt
+        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::AnimaPositive);
+    let neg_collapsed = state
+        .prompt
+        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::AnimaNegative);
+    let (new_positive, new_negative) = crate::screens::prompt::prompt_tag_blocks_pair_masked(
         ui,
         cx,
         state,
@@ -674,6 +692,8 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         &positive,
         &negative,
         &lint_ctx,
+        !pos_collapsed,
+        !neg_collapsed,
     );
     if let Some(next) = new_positive {
         state.anima_tab.params.base.positive_prompt = next;
@@ -696,7 +716,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     hires_refine_grid(ui, &theme, state, &options, &mut changed);
 
     ui.add_space(8.0);
-    detailer_panels(ui, &theme, state, &options, &mut changed);
+    detailer_panels(ui, cx, &theme, state, &options, &mut changed);
 
     if changed {
         state.persist_anima_params();
@@ -1047,7 +1067,10 @@ fn hires_refine_grid(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn detailer_panel(
     ui: &mut Ui,
+    cx: &mut UiCtx,
     theme: &Theme,
+    state: &mut AppState,
+    index: usize,
     id: &str,
     title: &str,
     detailer: &mut DetailerParams,
@@ -1173,20 +1196,19 @@ pub(crate) fn detailer_panel(
             });
         }
     });
-    field(ui, theme, "独立正向提示词", |ui| {
-        if text_area(
-            ui,
-            theme,
-            &mut prompt,
-            "留空则继承全局正向提示词，输入空格则完全清空",
-            2,
-            ui.available_width(),
-        )
-        .changed()
-        {
-            changed = true;
-        }
-    });
+    let prompt_w = ui.available_width();
+    if crate::screens::prompt::prompt_field(
+        ui,
+        cx,
+        state,
+        crate::screens::prompt::PromptFieldKey::AnimaDetailer(index),
+        &mut prompt,
+        "留空则继承全局正向提示词，输入空格则完全清空",
+        2,
+        prompt_w,
+    ) {
+        changed = true;
+    }
     detailer.guide_size = guide as f64;
     detailer.max_size = max_size as f64;
     detailer.steps = steps as f64;
@@ -1209,6 +1231,7 @@ pub(crate) fn detailer_panel(
 
 fn detailer_panels(
     ui: &mut Ui,
+    cx: &mut UiCtx,
     theme: &Theme,
     state: &mut AppState,
     options: &crate::generation::Options,
@@ -1223,7 +1246,10 @@ fn detailer_panels(
         let mut detailer = state.anima_tab.params.segs_detailer.clone();
         if detailer_panel(
             ui,
+            cx,
             theme,
+            state,
+            0,
             "anima-segs",
             "全图修复参数",
             &mut detailer,
@@ -1241,7 +1267,10 @@ fn detailer_panels(
         let mut detector = state.anima_tab.params.hand_detector.clone();
         if detailer_panel(
             ui,
+            cx,
             theme,
+            state,
+            1,
             "anima-hand",
             "手部修复参数",
             &mut detailer,
@@ -1260,7 +1289,10 @@ fn detailer_panels(
         let mut detector = state.anima_tab.params.face_detector.clone();
         if detailer_panel(
             ui,
+            cx,
             theme,
+            state,
+            2,
             "anima-face",
             "脸部修复参数",
             &mut detailer,
@@ -1279,7 +1311,10 @@ fn detailer_panels(
         let mut detector = state.anima_tab.params.eyes_detector.clone();
         if detailer_panel(
             ui,
+            cx,
             theme,
+            state,
+            3,
             "anima-eyes",
             "眼部修复参数",
             &mut detailer,
@@ -1298,7 +1333,10 @@ fn detailer_panels(
         let mut detector = state.anima_tab.params.nsfw_detector.clone();
         if detailer_panel(
             ui,
+            cx,
             theme,
+            state,
+            4,
             "anima-nsfw",
             "NSFW修复参数",
             &mut detailer,

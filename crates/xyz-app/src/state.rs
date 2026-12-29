@@ -34,7 +34,8 @@ use crate::screens::multi::{self as multi_screen, MultiTabState, MULTI_PARAMS_KE
 use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
 use crate::screens::prompt::{
-    PromptState, PromptsData, TagBlockTarget, TranslationTarget, WildcardFile, WildcardSaveError,
+    PromptFieldKey, PromptState, PromptsData, TagBlockTarget, TranslationTarget, WildcardFile,
+    WildcardSaveError,
 };
 use crate::screens::tagging::{
     self as tagging_screen, FolderBrowseData, MobileInfo, MobileTask, QrMatrix, TaggingJob,
@@ -562,6 +563,13 @@ impl AppState {
                     .filter(|id| known.contains(id))
                     .map(str::to_owned)
                     .collect();
+            }
+            for (key, value) in data {
+                if key.starts_with("comfyui_prompt_collapsed:") {
+                    if let Some(flag) = value.as_bool() {
+                        self.prompt.collapsed_prompts.insert(key.clone(), flag);
+                    }
+                }
             }
             if let Some(auto) = data.get(KEY_WATERMARK_AUTO) {
                 self.watermark_auto = normalize_watermark_auto(auto);
@@ -3829,6 +3837,88 @@ impl AppState {
                     Err(err) => self.push_toast(ToastKind::Error, "翻译失败", err, now),
                 }
             }
+            TranslationTarget::Field { key } => {
+                self.prompt.translating_prompts.remove(&key.collapse_key());
+                match result {
+                    Ok(text) => self.apply_prompt_field_translation(key, text),
+                    Err(err) => self.push_toast(ToastKind::Error, "翻译失败", err, now),
+                }
+            }
+        }
+    }
+
+    /// 生成页签提示词输入框「翻译为英文」结果回填（对齐 TS `TextAreaField.handleTranslate`）。
+    pub fn apply_prompt_field_translation(&mut self, key: PromptFieldKey, text: String) {
+        let detailer_prompt = |detailer: &mut xyz_core::workflow::DetailerParams| {
+            detailer.prompt = if text.is_empty() {
+                None
+            } else {
+                Some(text.clone())
+            };
+        };
+        match key {
+            PromptFieldKey::DefaultPositive => {
+                self.default_tab.params.positive_prompt = text;
+                self.persist_default_params();
+            }
+            PromptFieldKey::DefaultNegative => {
+                self.default_tab.params.negative_prompt = text;
+                self.persist_default_params();
+            }
+            PromptFieldKey::MultiNegative => {
+                self.multi_tab.params.base.negative_prompt = text;
+                self.persist_multi_params();
+            }
+            PromptFieldKey::MultiGlobal => {
+                self.multi_tab.params.global_prompt = text;
+                self.persist_multi_params();
+            }
+            PromptFieldKey::HighresPositive => {
+                self.highres_tab.params.base.positive_prompt = text;
+                self.persist_highres_params();
+            }
+            PromptFieldKey::HighresNegative => {
+                self.highres_tab.params.base.negative_prompt = text;
+                self.persist_highres_params();
+            }
+            PromptFieldKey::HighresDetailer(index) => {
+                let params = &mut self.highres_tab.params;
+                match index {
+                    0 => detailer_prompt(&mut params.segs_detailer),
+                    1 => detailer_prompt(&mut params.hand_detailer),
+                    2 => detailer_prompt(&mut params.face_detailer),
+                    3 => detailer_prompt(&mut params.eyes_detailer),
+                    4 => detailer_prompt(&mut params.nsfw_detailer),
+                    _ => return,
+                }
+                self.persist_highres_params();
+            }
+            PromptFieldKey::AnimaPositive => {
+                self.anima_tab.params.base.positive_prompt = text;
+                self.persist_anima_params();
+            }
+            PromptFieldKey::AnimaNegative => {
+                self.anima_tab.params.base.negative_prompt = text;
+                self.persist_anima_params();
+            }
+            PromptFieldKey::AnimaDetailer(index) => {
+                let params = &mut self.anima_tab.params;
+                match index {
+                    0 => detailer_prompt(&mut params.segs_detailer),
+                    1 => detailer_prompt(&mut params.hand_detailer),
+                    2 => detailer_prompt(&mut params.face_detailer),
+                    3 => detailer_prompt(&mut params.eyes_detailer),
+                    4 => detailer_prompt(&mut params.nsfw_detailer),
+                    _ => return,
+                }
+                self.persist_anima_params();
+            }
+            PromptFieldKey::MultiCharacter(index) => {
+                if let Some(character) = self.multi_tab.params.characters.get_mut(index) {
+                    character.prompt = text;
+                    self.persist_multi_params();
+                }
+            }
         }
     }
 }
@@ -4717,6 +4807,89 @@ mod xyz_tests {
             preview_url: Some("/api/lm/previews?path=x.png".to_owned()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn apply_ui_state_reads_prompt_collapsed_and_translation_writeback() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let value = json!({
+            "data": {
+                "comfyui_prompt_collapsed:default:反向提示词": false,
+                "comfyui_prompt_collapsed:highres:反向提示词": true,
+                "comfyui_prompt_collapsed:anima:全图修复参数:独立正向提示词": true,
+                "comfyui_prompt_collapsed:not-a-bool": "x"
+            }
+        });
+        state.apply_ui_state(&ctx, &value);
+        assert!(!state
+            .prompt
+            .prompt_collapsed(PromptFieldKey::DefaultNegative));
+        assert!(state
+            .prompt
+            .prompt_collapsed(PromptFieldKey::HighresNegative));
+        assert!(state
+            .prompt
+            .prompt_collapsed(PromptFieldKey::AnimaDetailer(0)));
+        // 未保存过的字段按 TS 默认：反向折叠、其余展开
+        assert!(state.prompt.prompt_collapsed(PromptFieldKey::AnimaNegative));
+        assert!(!state.prompt.prompt_collapsed(PromptFieldKey::AnimaPositive));
+        assert!(!state
+            .prompt
+            .prompt_collapsed(PromptFieldKey::HighresPositive));
+
+        state.apply_prompt_field_translation(
+            PromptFieldKey::DefaultPositive,
+            "1girl, solo".to_owned(),
+        );
+        assert_eq!(state.default_tab.params.positive_prompt, "1girl, solo");
+        state.apply_prompt_field_translation(PromptFieldKey::MultiNegative, "lowres".to_owned());
+        assert_eq!(state.multi_tab.params.base.negative_prompt, "lowres");
+        state.apply_prompt_field_translation(PromptFieldKey::MultiGlobal, "global".to_owned());
+        assert_eq!(state.multi_tab.params.global_prompt, "global");
+        state.apply_prompt_field_translation(
+            PromptFieldKey::AnimaNegative,
+            "low quality".to_owned(),
+        );
+        assert_eq!(state.anima_tab.params.base.negative_prompt, "low quality");
+        state.apply_prompt_field_translation(
+            PromptFieldKey::AnimaDetailer(2),
+            "detailed face".to_owned(),
+        );
+        assert_eq!(
+            state.anima_tab.params.face_detailer.prompt.as_deref(),
+            Some("detailed face")
+        );
+        state.apply_prompt_field_translation(
+            PromptFieldKey::HighresDetailer(1),
+            "detailed hand".to_owned(),
+        );
+        assert_eq!(
+            state.highres_tab.params.hand_detailer.prompt.as_deref(),
+            Some("detailed hand")
+        );
+        state.apply_prompt_field_translation(PromptFieldKey::HighresDetailer(1), String::new());
+        assert_eq!(state.highres_tab.params.hand_detailer.prompt, None);
+        state
+            .multi_tab
+            .params
+            .characters
+            .push(xyz_core::multi::MultiCharacter {
+                id: "c1".to_owned(),
+                name: String::new(),
+                prompt: String::new(),
+                weight: 1.0,
+                color: "#ffffff".to_owned(),
+                enabled: true,
+                position: 0.0,
+                mask: Default::default(),
+                syntax_type: String::new(),
+                use_mask_syntax: true,
+                use_fill: false,
+                feather: 0.0,
+            });
+        state.apply_prompt_field_translation(PromptFieldKey::MultiCharacter(0), "smile".to_owned());
+        assert_eq!(state.multi_tab.params.characters[0].prompt, "smile");
     }
 
     #[test]

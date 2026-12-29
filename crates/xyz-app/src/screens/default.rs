@@ -7,8 +7,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, button_sized_w, checkbox_field, field, modal, modal_actions, muted_label,
-    number_input, rounded_rect, select, slider_f32, text_area, text_input, toggle_button,
-    ButtonKind, ButtonSize, UiCtx,
+    number_input, rounded_rect, select, slider_f32, text_input, toggle_button, ButtonKind,
+    ButtonSize, UiCtx,
 };
 
 use crate::generation::{JobMeta, Options};
@@ -428,37 +428,35 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
 
     ui.add_space(6.0);
-    // 提示词
+    // 提示词（对齐 TS TextAreaField：折叠 / 展开 + 折叠预览 + 翻译为英文）
     let mut positive = state.default_tab.params.positive_prompt.clone();
     let mut negative = state.default_tab.params.negative_prompt.clone();
     let mut prompt_changed = false;
     ui.columns(2, |cols| {
-        cols[0].label(
-            egui::RichText::new("正向提示词")
-                .font(fonts::regular(12.0))
-                .color(theme.muted()),
-        );
         let w0 = cols[0].available_width();
-        if text_area(
+        if crate::screens::prompt::prompt_field(
             &mut cols[0],
-            &theme,
+            cx,
+            state,
+            crate::screens::prompt::PromptFieldKey::DefaultPositive,
             &mut positive,
             "输入正向提示词（支持 {a|b} 与 __通配符__）",
             4,
             w0,
-        )
-        .changed()
-        {
+        ) {
             prompt_changed = true;
         }
-        cols[1].label(
-            egui::RichText::new("反向提示词")
-                .font(fonts::regular(12.0))
-                .color(theme.muted()),
-        );
         let w1 = cols[1].available_width();
-        if text_area(&mut cols[1], &theme, &mut negative, "输入反向提示词", 4, w1).changed()
-        {
+        if crate::screens::prompt::prompt_field(
+            &mut cols[1],
+            cx,
+            state,
+            crate::screens::prompt::PromptFieldKey::DefaultNegative,
+            &mut negative,
+            "输入反向提示词",
+            4,
+            w1,
+        ) {
             prompt_changed = true;
         }
     });
@@ -475,67 +473,77 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let lint_ctx =
         crate::screens::prompt::lint_context(&state.default_tab.params.loras, &state.wildcards);
     let mut prompt_changed = false;
+    let pos_collapsed = state
+        .prompt
+        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::DefaultPositive);
+    let neg_collapsed = state
+        .prompt
+        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::DefaultNegative);
     ui.columns(2, |cols| {
-        let mut positive = state.default_tab.params.positive_prompt.clone();
-        if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
-            &mut cols[0],
-            cx,
-            state,
-            crate::screens::prompt::TagBlockTarget::Default,
-            crate::screens::prompt::EditorSide::Positive,
-            &positive,
-        ) {
-            positive = next;
-            state.default_tab.params.positive_prompt = positive.clone();
-            prompt_changed = true;
+        if !pos_collapsed {
+            let mut positive = state.default_tab.params.positive_prompt.clone();
+            if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+                &mut cols[0],
+                cx,
+                state,
+                crate::screens::prompt::TagBlockTarget::Default,
+                crate::screens::prompt::EditorSide::Positive,
+                &positive,
+            ) {
+                positive = next;
+                state.default_tab.params.positive_prompt = positive.clone();
+                prompt_changed = true;
+            }
+            let mut expanded = state
+                .prompt
+                .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
+            if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+                &mut cols[0],
+                cx,
+                &positive,
+                &lint_ctx,
+                &mut expanded,
+                None,
+            ) {
+                state.default_tab.params.positive_prompt = next;
+                prompt_changed = true;
+            }
+            state
+                .prompt
+                .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
         }
-        let mut expanded = state
-            .prompt
-            .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
-        if let Some(next) = crate::screens::prompt::prompt_lint_badge(
-            &mut cols[0],
-            cx,
-            &positive,
-            &lint_ctx,
-            &mut expanded,
-            None,
-        ) {
-            state.default_tab.params.positive_prompt = next;
-            prompt_changed = true;
+        if !neg_collapsed {
+            let mut negative = state.default_tab.params.negative_prompt.clone();
+            if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+                &mut cols[1],
+                cx,
+                state,
+                crate::screens::prompt::TagBlockTarget::Default,
+                crate::screens::prompt::EditorSide::Negative,
+                &negative,
+            ) {
+                negative = next;
+                state.default_tab.params.negative_prompt = negative.clone();
+                prompt_changed = true;
+            }
+            let mut expanded = state
+                .prompt
+                .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
+            if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+                &mut cols[1],
+                cx,
+                &negative,
+                &lint_ctx,
+                &mut expanded,
+                None,
+            ) {
+                state.default_tab.params.negative_prompt = next;
+                prompt_changed = true;
+            }
+            state
+                .prompt
+                .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
         }
-        state
-            .prompt
-            .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
-        let mut negative = state.default_tab.params.negative_prompt.clone();
-        if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
-            &mut cols[1],
-            cx,
-            state,
-            crate::screens::prompt::TagBlockTarget::Default,
-            crate::screens::prompt::EditorSide::Negative,
-            &negative,
-        ) {
-            negative = next;
-            state.default_tab.params.negative_prompt = negative.clone();
-            prompt_changed = true;
-        }
-        let mut expanded = state
-            .prompt
-            .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
-        if let Some(next) = crate::screens::prompt::prompt_lint_badge(
-            &mut cols[1],
-            cx,
-            &negative,
-            &lint_ctx,
-            &mut expanded,
-            None,
-        ) {
-            state.default_tab.params.negative_prompt = next;
-            prompt_changed = true;
-        }
-        state
-            .prompt
-            .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
     });
     if prompt_changed {
         state.persist_default_params();
