@@ -170,7 +170,7 @@
 | Lint | `cargo clippy --workspace --all-targets --offline -- -D warnings` | 通过（0 警告） |
 | 单测 | `cargo test --workspace --offline` | 全绿（xyz-app 169 passed / 18 ignored；xyz-core 241 passed；其余 crate 全过） |
 | E2E | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-e2e-rust.ps1` | 54/54 passed（31.9s） |
-| 静默真实提交 | `cargo test -p xyz-app --offline --bin comfyui-xyz real_submit -- --ignored --nocapture --test-threads=1` | 17/18 passed（含新增 `real_submit_auto_watermark`）；`real_submit_lora_pull_all` 首跑失败：真实 `ui-state.json` 的 `comfyui_active_tab=loras` 使 `tick_lora` 触发 `LoraExampleInfo` 用 idle 状态覆盖运行中状态；修复 `Harness::new` 重置 `active_tab = TabId::Default` 后单独复跑通过（968/968，102.87s）；全套复跑留待下次 |
+| 静默真实提交 | `cargo test -p xyz-app --offline --bin comfyui-xyz real_submit -- --ignored --nocapture --test-threads=1` | 18/18 passed（294.17s，含新增 `real_submit_auto_watermark`；首跑时 `real_submit_lora_pull_all` 因真实 `ui-state.json` 的 `comfyui_active_tab=loras` 触发 `LoraExampleInfo` 用 idle 覆盖运行中状态，修复 `Harness::new` 重置 `active_tab = TabId::Default` 后全套复跑通过，968/968） |
 
 ### 9.2 截图对照（debug exe，`--shots`，数据副本 `.scratch/ui-audit/real/data`）
 
@@ -186,4 +186,7 @@
 ### 9.3 自动水印真实提交（`real_submit_auto_watermark`）
 
 - 开启 `watermark_auto` + 参数「测试水印」72px `#FF0000` 100% 右下 margin 24 → 0.6s 防抖后后台 `bake_layers` 上传 `xyz_watermark.png` / `xyz_watermark_mask.png`（两张内容不同）→ 写 default/multi/highres `draw_text.watermark`（enabled、imageName、maskName、text 断言）→ 工作流含 `wm_load` / `wm_mix` → 真实提交 → `默认生图\2026-12-28\ComfyUI_00014_.png` 832×1216（图内右下角可见红色「测试水印」）→ 关闭 auto 后配置写回 disabled 且工作流不再含 `wm_load`。
-- 本轮真实 ComfyUI 新产生的文件（可自行删除）：`output/默认生图/2026-12-28/ComfyUI_00014_.png`、`input/xyz_watermark.png`、`input/xyz_watermark_mask.png`。
+- 本轮真实 ComfyUI 新产生的文件（可自行删除）：
+  - 2026-12-28：`output/默认生图/2026-12-28/ComfyUI_00014_.png`、`ComfyUI_00015_.png`（自动水印）、`00016_.png`（文字水印）、`00017_.png`（手写水印）、`00018_.png`（图生图）、`00019_.png` / `00020_.png`（XYZ）；`output/造型台/2026-12-28/ComfyUI_00011_.png`..`00013_.png`、`output/多人/2026-12-28/ComfyUI_00004_.png`、`output/高清修复/2026-12-28/ComfyUI_00004_.png`、`output/Datasets/dataset/001_00004_.png`..`003_00004_.png`。
+  - 2026-12-29（全套复跑）：`output/默认生图/2026-12-29/ComfyUI_00001_.png`（自动水印）、`00002_.png`（文字水印）、`00003_.png`（手写水印）、`00004_.png`（图生图）、`00005_.png` / `00006_.png`（XYZ）；`output/造型台/2026-12-29/ComfyUI_00001_.png`..`00003_.png`、`output/多人/2026-12-29/ComfyUI_00001_.png`、`output/高清修复/2026-12-29/ComfyUI_00001_.png`、`output/Datasets/dataset/001_00005_.png`..`003_00005_.png`、`output/xyz-tag-batch-cl|wd/`。
+  - ComfyUI `input/xyz_watermark.png`、`input/xyz_watermark_mask.png`、`input/xyz-tag-batch/`、`input/xyz-i2i-test.png`、`input/xyz-cl-test.png`、`input/xyz-mobile-test.png`、`input/xyz-wd14-test.png`、`input/xyz_handwriting*.png`。
