@@ -111,6 +111,14 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - XYZ 新增「宽高比 / 百万像素」尺寸轴（写 `resolution` 并同步宽高），旧宽度/高度轴仍可用；多人画布随分辨率同步并钳制最长边 2048。
 - ComfyUI 缺 `ResolutionSelector` 节点时主应用全部生成入口（含 NoobAI 服务）自动回退旧宽高路径；真实 ComfyUI 验证数据集 / 造型台 / XYZ / NoobAI 全部通过，截图对照 1600×1000 与 1100×700 深/浅色。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-189。
 
+## MOSS 场景换装核心 + 动作控制 + 文字特效（S3.26）
+
+- Moss 生图页签新增「MOSS 场景换装」入口卡片与「动作控制（MOSSImageControl）」卡片：可启用/刷新插件数据、选择角色 / 母题 / 服装 / 单品 / 覆盖提示词 / 画面风格 / 输出模式 / 触发词，打开场景换装面板实时预览提示词并保存生成；可选姿势（搜索 / 系列筛选 / 缩略图分页）、三档姿势模式、对齐人物框、姿势强度与结束步占比、合成深度预览。
+- 复用本机 `Comfyui-MOSS-Editorial` 插件 `/mossed/*` 接口，不复制插件代码、词库与素材；未安装插件时提示并保持原 MOSS 工作流。插件作者：灵冻不冻、辞雪沐春、Gia；许可 PolyForm Strict 1.0.0。
+- 工作流接入 `MOSSEditorialBuilder`（跳过 TIPO / 分块）与 `MOSSImageControl`（仅精准深度 / 宽松深度且选了姿势时），出图链尾接文字特效 / 手写 / 水印层；选择深度模式时自动经 LoRA Manager 查找并加载 `moss_image_color_depth_control` 深度 LoRA。
+- 文字特效页脚新增「Moss 渐变」按钮，把当前文字特效参数送入 Moss 生成（自动水印同样生效）。
+- 真实 ComfyUI 0.50.0 静默提交 4 用例全部通过（无姿势 / 仅转画框 / 精准深度 + 自动深度 LoRA / 文字特效 + 自动水印，输出 448×592）；截图对照 1600×1000 与 1100×700 深/浅色。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-190。
+
 ## 白昼模式 + 壁纸文字对比度修复（S3.23）
 
 - 修复白昼模式开启壁纸后侧栏 / 顶栏 / 表单文字看不清：浅色壁纸模式表面不透明度下限提高到 80%、玻璃面板与面板同底，正文 / 次要文字改为更深的高对比色（`#1c1917` / `#44403c`），任意壁纸下文字对比度 ≥ 4.5:1。

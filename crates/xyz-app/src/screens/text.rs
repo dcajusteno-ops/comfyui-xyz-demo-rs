@@ -1114,7 +1114,7 @@ pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         let gap = 10.0;
-        let btn_w = ((ui.available_width() - gap * 3.0) / 4.0).max(90.0);
+        let btn_w = ((ui.available_width() - gap * 4.0) / 5.0).max(90.0);
         let running = state.progress.running;
         if button_sized_w(
             ui,
@@ -1175,6 +1175,20 @@ pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         .clicked()
         {
             state.start_anima_generation(&ctx);
+        }
+        if gradient_button_w(
+            ui,
+            cx,
+            "Moss",
+            Some("Zap"),
+            !running,
+            btn_w,
+            Color32::from_rgb(0x0e, 0x9f, 0x8f),
+            Color32::from_rgb(0x14, 0xb8, 0xa6),
+        )
+        .clicked()
+        {
+            state.start_moss_generation_with_text(&ctx);
         }
         if !state.text_tab.status.is_empty() {
             muted_label(ui, &theme, &state.text_tab.status);

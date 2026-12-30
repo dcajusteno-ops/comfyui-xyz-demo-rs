@@ -113,6 +113,16 @@
 - **统一回退与窄屏标签**：所有主生成入口在 ComfyUI 缺 `ResolutionSelector` 节点时自动回退旧宽高路径；共享分辨率控件在窄列显示精简标签（`1:1` / 中文短标签），宽列显示「短标签 · W×H」。
 - **验证**：真实 ComfyUI 0.50.0 静默提交数据集（Anima/SDXL 各 3 张 448×592）、造型台 448×592、XYZ 新轴 3:4@0.25→448×592 与 1:1@0.25→512×512、旧宽高轴 512×768 全部通过；既有 12 项真实提交与 NoobAI 真实测试（3:4@0.25MP→448×592）全通过；截图对照 dataset / wardrobe / noobai / xyz × 1600×1000 / 1100×700 深/浅色；fmt / clippy / test 全绿；release exe 重建；E2E 54/54 全绿。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-189。
 
+### 新增：MOSS 场景换装核心 + 动作控制 + 文字特效（S3.26）
+
+- **场景换装参数与数据层**：`comfyui_moss_params` 新增可选 `editorial`（默认关闭，保持原 MOSS 行为）：角色 / 母题 / 服装 / 单品 / 覆盖提示词 / 角色随机池 / 角色随机作品 / 场景随机池 / LORA 服装触发词 / 输出模式（MOSS画框JSON / 中文自然语言）/ 画框布局数据 / 画面风格 / 触发词输入 / 姿势参考 / 姿势模式（精准深度 / 宽松深度 / 仅转画框）/ 对齐人物框 / 姿势控制强度 / 结束步占比；默认初音未来 `miku`、母题 `moss_cyborg_neon_eye`、画幅跟随 ResolutionSelector（21:9 映射 16:9）、强度 0.85、结束步 0.65。
+- **复用本机插件**：仅运行时通过 ComfyUI `Comfyui-MOSS-Editorial` 插件 `/mossed/*` 接口读写数据（manifest / 角色 / 服装 / 姿势 / build 预览 / layout 融合 / pose preview / 收藏 / 随机池 / 服装锁定 / 画幅覆盖），不复制插件代码、词库、深度图或缩略图；未安装插件时提示并保持原 MOSS 可用。插件作者：灵冻不冻、辞雪沐春、Gia；许可 PolyForm Strict 1.0.0（禁止商业使用、二次包装与再分发）。
+- **工作流接线**：editorial 启用时插入 `MOSSEditorialBuilder`（22 个中文输入），正向提示词由节点输出（跳过 TIPO 与分块），画布宽高接 ResolutionSelector；仅在选择了姿势且模式不是「仅转画框」时插入 `MOSSImageControl`（正负提示词 / VAE / 深度图来自 editorial，强度与结束步占比跟随面板）；VAEDecode 之后接文字特效 `DrawTextAdvanced` → 手写层 → 水印层 → SaveImage。
+- **动作控制**：Moss 页签新增「动作控制（MOSSImageControl）」卡片：当前姿势、选择/清除姿势、三档模式、对齐人物框、强度 0–2 步进 0.05、结束步占比 0–1（宽松深度一键 0.30）、深度 LoRA 状态与自动查找（经 LoRA Manager 搜索 `moss_image_color_depth_control` 并加 1.0，找不到 toast 并阻止生成）、合成深度预览（`/mossed/pose/preview`）。
+- **场景换装基础面板**：入口卡片（启用 / 刷新数据 / 摘要 / 场景换装面板 / 选择姿势 / 清除姿势）与模态面板（画面风格 / 输出模式 / 派生画幅只读 / 角色 ID 校验 / 母题 / 服装 / 单品 / 覆盖提示词 / 触发词 / 画框布局 JSON / 重新融合 / 清空 / 提示词实时预览与问题提示 / 保存并生成）；姿势选择器（搜索 / 系列下拉 / 6 列 × 48 缩略图网格 / 翻页 / 清除）。
+- **文字特效支持**：文字特效页脚新增「Moss 渐变」生成按钮（第 5 个按钮），把当前文字特效参数注入 Moss 工作流，自动水印同样生效。
+- **验证**：真实 ComfyUI 0.50.0 静默提交 `real_submit_moss_editorial` 4 用例（无姿势 / 仅转画框 / 精准深度 + 自动深度 LoRA / 文字特效 + 自动水印）全部通过，输出 448×592；截图对照 page / action / scene / pose × 1600×1000 / 1100×700 深/浅色（修复场景面板底部动作栏被裁切）；fmt / clippy / test 全绿；release exe 重建；E2E 54/54 全绿。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-190。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

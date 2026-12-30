@@ -153,6 +153,24 @@ impl LocalApi {
         serde_json::from_str(&text).map_err(|err| err.to_string())
     }
 
+    /// POST JSON 并返回原始响应体（用于 `/mossed/pose/preview` 返回 PNG）。
+    pub fn post_bytes(&self, path: &str, body: &Value) -> Result<Vec<u8>, String> {
+        let resp = self
+            .client
+            .post(self.url(path))
+            .json(body)
+            .send()
+            .map_err(|err| err.to_string())?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("{path} HTTP {}: {}", status.as_u16(), text.trim()));
+        }
+        resp.bytes()
+            .map(|b| b.to_vec())
+            .map_err(|err| err.to_string())
+    }
+
     pub fn get_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
         let resp = self
             .client

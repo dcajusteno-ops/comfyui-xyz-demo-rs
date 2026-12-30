@@ -12,6 +12,7 @@ pub mod lora;
 pub mod lora_manager;
 pub mod mobile;
 pub mod moss;
+pub mod moss_editorial;
 pub mod multi;
 pub mod noobai;
 pub mod prompt;

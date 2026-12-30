@@ -85,7 +85,7 @@ data/
 | `comfyui_notifier` | 完成提醒设置 | `useNotifier.ts` |
 | `comfyui_translation_settings` | 翻译设置 | `PromptEditorDialog.tsx` 等 |
 | `comfyui_mobile_gen_params` | 手机生图表单 | `MobileGenPanel.tsx` |
-| `comfyui_moss_params` | Moss 生图参数（`MossGenerationParams`：基础参数 + `modelStack`（unetName/weightDtype/clipName/clipType/clipDevice/vaeName）+ `skipLayer`（enabled/doubleLayers/singleLayers/startPercent/endPercent）+ 可选 `promptBlocks` / `tipo`） | `screens/moss.rs`（Rust 新增） |
+| `comfyui_moss_params` | Moss 生图参数（`MossGenerationParams`：基础参数 + `modelStack`（unetName/weightDtype/clipName/clipType/clipDevice/vaeName）+ `skipLayer`（enabled/doubleLayers/singleLayers/startPercent/endPercent）+ 可选 `promptBlocks` / `tipo` / `editorial`） | `screens/moss.rs`（Rust 新增） |
 
 > 另有 `comfyui_xyz_theme_cache`（仅 localStorage，供 `index.html` 首帧预绘制，不写服务端）与旧键 `comfyui_xyz_theme`（一次性迁移到主题库）。Rust 版需保留同样的迁移/缓存语义。
 
@@ -96,6 +96,7 @@ data/
   - `dataset`（`comfyui_dataset_params`）的 `anima.resolution` / `sdxl.resolution`、造型台（`comfyui_wardrobe_generation`）的 `params.resolution`、NoobAI（`data/noobai-generation.json`）顶层 `resolution` 与 XYZ 轴（`resolutionAspect`/`resolutionMegapixels` 生成时写入目标 `resolution` 并同步 `width`/`height`）在 S3.25 同样接入该结构：旧数据无 `resolution` 时按旧 `width`/`height` 用 `from_legacy_size` 迁移（dataset/wardrobe 读入即迁移并同步宽高；造型台最长边钳制 4096；NoobAI 8 倍数半上取整、边长 256–2048，默认 `816×1216` + `2:3 / 0.95 / 16`；XYZ 旧 `width`/`height` 轴清空 `resolution` 回退字面量）。兼容性：旧 Go 客户端忽略 `resolution` 字段，再次保存时会丢失该字段并按 `width`/`height` 重新迁移，不损坏数据。
   - `promptBlocks`：`{enabled, prompt, requirement, quality, loraTriggers, artists}`（正向提示词 5 分块；`positivePrompt` 仍是唯一出图依据，分块编辑后由 Rust 按「画师串 → LoRA 触发词 → 提示词 → 要求词 → 质量词」以 `, ` 拼接写回 `positivePrompt`）。
   - `tipo`：`{enabled, tipoModel, format, nlPrompt, banTags, temperature, topP, minP, topK, tagLength, nlLength, seed, randomizeSeed, device, output, sizeMode, width, height}`（TIPO 节点参数，每个工作流各自保存；「复制设置到其他工作流」写入其余三个生成页签）。
+  - `editorial`（S3.26，`comfyui_moss_params`）：`MossEditorialParams`（camelCase）`{enabled, character, motif, costume, item, overridePrompt, characterPool, characterWork, scenePool, loraOutfitTriggers, outputMode, layoutData, artStyle, triggerInput, poseId, poseMode, poseAlignBox, poseStrength, poseEndPercent}` —— 默认 `enabled=false`、`character="miku"`、`motif="moss_cyborg_neon_eye"`、`costume="自动（跟随母题）"`、`outputMode="MOSS画框JSON"`、`artStyle="跟随母题（默认）"`、`poseMode="精准深度"`、`poseStrength=0.85`、`poseEndPercent=0.65`、`poseAlignBox=false`、随机池 `"关闭"`。`layoutData` 保存 `/mossed/layout` 的画框布局 JSON（含 `_ctx_key`/`_ctx` 上下文）。数据来自本机 Comfyui-MOSS-Editorial 插件 `/mossed/*` 接口（收藏/随机池/角色服装锁定/画幅覆盖由插件 `user_*.json` 管理，应用仅通过 `/mossed/favs|pick|charoutfit|motif/aspect` 读写），Rust 不复制插件代码、词库、深度图或缩略图（插件作者：灵冻不冻、辞雪沐春、Gia；许可 PolyForm Strict 1.0.0，禁止商业使用、二次包装与再分发）；未安装插件时 `enabled=false` 保持原 MOSS 工作流。
 - 提示词折叠 key：`comfyui_prompt_collapsed:{scope}:{label}`，`scope` 扩展 `moss`（`moss:提示词` / `moss:要求词` / `moss:质量词` / `moss:LoRA 触发词` / `moss:画师串` / `moss:反向提示词`），默认/高修/Anima 的 5 个分块沿用同一规则（`default:提示词`、`highres:画师串`、`anima:质量词` 等），布尔值，反向默认折叠、其余默认展开。
 - 预设：`comfyui_presets` 内可含 `target: "moss"` 的 Moss 预设（快照为 `MossGenerationParams` JSON）。
 - `dataset` / `sheet` / `wardrobe` 参数保存时清空 `tipo` 与 `promptBlocks`（这些工作流不接 TIPO / 分块）。

@@ -173,6 +173,7 @@ pub enum AppEvent {
     Toast(ToastKind, String, String),
     Gen(GenEvent),
     Options(Box<Options>),
+    MossEditorial(crate::screens::moss_editorial::MossEditorialEvent),
     Image {
         key: String,
         result: Result<ColorImage, String>,
@@ -909,9 +910,17 @@ impl AppState {
             return;
         }
         let mut params = self.moss_tab.params.clone();
+        params.editorial.normalize();
+        if let Some(reason) = self.moss_editorial_block_reason(&params) {
+            let now = ctx.input(|i| i.time);
+            self.push_toast(ToastKind::Error, "无法开始生成", reason.clone(), now);
+            self.moss_tab.flash(reason, now);
+            return;
+        }
         if !self.default_tab.options.resolution_selector_available {
             params.base.clear_resolution_keep_size();
         }
+        params.base.draw_text = self.normalized_draw_text();
         let show_text = self.default_tab.options.show_text_available;
         let prompt = xyz_core::workflow::build_moss_prompt(&params, &self.wildcards, show_text);
         let meta = crate::screens::moss::moss_job_meta(&params);
@@ -933,6 +942,11 @@ impl AppState {
             self.tx.clone(),
             ctx.clone(),
         );
+    }
+
+    /// 文字特效页签「Moss」：把文字特效配置注入 Moss 参数后提交（含手写/水印层）。
+    pub fn start_moss_generation_with_text(&mut self, ctx: &Context) {
+        self.start_moss_generation(ctx);
     }
 
     /// 把来源页签的 TIPO 设置复制到其他生成工作流（默认生图 / 高清修复 / Anima 生图 / Moss 生图）。
@@ -3442,6 +3456,7 @@ impl AppState {
             }
             AppEvent::Toast(kind, title, message) => self.push_toast(kind, title, message, now),
             AppEvent::Gen(event) => self.handle_gen_event(ctx, event, now),
+            AppEvent::MossEditorial(event) => self.handle_moss_editorial_event(ctx, event, now),
             AppEvent::Options(options) => {
                 self.default_tab.options = *options;
                 self.default_tab.options_loaded = true;

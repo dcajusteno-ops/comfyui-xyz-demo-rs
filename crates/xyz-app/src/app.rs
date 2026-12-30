@@ -72,6 +72,7 @@ pub struct XyzApp {
     pub last_error: Option<String>,
     pub mem: MemStats,
     pub sidebar_anim: SidebarAnim,
+    pub moss_editorial_shot_applied: bool,
 }
 
 /// 侧栏宽度过渡状态：目标变化时从当前宽度重新起动画（0.3s，cubic-bezier(0.4, 0, 0.2, 1)）。
@@ -205,6 +206,32 @@ impl XyzApp {
                 ..Default::default()
             },
             sidebar_anim: SidebarAnim::default(),
+            moss_editorial_shot_applied: false,
+        }
+    }
+
+    fn apply_moss_editorial_shot_hook(&mut self, mode: &str) {
+        self.state.active_tab = TabId::Moss;
+        self.state.moss_tab.params.editorial.enabled = true;
+        let tab = std::env::var("XYZ_SHOTS_MOSS_EDITORIAL_TAB").unwrap_or_default();
+        if mode == "pose" {
+            self.state.moss_tab.editorial.pose_picker_open = true;
+        } else if mode == "action" {
+            self.state.moss_tab.params.editorial.pose_id = "full_sexy_P001_front".to_owned();
+            self.state.moss_tab.params.editorial.pose_mode = "精准深度".to_owned();
+        } else if mode == "scene" || mode == "panel" || !tab.is_empty() {
+            self.state.moss_tab.editorial.modal_open = true;
+            self.state.moss_tab.editorial.modal_tab = match tab.as_str() {
+                "chars" => crate::screens::moss_editorial::MossEditorialTab::Chars,
+                "outfits" => crate::screens::moss_editorial::MossEditorialTab::Outfits,
+                "layout" => crate::screens::moss_editorial::MossEditorialTab::Layout,
+                "pose" => crate::screens::moss_editorial::MossEditorialTab::Pose,
+                _ => crate::screens::moss_editorial::MossEditorialTab::Motifs,
+            };
+            if tab == "pose" {
+                self.state.moss_tab.editorial.pose_picker_open = true;
+                self.state.moss_tab.editorial.modal_open = false;
+            }
         }
     }
 
@@ -1875,9 +1902,36 @@ impl XyzApp {
             self.state.toggle_theme(ctx);
         }
         config.frames += 1;
+        let moss_editorial_shot = std::env::var("XYZ_SHOTS_MOSS_EDITORIAL").is_ok();
         let ready = match self.state.active_tab {
-            TabId::Default | TabId::Highres | TabId::Multi | TabId::Anima | TabId::Moss => {
+            TabId::Default | TabId::Highres | TabId::Multi | TabId::Anima => {
                 self.state.default_tab.options_loaded || config.frames >= 120
+            }
+            TabId::Moss => {
+                let options_ready = self.state.default_tab.options_loaded || config.frames >= 120;
+                if !moss_editorial_shot {
+                    options_ready
+                } else {
+                    let ed = &self.state.moss_tab.editorial;
+                    options_ready
+                        && ed.manifest_loaded
+                        && !ed.manifest_loading
+                        && (ed.char_detail.is_some()
+                            || ed.char_error.is_some()
+                            || self.state.moss_tab.params.editorial.character_is_keep())
+                        && (!ed.modal_open
+                            || (!ed.build.loading && (ed.build.ok || ed.build.error.is_some())))
+                        && (!ed.pose_picker_open
+                            || (!ed.poses.loading && !ed.poses.items.is_empty()))
+                        && (self.state.moss_tab.params.editorial.pose_id.is_empty()
+                            || (!ed.pose_preview.loading
+                                && (ed.pose_preview.has_image || ed.pose_preview.error.is_some())))
+                        && (!self.state.moss_tab.params.editorial.uses_pose_control()
+                            || (!ed.depth_lora_lookup
+                                && (xyz_core::moss_editorial::MossEditorialParams::has_depth_lora(
+                                    &self.state.moss_tab.params.base.loras,
+                                ) || ed.depth_lora_error.is_some())))
+                }
             }
             TabId::Notes => self.state.notes.loaded,
             TabId::Slots => self.state.wheel.loaded || self.state.wheel.error.is_some(),
@@ -2067,6 +2121,12 @@ impl XyzApp {
             };
         }
         self.pump_events(&ctx, now);
+        if self.state.ui_state_loaded && !self.moss_editorial_shot_applied {
+            self.moss_editorial_shot_applied = true;
+            if let Ok(mode) = std::env::var("XYZ_SHOTS_MOSS_EDITORIAL") {
+                self.apply_moss_editorial_shot_hook(&mode);
+            }
+        }
         self.state.tick_notes(&ctx, now);
         self.state.tick_wheel(&ctx, now);
         self.state.tick_noobai(&ctx);
@@ -2076,6 +2136,7 @@ impl XyzApp {
         self.state.tick_workbench(&ctx, now);
         self.state.tick_wardrobe(&ctx, now);
         self.state.tick_dataset(&ctx, now);
+        self.state.tick_moss_editorial(&ctx, now);
         self.state.tick_watermark_bake(&ctx, now);
         self.state.tick_watermark_modal(&ctx, now);
         if self.modal == Some(ModalKind::Queue) {

@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::moss_editorial::MossEditorialParams;
 use crate::prompt_blocks::PromptBlocks;
 use crate::tipo::{SkipLayerParams, TipoParams};
 use crate::workflow::BaseGenerationParams;
@@ -80,6 +81,8 @@ pub struct MossGenerationParams {
     pub model_stack: MossModelStack,
     #[serde(default)]
     pub skip_layer: SkipLayerParams,
+    #[serde(default)]
+    pub editorial: MossEditorialParams,
 }
 
 impl Default for MossGenerationParams {
@@ -111,6 +114,7 @@ impl Default for MossGenerationParams {
             base,
             model_stack: MossModelStack::default(),
             skip_layer: SkipLayerParams::default(),
+            editorial: MossEditorialParams::default(),
         }
     }
 }
@@ -131,6 +135,7 @@ impl MossGenerationParams {
             self.base.ensure_prompt_blocks();
         }
         self.skip_layer.clamp();
+        self.editorial.normalize();
         self.base.width = self.base.width.clamp(64, 16384);
         self.base.height = self.base.height.clamp(64, 16384);
         self.base.ensure_resolution();

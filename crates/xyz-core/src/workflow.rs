@@ -1518,7 +1518,53 @@ pub fn build_moss_prompt(
         ),
     );
 
-    let positive_text = if let Some(tipo) = base.tipo.as_ref().filter(|tipo| tipo.enabled) {
+    let editorial = &params.editorial;
+    let positive_text = if editorial.enabled {
+        let aspect = crate::moss_editorial::moss_aspect_for_base(base);
+        let seed32 = resolved_seed.rem_euclid(1i64 << 32);
+        prompt.insert(
+            "editorial".to_owned(),
+            node(
+                "MOSSEditorialBuilder",
+                "MOSS 场景换装",
+                json!({
+                    "随机种子": seed32,
+                    "每次重随机": base.randomize_seed,
+                    "角色": editorial.character,
+                    "母题": editorial.motif,
+                    "画幅": aspect,
+                    "服装": editorial.costume,
+                    "单品": editorial.item,
+                    "覆盖提示词": editorial.override_prompt,
+                    "角色随机池": editorial.character_pool,
+                    "角色随机作品": editorial.character_work,
+                    "场景随机池": editorial.scene_pool,
+                    "LORA服装触发词": editorial.lora_outfit_triggers,
+                    "输出模式": editorial.output_mode,
+                    "画框布局数据": editorial.layout_data,
+                    "画布宽度": res_w.clone(),
+                    "画布高度": res_h.clone(),
+                    "姿势参考": editorial.pose_id,
+                    "姿势模式": editorial.pose_mode,
+                    "姿势对齐人物框": editorial.pose_align_box,
+                    "姿势控制强度": editorial.pose_strength,
+                    "画面风格": editorial.art_style,
+                    "触发词输入": editorial.trigger_input,
+                }),
+            ),
+        );
+        if show_text {
+            prompt.insert(
+                "editorial_preview".to_owned(),
+                node(
+                    "ShowText|pysssss",
+                    "场景换装提示词预览",
+                    json!({ "text": link("editorial", 0) }),
+                ),
+            );
+        }
+        link("editorial", 0)
+    } else if let Some(tipo) = base.tipo.as_ref().filter(|tipo| tipo.enabled) {
         let (id, slot) =
             insert_tipo_node(&mut prompt, json!(positive_prompt), base_w, base_h, tipo);
         if show_text {
@@ -1576,6 +1622,27 @@ pub fn build_moss_prompt(
             }),
         ),
     );
+    let (positive_cond, negative_cond) = if editorial.enabled && editorial.uses_pose_control() {
+        prompt.insert(
+            "pose_control".to_owned(),
+            node(
+                "MOSSImageControl",
+                "MOSS 姿势深度控制",
+                json!({
+                    "positive": link("5", 0),
+                    "negative": link("6", 0),
+                    "vae": link("3", 0),
+                    "strength": link("editorial", 4),
+                    "start_percent": 0.0,
+                    "end_percent": editorial.pose_end_percent,
+                    "depth_map": link("editorial", 3),
+                }),
+            ),
+        );
+        (link("pose_control", 0), link("pose_control", 1))
+    } else {
+        (link("5", 0), link("6", 0))
+    };
     prompt.insert(
         "9".to_owned(),
         node(
@@ -1584,8 +1651,8 @@ pub fn build_moss_prompt(
             sampler_inputs(
                 base,
                 model_ref,
-                link("5", 0),
-                link("6", 0),
+                positive_cond,
+                negative_cond,
                 link("8", 0),
                 resolved_seed,
             ),
@@ -1599,13 +1666,24 @@ pub fn build_moss_prompt(
             json!({ "samples": link("9", 0), "vae": link("3", 0) }),
         ),
     );
+    let mut final_image = insert_draw_text_node_sized(
+        &mut prompt,
+        base,
+        ("10".to_owned(), 0),
+        28,
+        res_w.clone(),
+        res_h.clone(),
+    );
+    final_image =
+        insert_handwriting_node_sized(&mut prompt, base, final_image, res_w.clone(), res_h.clone());
+    final_image = insert_watermark_node_sized(&mut prompt, base, final_image, res_w, res_h);
     prompt.insert(
         "999_save".to_owned(),
         node(
             "SaveImage",
             "保存图像",
             json!({
-                "images": link("10", 0),
+                "images": link(&final_image.0, final_image.1),
                 "filename_prefix": output_prefix(
                     &base.filename_prefix,
                     MOSS_DEFAULT_PREFIX,
@@ -4490,6 +4568,164 @@ mod anima_tests {
         let value = serde_json::to_value(&parsed).unwrap();
         assert!(value.get("promptBlocks").is_none());
         assert!(value.get("tipo").is_none());
+    }
+
+    #[test]
+    fn moss_editorial_wires_builder_and_skips_tipo() {
+        use crate::moss_editorial::MossEditorialParams;
+        use crate::resolution::{ResolutionParams, RATIO_STANDARD_V};
+        let mut params = moss_params();
+        params.base.seed = 592895979334803.0;
+        params.base.randomize_seed = false;
+        params.base.resolution = Some(ResolutionParams::new(RATIO_STANDARD_V, 1.33, 16));
+        params.editorial = MossEditorialParams {
+            enabled: true,
+            character: "miku".to_owned(),
+            motif: "moss_cyborg_neon_eye".to_owned(),
+            costume: "tailored_suit".to_owned(),
+            item: "lib:ol_denim_tee".to_owned(),
+            character_pool: "关闭".to_owned(),
+            scene_pool: "关闭".to_owned(),
+            output_mode: "MOSS画框JSON".to_owned(),
+            layout_data: "{\"items\":[]}".to_owned(),
+            art_style: "90年代复古动画".to_owned(),
+            trigger_input: "trig".to_owned(),
+            ..Default::default()
+        };
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), true);
+        assert!(!prompt.contains_key("tipo"));
+        assert!(!prompt.contains_key("tipo_preview"));
+        assert!(!prompt.contains_key("pose_control"));
+        assert_eq!(prompt["editorial"].class_type, "MOSSEditorialBuilder");
+        let ed = &prompt["editorial"].inputs;
+        assert_eq!(
+            ed["随机种子"].as_i64(),
+            Some(592895979334803i64.rem_euclid(1i64 << 32))
+        );
+        assert_eq!(ed["每次重随机"], false);
+        assert_eq!(ed["角色"], "miku");
+        assert_eq!(ed["母题"], "moss_cyborg_neon_eye");
+        assert_eq!(ed["画幅"], "3:4");
+        assert_eq!(ed["服装"], "tailored_suit");
+        assert_eq!(ed["单品"], "lib:ol_denim_tee");
+        assert_eq!(ed["覆盖提示词"], "");
+        assert_eq!(ed["角色随机池"], "关闭");
+        assert_eq!(ed["场景随机池"], "关闭");
+        assert_eq!(ed["LORA服装触发词"], false);
+        assert_eq!(ed["输出模式"], "MOSS画框JSON");
+        assert_eq!(ed["画框布局数据"], "{\"items\":[]}");
+        assert_eq!(ed["画布宽度"], json!(["resolution", 0]));
+        assert_eq!(ed["画布高度"], json!(["resolution", 1]));
+        assert_eq!(ed["姿势参考"], "");
+        assert_eq!(ed["姿势模式"], "精准深度");
+        assert_eq!(ed["姿势对齐人物框"], false);
+        assert_eq!(ed["姿势控制强度"], 0.85);
+        assert_eq!(ed["画面风格"], "90年代复古动画");
+        assert_eq!(ed["触发词输入"], "trig");
+        assert_eq!(prompt["5"].inputs["text"], json!(["editorial", 0]));
+        assert_eq!(prompt["editorial_preview"].class_type, "ShowText|pysssss");
+        assert_eq!(
+            prompt["editorial_preview"].inputs["text"],
+            json!(["editorial", 0])
+        );
+        assert_eq!(prompt["9"].inputs["positive"], json!(["5", 0]));
+        assert_eq!(prompt["9"].inputs["negative"], json!(["6", 0]));
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["10", 0]));
+    }
+
+    #[test]
+    fn moss_editorial_pose_control_modes() {
+        use crate::moss_editorial::MossEditorialParams;
+        use crate::resolution::{ResolutionParams, RATIO_STANDARD_V};
+        let mut params = moss_params();
+        params.base.seed = 42.0;
+        params.base.randomize_seed = false;
+        params.base.resolution = Some(ResolutionParams::new(RATIO_STANDARD_V, 1.33, 16));
+        params.editorial = MossEditorialParams {
+            enabled: true,
+            pose_id: "full_sexy_P001_front".to_owned(),
+            pose_mode: "精准深度".to_owned(),
+            pose_align_box: true,
+            pose_strength: 0.85,
+            pose_end_percent: 0.65,
+            ..Default::default()
+        };
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), false);
+        assert!(!prompt.contains_key("editorial_preview"));
+        assert_eq!(prompt["pose_control"].class_type, "MOSSImageControl");
+        let pc = &prompt["pose_control"].inputs;
+        assert_eq!(pc["positive"], json!(["5", 0]));
+        assert_eq!(pc["negative"], json!(["6", 0]));
+        assert_eq!(pc["vae"], json!(["3", 0]));
+        assert_eq!(pc["depth_map"], json!(["editorial", 3]));
+        assert_eq!(pc["strength"], json!(["editorial", 4]));
+        assert_eq!(pc["start_percent"], 0.0);
+        assert_eq!(pc["end_percent"], 0.65);
+        assert_eq!(prompt["9"].inputs["positive"], json!(["pose_control", 0]));
+        assert_eq!(prompt["9"].inputs["negative"], json!(["pose_control", 1]));
+        assert_eq!(prompt["editorial"].inputs["姿势对齐人物框"], true);
+
+        params.editorial.pose_mode = "仅转画框".to_owned();
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), false);
+        assert!(!prompt.contains_key("pose_control"));
+        assert_eq!(prompt["9"].inputs["positive"], json!(["5", 0]));
+        assert_eq!(prompt["9"].inputs["negative"], json!(["6", 0]));
+        assert_eq!(prompt["editorial"].inputs["姿势模式"], "仅转画框");
+    }
+
+    #[test]
+    fn moss_editorial_text_chain_and_aspect_fallback() {
+        use crate::moss_editorial::MossEditorialParams;
+        use crate::resolution::{ResolutionParams, RATIO_ULTRAWIDE_H};
+        let mut params = moss_params();
+        params.base.seed = 7.0;
+        params.base.randomize_seed = false;
+        params.base.resolution = Some(ResolutionParams::new(RATIO_ULTRAWIDE_H, 1.0, 16));
+        params.editorial = MossEditorialParams {
+            enabled: true,
+            ..Default::default()
+        };
+        let mut draw = DrawTextParams {
+            enabled: true,
+            text: "hi".to_owned(),
+            ..DrawTextParams::default()
+        };
+        draw.sync_with_image = true;
+        draw.handwriting = Some(HandwritingParams {
+            enabled: true,
+            image_name: "hw.png".to_owned(),
+            mask_name: "hw_mask.png".to_owned(),
+            drawn_width: None,
+            drawn_height: None,
+        });
+        draw.watermark = Some(WatermarkBakeConfig {
+            enabled: true,
+            text: "wm".to_owned(),
+            image_name: "wm.png".to_owned(),
+            mask_name: "wm_mask.png".to_owned(),
+            ..Default::default()
+        });
+        params.base.draw_text = Some(draw);
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), false);
+        assert_eq!(prompt["editorial"].inputs["画幅"], "16:9");
+        assert_eq!(prompt["28"].class_type, "DrawTextAdvanced");
+        assert_eq!(prompt["28"].inputs["img_composite"], json!(["10", 0]));
+        assert_eq!(prompt["28"].inputs["width"], json!(["resolution", 0]));
+        assert_eq!(prompt["28"].inputs["height"], json!(["resolution", 1]));
+        assert_eq!(prompt["hw_mix"].inputs["destination"], json!(["28", 0]));
+        assert_eq!(prompt["wm_mix"].inputs["destination"], json!(["hw_mix", 0]));
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["wm_mix", 0]));
+
+        params.base.resolution = None;
+        params.base.width = 1024;
+        params.base.height = 1360;
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), false);
+        assert!(!prompt.contains_key("resolution"));
+        assert_eq!(prompt["editorial"].inputs["画幅"], "3:4");
+        assert_eq!(prompt["editorial"].inputs["画布宽度"], 1024);
+        assert_eq!(prompt["editorial"].inputs["画布高度"], 1360);
+        assert_eq!(prompt["28"].inputs["width"], 1024);
+        assert_eq!(prompt["28"].inputs["height"], 1360);
     }
 
     #[test]

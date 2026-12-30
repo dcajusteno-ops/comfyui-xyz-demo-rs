@@ -85,6 +85,8 @@ pub struct Options {
     pub skip_layer_available: bool,
     pub show_text_available: bool,
     pub resolution_selector_available: bool,
+    pub moss_editorial_available: bool,
+    pub moss_image_control_available: bool,
     pub moss_missing_nodes: Vec<String>,
     pub anima_caps: xyz_core::workflow::AnimaCaps,
     pub anima_missing_nodes: Vec<String>,
@@ -151,6 +153,8 @@ impl Default for Options {
             skip_layer_available: true,
             show_text_available: false,
             resolution_selector_available: true,
+            moss_editorial_available: true,
+            moss_image_control_available: true,
             moss_missing_nodes: Vec::new(),
             anima_caps: xyz_core::workflow::AnimaCaps::default(),
             anima_missing_nodes: Vec::new(),
@@ -249,6 +253,8 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let skip_layer = get("SkipLayerGuidanceDiTSimple");
     let show_text = get("ShowText|pysssss");
     let resolution_selector = get("ResolutionSelector");
+    let moss_editorial = get("MOSSEditorialBuilder");
+    let moss_image_control = get("MOSSImageControl");
     let lora_loader = get("Lora Loader (LoraManager)");
     let lora_settings = client
         .get(format!("{base}/comfy/api/lm/settings"))
@@ -416,6 +422,12 @@ pub fn fetch_options_blocking(base: &str) -> Options {
             .as_ref()
             .map(|v| has_node_input(v, "ResolutionSelector"))
             .unwrap_or(true),
+        moss_editorial_available: moss_editorial
+            .as_ref()
+            .is_some_and(|v| has_node_input(v, "MOSSEditorialBuilder")),
+        moss_image_control_available: moss_image_control
+            .as_ref()
+            .is_some_and(|v| has_node_input(v, "MOSSImageControl")),
         moss_missing_nodes: {
             let required: [(&str, Option<&Value>); 4] = [
                 ("UNETLoader", unet.as_ref()),

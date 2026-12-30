@@ -17,6 +17,7 @@ use xyz_ui::widgets::{
 use crate::generation::JobMeta;
 use crate::screens::anima::{f64_slider, grid_row, select_list, select_or_input};
 use crate::screens::default::{Preset, PresetModal};
+use crate::screens::moss_editorial::{self, MossEditorialState};
 use crate::screens::preset_bar::{preset_bar, PresetBarAction, PresetTarget};
 use crate::screens::prompt::{
     lint_context, prompt_field, prompt_lint_badge, prompt_tag_blocks, EditorSide, PromptFieldKey,
@@ -39,6 +40,7 @@ pub struct MossTabState {
     pub status_until: f64,
     pub tipo_panel_open: bool,
     pub skip_panel_open: bool,
+    pub editorial: MossEditorialState,
 }
 
 impl Default for MossTabState {
@@ -52,6 +54,7 @@ impl Default for MossTabState {
             status_until: 0.0,
             tipo_panel_open: true,
             skip_panel_open: true,
+            editorial: MossEditorialState::default(),
         }
     }
 }
@@ -134,6 +137,19 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     {
         missing.push("SkipLayerGuidanceDiTSimple".to_owned());
     }
+    if state.moss_tab.params.editorial.enabled
+        && !options.moss_editorial_available
+        && !missing.iter().any(|n| n == "MOSSEditorialBuilder")
+    {
+        missing.push("MOSSEditorialBuilder".to_owned());
+    }
+    if state.moss_tab.params.editorial.enabled
+        && state.moss_tab.params.editorial.uses_pose_control()
+        && !options.moss_image_control_available
+        && !missing.iter().any(|n| n == "MOSSImageControl")
+    {
+        missing.push("MOSSImageControl".to_owned());
+    }
     if !missing.is_empty() {
         egui::Frame::new()
             .fill(theme.warning_soft())
@@ -159,6 +175,14 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         ui.add_space(8.0);
     }
+
+    // MOSS 场景换装入口 + 动作控制卡片
+    moss_editorial::entry_card(ui, cx, state, &mut changed);
+    if state.moss_tab.params.editorial.enabled {
+        ui.add_space(8.0);
+        moss_editorial::action_control_card(ui, cx, state, &mut changed);
+    }
+    ui.add_space(8.0);
 
     // 模型卡
     let mut stack = state.moss_tab.params.model_stack.clone();
@@ -583,7 +607,9 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         muted_label(ui, &theme, &state.moss_tab.status);
     }
 
-    preset_modal(&ctx, cx, state, ui.input(|i| i.time));
+    let now = ui.input(|i| i.time);
+    preset_modal(&ctx, cx, state, now);
+    moss_editorial::show_modal(&ctx, cx, state, now);
 }
 
 fn skip_layer_card(

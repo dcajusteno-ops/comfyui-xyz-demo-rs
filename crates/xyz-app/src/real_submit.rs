@@ -144,6 +144,7 @@ impl Harness {
                 self.state.handle_event(&self.ctx, event, now);
             }
             self.state.tick_dataset(&self.ctx, now);
+            self.state.tick_moss_editorial(&self.ctx, now);
             self.state.tick_lora(&self.ctx, now);
             self.state.tick_wardrobe(&self.ctx, now);
             self.state.tick_notes(&self.ctx, now);
@@ -1326,6 +1327,274 @@ fn real_submit_moss() {
     let result = harness.state.results[0].clone();
     assert_result_images(&harness, &result, "Moss 生图");
     eprintln!("[Moss 生图] {} texts={:?}", result.title(), result.texts);
+}
+
+fn prepare_moss_editorial(harness: &mut Harness) {
+    harness.state.active_tab = TabId::Moss;
+    let loaded = harness.pump(Duration::from_secs(40), |state| {
+        state.moss_tab.editorial.manifest.is_some() && !state.moss_tab.editorial.manifest_loading
+    });
+    assert!(
+        loaded,
+        "MOSS manifest 未加载：{:?}",
+        harness.toast_messages()
+    );
+    let char_ok = harness.pump(Duration::from_secs(20), |state| {
+        state.moss_tab.editorial.char_detail_id == state.moss_tab.params.editorial.character
+            && !state.moss_tab.editorial.char_loading
+    });
+    assert!(
+        char_ok,
+        "MOSS 角色校验未完成：err={:?} toasts={:?}",
+        harness.state.moss_tab.editorial.char_error,
+        harness.toast_messages()
+    );
+    harness.state.load_moss_poses_page(&harness.ctx, 0);
+    let poses_ok = harness.pump(Duration::from_secs(30), |state| {
+        !state.moss_tab.editorial.poses.items.is_empty() && !state.moss_tab.editorial.poses.loading
+    });
+    assert!(
+        poses_ok,
+        "MOSS 姿势列表未加载：err={:?} toasts={:?}",
+        harness.state.moss_tab.editorial.poses.error,
+        harness.toast_messages()
+    );
+}
+
+fn run_moss_editorial_case(harness: &mut Harness, label: &str) -> crate::generation::JobResult {
+    let before = harness.state.results.len();
+    harness.state.start_moss_generation(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(1200), |state| !state.progress.running);
+    assert!(
+        ok,
+        "{label} 超时：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    assert!(
+        harness.state.results.len() > before,
+        "{label} 失败：{:?}",
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    assert_result_images(harness, &result, label);
+    result
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_moss_editorial() {
+    use xyz_core::moss_editorial::MossEditorialParams;
+    use xyz_core::resolution::{ResolutionParams, RATIO_STANDARD_V};
+
+    let mut harness = Harness::new();
+    prepare_moss_editorial(&mut harness);
+    {
+        let params = &mut harness.state.moss_tab.params;
+        params.base.seed = 20261230.0;
+        params.base.randomize_seed = false;
+        params.base.resolution = Some(ResolutionParams::new(RATIO_STANDARD_V, 0.25, 16));
+        params.base.sync_resolution_size();
+        params.base.steps = 6;
+        params.base.cfg = 1.0;
+        params.base.batch_size = 1;
+        params.base.loras.clear();
+        params.base.draw_text = None;
+        params.editorial = MossEditorialParams {
+            enabled: true,
+            character: "miku".to_owned(),
+            motif: "moss_cyborg_neon_eye".to_owned(),
+            costume: "自动（跟随母题）".to_owned(),
+            output_mode: "MOSS画框JSON".to_owned(),
+            art_style: "跟随母题（默认）".to_owned(),
+            ..Default::default()
+        };
+        params.normalize();
+    }
+    let show_text = harness.state.default_tab.options.show_text_available;
+    eprintln!(
+        "[MOSS 场景换装] editorial_available={} image_control={} show_text={} manifest={:?} poses={}",
+        harness.state.default_tab.options.moss_editorial_available,
+        harness.state.default_tab.options.moss_image_control_available,
+        show_text,
+        harness
+            .state
+            .moss_tab
+            .editorial
+            .manifest
+            .as_ref()
+            .map(|m| (m.motifs.len(), m.costume_templates.len())),
+        harness.state.moss_tab.editorial.poses.items.len()
+    );
+    assert!(
+        harness.state.default_tab.options.moss_editorial_available,
+        "本机缺少 MOSSEditorialBuilder 节点"
+    );
+    assert!(
+        harness
+            .state
+            .default_tab
+            .options
+            .moss_image_control_available,
+        "本机缺少 MOSSImageControl 节点"
+    );
+
+    // 1) 无姿势：仅 MOSSEditorialBuilder（跳过 TIPO/分块）
+    let prompt = xyz_core::workflow::build_moss_prompt(
+        &harness.state.moss_tab.params,
+        &harness.state.wildcards,
+        show_text,
+    );
+    assert_eq!(prompt["editorial"].class_type, "MOSSEditorialBuilder");
+    assert!(!prompt.contains_key("tipo"));
+    assert!(!prompt.contains_key("pose_control"));
+    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·无姿势");
+    eprintln!(
+        "[MOSS 场景换装·无姿势] {} texts={:?}",
+        result.title(),
+        result.texts
+    );
+
+    // 2) 仅转画框：选择姿势但不插入 MOSSImageControl，也不需要深度 LoRA
+    let pose = harness.state.moss_tab.editorial.poses.items[0].clone();
+    {
+        let params = &mut harness.state.moss_tab.params;
+        params.editorial.pose_id = pose.id.clone();
+        params.editorial.pose_mode = "仅转画框".to_owned();
+        params.base.loras.clear();
+        harness.state.moss_tab.editorial.pose_detail = Some(pose.clone());
+    }
+    let prompt = xyz_core::workflow::build_moss_prompt(
+        &harness.state.moss_tab.params,
+        &harness.state.wildcards,
+        show_text,
+    );
+    assert!(!prompt.contains_key("pose_control"));
+    assert_eq!(prompt["editorial"].inputs["姿势参考"], pose.id);
+    assert_eq!(prompt["editorial"].inputs["姿势模式"], "仅转画框");
+    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·仅转画框");
+    eprintln!(
+        "[MOSS 场景换装·仅转画框] {} texts={:?}",
+        result.title(),
+        result.texts
+    );
+
+    // 3) 精准深度：自动查找并添加深度 LoRA，插入 MOSSImageControl
+    {
+        let params = &mut harness.state.moss_tab.params;
+        params.editorial.pose_mode = "精准深度".to_owned();
+        params.editorial.pose_align_box = true;
+        params.editorial.pose_strength = 0.85;
+        params.editorial.pose_end_percent = 0.65;
+        harness.state.moss_tab.editorial.depth_lora_attempted = false;
+        harness.state.moss_tab.editorial.depth_lora_error = None;
+    }
+    harness.state.ensure_moss_depth_lora(&harness.ctx, true);
+    let lora_ok = harness.pump(Duration::from_secs(30), |state| {
+        !state.moss_tab.editorial.depth_lora_lookup
+            && (xyz_core::moss_editorial::MossEditorialParams::has_depth_lora(
+                &state.moss_tab.params.base.loras,
+            ) || state.moss_tab.editorial.depth_lora_error.is_some())
+    });
+    assert!(lora_ok, "深度控制 LoRA 查找超时");
+    assert!(
+        xyz_core::moss_editorial::MossEditorialParams::has_depth_lora(
+            &harness.state.moss_tab.params.base.loras
+        ),
+        "未自动添加深度控制 LoRA：{:?}",
+        harness.state.moss_tab.editorial.depth_lora_error
+    );
+    let depth_lora = harness
+        .state
+        .moss_tab
+        .params
+        .base
+        .loras
+        .iter()
+        .find(|l| l.name.contains("moss_image_color_depth_control"))
+        .cloned()
+        .expect("缺少深度控制 LoRA");
+    assert!((depth_lora.strength - 1.0).abs() < 1e-6);
+    eprintln!("[MOSS 场景换装] depth lora = {}", depth_lora.name);
+    let prompt = xyz_core::workflow::build_moss_prompt(
+        &harness.state.moss_tab.params,
+        &harness.state.wildcards,
+        show_text,
+    );
+    assert_eq!(prompt["pose_control"].class_type, "MOSSImageControl");
+    assert_eq!(
+        prompt["pose_control"].inputs["depth_map"],
+        json!(["editorial", 3])
+    );
+    assert_eq!(
+        prompt["pose_control"].inputs["strength"],
+        json!(["editorial", 4])
+    );
+    assert_eq!(prompt["9"].inputs["positive"], json!(["pose_control", 0]));
+    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·精准深度");
+    eprintln!(
+        "[MOSS 场景换装·精准深度] {} texts={:?}",
+        result.title(),
+        result.texts
+    );
+
+    // 4) 文字特效 + 水印：Moss 工作流 VAEDecode → DrawTextAdvanced → 水印层 → SaveImage
+    {
+        let params = &mut harness.state.moss_tab.params;
+        params.editorial.pose_id.clear();
+        params.editorial.pose_mode = "精准深度".to_owned();
+        params.base.loras.clear();
+        params.base.draw_text = None;
+        harness.state.moss_tab.editorial.pose_detail = None;
+    }
+    harness.state.default_tab.params.draw_text = Some(xyz_core::workflow::DrawTextParams {
+        enabled: true,
+        text: "MOSS TEST".to_owned(),
+        size: 48.0,
+        horizontal_align: "center".to_owned(),
+        vertical_align: "center".to_owned(),
+        ..Default::default()
+    });
+    harness.state.watermark_auto = true;
+    harness.state.watermark_params = xyz_core::watermark::WatermarkParams {
+        text: "MOSS 水印".to_owned(),
+        font_size: 48.0,
+        color: "#FF0000".to_owned(),
+        opacity: 100.0,
+        position: "bottom-right".to_owned(),
+        margin: 16.0,
+        rotation: 0.0,
+    };
+    let baked = harness.pump(Duration::from_secs(30), |state| state.watermark_baked);
+    assert!(baked, "自动水印烘焙超时：{:?}", harness.toast_messages());
+    let draw_text = harness
+        .state
+        .default_tab
+        .params
+        .draw_text
+        .clone()
+        .expect("默认参数缺少文字特效配置");
+    assert!(
+        draw_text
+            .watermark
+            .as_ref()
+            .is_some_and(|wm| wm.enabled && wm.image_name == "xyz_watermark.png"),
+        "自动水印配置未写入默认 draw_text"
+    );
+    let mut preview_params = harness.state.moss_tab.params.clone();
+    preview_params.base.draw_text = Some(draw_text);
+    let prompt =
+        xyz_core::workflow::build_moss_prompt(&preview_params, &harness.state.wildcards, show_text);
+    assert_eq!(prompt["28"].class_type, "DrawTextAdvanced");
+    assert_eq!(prompt["28"].inputs["img_composite"], json!(["10", 0]));
+    assert!(prompt.contains_key("wm_mix"), "Moss 工作流缺少水印层");
+    assert_eq!(prompt["999_save"].inputs["images"], json!(["wm_mix", 0]));
+    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·文字特效水印");
+    eprintln!(
+        "[MOSS 场景换装·文字特效水印] {} texts={:?}",
+        result.title(),
+        result.texts
+    );
 }
 
 #[test]
