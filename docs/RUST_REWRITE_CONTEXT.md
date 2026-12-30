@@ -342,6 +342,8 @@ comfyui-xyz-demo-rs/
 
 | S3.18 | 2026-12-30 | 壁纸设置 UI 重叠 + 主面板毛玻璃不生效（用户反馈「壁纸设置这边 UI 显示有问题」「磨砂毛玻璃没有生效」）（**完成**）：① `theme_panel.rs` 壁纸 tab「压暗 / 面板不透明度」标签预留宽度 84→116，修复「面板不透明度 72%」文字与滑块重叠；主题弹窗 `body_h` 上限 470→580，壁纸页全部控件（含毛玻璃勾选框）完整显示；② 毛玻璃不生效根因：`load_wallpaper` 按 URL 去重，`wallpaper.blur` 变化不重建纹理（且 `let _ = blur` 丢弃）；新增 `AppState.wallpaper_blur` 参与去重与 `AppEvent::Wallpaper { url, blur, result }` 校验，同源仅切换 blur 时保留旧纹理待新纹理替换；③ 单测 `toggling_blur_reloads_wallpaper_texture`（假 HTTP 服务，验证开关 blur 各重载一次、参数不变不重复下载）；④ 截图钩子 `XYZ_SHOTS_THEME_TAB=wallpaper`，截图 `.scratch/moss-shots/theme-wp-blur-on|off` 对照确认毛玻璃生效与布局修复；差异见 PORT_DIFF P2-182 | fmt/clippy/test 全绿；截图对照；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
 
+| S3.19 | 2026-12-30 | LoRA 详情示例图闪烁修复（用户反馈「lora 详情的图片怎么一闪一闪的」）（**完成**）：根因是详情右侧 `ScrollArea` 布局全部 16 张示例图且 `example_media` 每帧对所有示例调用 `ensure_image`，其中 4577×5460 超大图解码约 100MB，总量约 300MB 远超 128MB 纹理 LRU 预算，触发「加载→淘汰→重载」抖动（用户状态栏纹理 120.4MB）；① `lora.rs::example_media` 仅当 `ui.clip_rect().expand(240.0).intersects(rect)` 时才加载示例图；② 新增 `xyz_media::cap_texture_size`（最长边 2560，面积均值缩小）并在 `AppEvent::Image` 插入纹理前统一应用；③ 单测 `cap_texture_size_scales_longest_edge_and_keeps_small_images`；④ 截图 `.scratch/moss-shots/lora-detail-fix`（真实 ComfyUI LoRA 管理，sonsp 示例 16 张）纹理 48.6MB；差异见 PORT_DIFF P2-183 | fmt/clippy/test 全绿；截图对照；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
+
 ---
 
 ## 7. 关键路径与命令

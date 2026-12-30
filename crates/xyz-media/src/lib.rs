@@ -9,4 +9,4 @@ pub mod decode;
 
 pub use cache::{TextureCache, DEFAULT_TEXTURE_BUDGET};
 pub use data_url::{compress_data_url, decode_data_url};
-pub use decode::{decode_file, decode_image, image_to_color_image};
+pub use decode::{cap_texture_size, decode_file, decode_image, image_to_color_image};

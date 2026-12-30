@@ -56,6 +56,13 @@
 - 新增单测 `toggling_blur_reloads_wallpaper_texture`；截图钩子 `XYZ_SHOTS_THEME_TAB=wallpaper`；截图 `.scratch/moss-shots/theme-wp-blur-on|off` 对照确认毛玻璃生效。
 - 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 修复：LoRA 详情示例图闪烁（S3.19，用户反馈）
+
+- **根因**：LoRA 详情右侧列表一次布局全部 16 张示例图，每帧对所有示例调用 `ensure_image`；其中包含 4577×5460 超大图（解码约 100MB），总量约 300MB，远超 128MB 纹理 LRU 预算，导致纹理「加载 → 淘汰 → 重载」循环，图片一闪一闪（用户截图状态栏纹理 120.4MB）。
+- **修复**：示例图仅在进入滚动视口（`clip_rect` 外扩 240px）时才加载；新增 `xyz_media::cap_texture_size`（最长边超过 2560 按面积均值等比缩小），所有经 `AppEvent::Image` 进入纹理缓存的图片统一限尺寸。
+- 单测 `cap_texture_size_scales_longest_edge_and_keeps_small_images`；截图 `.scratch/moss-shots/lora-detail-fix` 纹理占用降到 48.6MB。
+- 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

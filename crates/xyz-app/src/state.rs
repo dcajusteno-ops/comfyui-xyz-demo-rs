@@ -3412,6 +3412,7 @@ impl AppState {
                 self.pending_images.remove(&key);
                 match result {
                     Ok(image) => {
+                        let image = xyz_media::cap_texture_size(image);
                         self.textures.insert(ctx, &key, image);
                     }
                     Err(err) => {

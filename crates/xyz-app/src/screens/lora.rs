@@ -4294,7 +4294,9 @@ fn example_media(
             theme.muted(),
         );
     } else if !src.is_empty() {
-        state.ensure_image(ui.ctx(), &src);
+        if ui.clip_rect().expand(240.0).intersects(rect) {
+            state.ensure_image(ui.ctx(), &src);
+        }
         if let Some((tex_id, size)) = state
             .textures
             .get(&src)
