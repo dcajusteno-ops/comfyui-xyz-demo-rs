@@ -1876,6 +1876,9 @@ impl XyzApp {
         }
         config.frames += 1;
         let ready = match self.state.active_tab {
+            TabId::Default | TabId::Highres | TabId::Multi | TabId::Anima | TabId::Moss => {
+                self.state.default_tab.options_loaded || config.frames >= 120
+            }
             TabId::Notes => self.state.notes.loaded,
             TabId::Slots => self.state.wheel.loaded || self.state.wheel.error.is_some(),
             TabId::AnimaLibrary => self.state.anima_library_ready(),

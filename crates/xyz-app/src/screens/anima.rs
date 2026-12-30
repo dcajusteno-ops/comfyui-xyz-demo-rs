@@ -19,6 +19,7 @@ use xyz_ui::widgets::{
 
 use crate::generation::JobMeta;
 use crate::screens::default::{Preset, PresetModal};
+use crate::screens::resolution_selector;
 use crate::state::AppState;
 
 pub const ANIMA_PARAMS_KEY: &str = "comfyui_anima_params";
@@ -419,8 +420,6 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let gap = 14.0;
     let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(160.0);
     let mut model_stack = state.anima_tab.params.model_stack.clone();
-    let mut width = state.anima_tab.params.base.width;
-    let mut height = state.anima_tab.params.base.height;
     let mut local = false;
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
         0 => {
@@ -466,6 +465,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
     });
+    let resolution_available = options.resolution_selector_available;
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
         0 => {
             field(ui, &theme, "VAE", |ui| {
@@ -482,26 +482,73 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
         1 => {
-            field(ui, &theme, "宽", |ui| {
-                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
-                    local = true;
-                }
-            });
+            if resolution_selector::aspect_ratio_field(
+                ui,
+                &theme,
+                &mut state.anima_tab.params.base,
+                "anima-ratio",
+                w,
+            ) {
+                changed = true;
+            }
         }
         _ => {
-            field(ui, &theme, "高", |ui| {
-                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
-                    local = true;
-                }
-            });
+            if resolution_selector::megapixels_field(
+                ui,
+                &theme,
+                &mut state.anima_tab.params.base,
+                w,
+            ) {
+                changed = true;
+            }
         }
     });
     if local {
         state.anima_tab.params.model_stack = model_stack;
-        state.anima_tab.params.base.width = width;
-        state.anima_tab.params.base.height = height;
         changed = true;
     }
+    let mut flip = false;
+    grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
+        0 => {
+            if resolution_selector::multiple_field(
+                ui,
+                &theme,
+                &mut state.anima_tab.params.base,
+                "anima-multiple",
+                w,
+            ) {
+                changed = true;
+            }
+        }
+        1 => {
+            field(ui, &theme, "宽高", |ui| {
+                if button_sized_w(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Md,
+                    "翻转宽高",
+                    Some("RefreshCw"),
+                    true,
+                    w,
+                )
+                .clicked()
+                {
+                    flip = true;
+                }
+            });
+        }
+        _ => {}
+    });
+    if flip && resolution_selector::flip_resolution(&mut state.anima_tab.params.base) {
+        changed = true;
+    }
+    resolution_selector::resolution_hint(
+        ui,
+        &theme,
+        &state.anima_tab.params.base,
+        resolution_available,
+    );
 
     let mut batch = state.anima_tab.params.base.batch_size;
     let mut seed = state.anima_tab.params.base.seed as i64;
@@ -997,9 +1044,10 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
             now,
         );
         if let crate::screens::preset_bar::PresetBarAction::Apply(preset) = action {
-            if let Ok(parsed) =
+            if let Ok(mut parsed) =
                 serde_json::from_value::<AnimaGenerationParams>(preset.snapshot.clone())
             {
+                parsed.base.ensure_resolution();
                 state.anima_tab.params = parsed;
                 state.persist_anima_params();
                 state

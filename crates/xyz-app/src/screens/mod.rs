@@ -23,6 +23,7 @@ pub mod notes;
 pub mod preset_bar;
 pub mod prompt;
 pub mod prompt_blocks;
+pub mod resolution_selector;
 pub mod tagging;
 pub mod text;
 pub mod tipo_panel;

@@ -84,6 +84,7 @@ pub struct Options {
     pub tipo_available: bool,
     pub skip_layer_available: bool,
     pub show_text_available: bool,
+    pub resolution_selector_available: bool,
     pub moss_missing_nodes: Vec<String>,
     pub anima_caps: xyz_core::workflow::AnimaCaps,
     pub anima_missing_nodes: Vec<String>,
@@ -149,6 +150,7 @@ impl Default for Options {
             tipo_available: true,
             skip_layer_available: true,
             show_text_available: false,
+            resolution_selector_available: true,
             moss_missing_nodes: Vec::new(),
             anima_caps: xyz_core::workflow::AnimaCaps::default(),
             anima_missing_nodes: Vec::new(),
@@ -246,6 +248,7 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let tipo = get("TIPO");
     let skip_layer = get("SkipLayerGuidanceDiTSimple");
     let show_text = get("ShowText|pysssss");
+    let resolution_selector = get("ResolutionSelector");
     let lora_loader = get("Lora Loader (LoraManager)");
     let lora_settings = client
         .get(format!("{base}/comfy/api/lm/settings"))
@@ -409,6 +412,10 @@ pub fn fetch_options_blocking(base: &str) -> Options {
         show_text_available: show_text
             .as_ref()
             .is_some_and(|v| has_node_input(v, "ShowText|pysssss")),
+        resolution_selector_available: resolution_selector
+            .as_ref()
+            .map(|v| has_node_input(v, "ResolutionSelector"))
+            .unwrap_or(true),
         moss_missing_nodes: {
             let required: [(&str, Option<&Value>); 4] = [
                 ("UNETLoader", unet.as_ref()),

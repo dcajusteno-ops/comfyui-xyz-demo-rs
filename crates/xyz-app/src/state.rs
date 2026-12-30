@@ -598,6 +598,7 @@ impl AppState {
                     xyz_core::workflow::BaseGenerationParams,
                 >(params.clone())
                 {
+                    parsed.ensure_resolution();
                     if parsed.tipo_enabled() {
                         parsed.ensure_prompt_blocks();
                     }
@@ -611,6 +612,7 @@ impl AppState {
                 if let Ok(mut parsed) =
                     serde_json::from_value::<xyz_core::workflow::HighresParams>(params.clone())
                 {
+                    parsed.base.ensure_resolution();
                     if parsed.base.tipo_enabled() {
                         parsed.base.ensure_prompt_blocks();
                     }
@@ -618,9 +620,10 @@ impl AppState {
                 }
             }
             if let Some(params) = data.get(MULTI_PARAMS_KEY) {
-                if let Ok(parsed) =
+                if let Ok(mut parsed) =
                     serde_json::from_value::<xyz_core::multi::MultiGenerationParams>(params.clone())
                 {
+                    parsed.ensure_resolution();
                     self.multi_tab.params = parsed;
                 }
             }
@@ -628,6 +631,7 @@ impl AppState {
                 if let Ok(mut parsed) =
                     serde_json::from_value::<xyz_core::anima::AnimaGenerationParams>(params.clone())
                 {
+                    parsed.base.ensure_resolution();
                     if parsed.base.tipo_enabled() {
                         parsed.base.ensure_prompt_blocks();
                     }
@@ -749,6 +753,11 @@ impl AppState {
                 self.dataset_tab.run = xyz_core::dataset::normalize_dataset_run(value);
             }
         }
+        self.default_tab.params.ensure_resolution();
+        self.highres_tab.params.base.ensure_resolution();
+        self.multi_tab.params.ensure_resolution();
+        self.anima_tab.params.base.ensure_resolution();
+        self.moss_tab.params.normalize();
         self.ui_state_loaded = true;
         let api = self.api.clone();
         let tx = self.tx.clone();
@@ -811,6 +820,7 @@ impl AppState {
             return;
         }
         let mut params = self.default_tab.params.clone();
+        params.ensure_resolution();
         params.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_default_prompt(&params, &self.wildcards);
         let meta = crate::screens::default::default_job_meta(&params);
@@ -896,7 +906,8 @@ impl AppState {
         if self.progress.running {
             return;
         }
-        let params = self.moss_tab.params.clone();
+        let mut params = self.moss_tab.params.clone();
+        params.base.ensure_resolution();
         let show_text = self.default_tab.options.show_text_available;
         let prompt = xyz_core::workflow::build_moss_prompt(&params, &self.wildcards, show_text);
         let meta = crate::screens::moss::moss_job_meta(&params);
@@ -1000,6 +1011,7 @@ impl AppState {
         }
         let mut params = self.anima_tab.params.clone();
         anima_screen::normalize_model_stack(&mut params.model_stack, &self.default_tab.options);
+        params.base.ensure_resolution();
         params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_anima_prompt(
             &params,
@@ -1031,7 +1043,8 @@ impl AppState {
         if self.progress.running {
             return;
         }
-        let params = self.multi_tab.params.clone();
+        let mut params = self.multi_tab.params.clone();
+        params.ensure_resolution();
         let prompt = xyz_core::workflow::build_multi_prompt(&params, &self.wildcards);
         let meta = multi_screen::multi_job_meta(&params);
         self.progress = ProgressState {
@@ -1060,6 +1073,7 @@ impl AppState {
             return;
         }
         let mut params = self.multi_tab.params.clone();
+        params.ensure_resolution();
         params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_multi_prompt(&params, &self.wildcards);
         let meta = multi_screen::multi_job_meta(&params);
@@ -1089,6 +1103,7 @@ impl AppState {
             return;
         }
         let mut params = self.highres_tab.params.clone();
+        params.base.ensure_resolution();
         params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_highres_prompt(&params, &self.wildcards);
         let meta = highres_screen::highres_job_meta(&params);
@@ -1116,7 +1131,8 @@ impl AppState {
         if self.progress.running {
             return;
         }
-        let params = self.highres_tab.params.clone();
+        let mut params = self.highres_tab.params.clone();
+        params.base.ensure_resolution();
         let prompt = xyz_core::workflow::build_highres_prompt(&params, &self.wildcards);
         let meta = highres_screen::highres_job_meta(&params);
         self.progress = ProgressState {
@@ -5912,8 +5928,16 @@ mod xyz_tests {
         state.apply_ui_state(&ctx, &value);
         let params = &state.moss_tab.params;
         assert_eq!(params.base.positive_prompt, "1girl");
-        assert_eq!(params.base.width, 832);
+        assert_eq!(params.base.width, 816);
         assert_eq!(params.base.height, 1216);
+        let resolution = params
+            .base
+            .resolution
+            .as_ref()
+            .expect("旧宽高迁移到 ResolutionSelector");
+        assert_eq!(resolution.aspect_ratio, "2:3 (Portrait Photo)");
+        assert_eq!(resolution.megapixels, 0.95);
+        assert_eq!(resolution.multiple, 16);
         assert_eq!(params.base.steps, 8);
         assert_eq!(params.base.sampler_name, "euler_ancestral");
         assert_eq!(params.base.negative_prompt, "lowres");

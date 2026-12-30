@@ -11,7 +11,7 @@ use xyz_core::workflow::resolve_seed;
 use xyz_ui::fonts;
 use xyz_ui::widgets::{
     button, button_sized, button_sized_w, checkbox_field, divider, field, modal, modal_actions,
-    muted_label, number_input, rounded_rect, select, text_input, ButtonKind, ButtonSize, UiCtx,
+    muted_label, number_input, rounded_rect, text_input, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
@@ -23,6 +23,7 @@ use crate::screens::prompt::{
     TagBlockTarget,
 };
 use crate::screens::prompt_blocks::prompt_blocks_editor;
+use crate::screens::resolution_selector;
 use crate::screens::tipo_panel::{tipo_section, TipoAction};
 use crate::state::AppState;
 use crate::tabs::TabId;
@@ -71,16 +72,6 @@ pub fn moss_job_meta(params: &MossGenerationParams) -> JobMeta {
         seed: resolve_seed(params.base.seed, params.base.randomize_seed),
     }
 }
-
-pub(crate) const MOSS_RESOLUTION_PRESETS: &[(&str, i64, i64)] = &[
-    ("1024x1360 (工作流默认)", 1024, 1360),
-    ("1360x1024 (翻转)", 1360, 1024),
-    ("832x1216 (工作流备用)", 832, 1216),
-    ("1216x832 (翻转备用)", 1216, 832),
-    ("1024x1024", 1024, 1024),
-    ("1024x1536", 1024, 1536),
-    ("1536x1024", 1536, 1024),
-];
 
 pub fn show_header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
@@ -285,66 +276,43 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(8.0);
 
     // 基础表单
-    let mut preset_label = MOSS_RESOLUTION_PRESETS
-        .iter()
-        .find(|(_, w, h)| {
-            *w == state.moss_tab.params.base.width && *h == state.moss_tab.params.base.height
-        })
-        .map(|(label, _, _)| (*label).to_owned())
-        .unwrap_or_else(|| "custom".to_owned());
-    let mut width = state.moss_tab.params.base.width;
-    let mut height = state.moss_tab.params.base.height;
-    let mut local = false;
-    let preset_opts: Vec<(String, &str)> = {
-        let mut opts: Vec<(String, &str)> = MOSS_RESOLUTION_PRESETS
-            .iter()
-            .map(|(label, _, _)| ((*label).to_owned(), *label))
-            .collect();
-        opts.push(("custom".to_owned(), "自定义"));
-        opts
-    };
+    let resolution_available = options.resolution_selector_available;
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
         0 => {
-            field(ui, &theme, "宽高预设", |ui| {
-                if select(
-                    ui,
-                    &theme,
-                    "moss-resolution",
-                    &mut preset_label,
-                    &preset_opts,
-                    w,
-                ) {
-                    if let Some((_, pw, ph)) = MOSS_RESOLUTION_PRESETS
-                        .iter()
-                        .find(|(l, _, _)| *l == preset_label)
-                    {
-                        width = *pw;
-                        height = *ph;
-                        local = true;
-                    }
-                }
-            });
+            if resolution_selector::aspect_ratio_field(
+                ui,
+                &theme,
+                &mut state.moss_tab.params.base,
+                "moss-ratio",
+                w,
+            ) {
+                changed = true;
+            }
         }
         1 => {
-            field(ui, &theme, "宽", |ui| {
-                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
-                    local = true;
-                }
-            });
+            if resolution_selector::megapixels_field(ui, &theme, &mut state.moss_tab.params.base, w)
+            {
+                changed = true;
+            }
         }
         _ => {
-            field(ui, &theme, "高", |ui| {
-                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
-                    local = true;
-                }
-            });
+            if resolution_selector::multiple_field(
+                ui,
+                &theme,
+                &mut state.moss_tab.params.base,
+                "moss-multiple",
+                w,
+            ) {
+                changed = true;
+            }
         }
     });
-    if local {
-        state.moss_tab.params.base.width = width;
-        state.moss_tab.params.base.height = height;
-        changed = true;
-    }
+    resolution_selector::resolution_hint(
+        ui,
+        &theme,
+        &state.moss_tab.params.base,
+        resolution_available,
+    );
 
     let mut batch = state.moss_tab.params.base.batch_size;
     let mut seed = state.moss_tab.params.base.seed as i64;
@@ -957,15 +925,16 @@ mod tests {
     }
 
     #[test]
-    fn resolution_presets_include_workflow_sizes() {
-        assert!(MOSS_RESOLUTION_PRESETS
-            .iter()
-            .any(|(_, w, h)| *w == 1024 && *h == 1360));
-        assert!(MOSS_RESOLUTION_PRESETS
-            .iter()
-            .any(|(_, w, h)| *w == 832 && *h == 1216));
-        assert!(MOSS_RESOLUTION_PRESETS
-            .iter()
-            .any(|(_, w, h)| *w == 1216 && *h == 832));
+    fn resolution_selector_covers_moss_workflow_sizes() {
+        use xyz_core::resolution::{size_table, ResolutionParams, RATIO_STANDARD_V};
+        let params = ResolutionParams::from_legacy_size(1024, 1360);
+        assert_eq!(params.aspect_ratio, RATIO_STANDARD_V);
+        assert_eq!(params.megapixels, 1.33);
+        assert_eq!(params.multiple, 16);
+        assert_eq!(params.size(), (1024, 1360));
+        assert_eq!(params.flipped().size(), (1360, 1024));
+        let table = size_table(1.0, 16);
+        assert!(table.iter().any(|(_, w, h)| *w == 1248 && *h == 832));
+        assert!(table.iter().any(|(_, w, h)| *w == 1024 && *h == 1024));
     }
 }

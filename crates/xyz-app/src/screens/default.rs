@@ -12,6 +12,7 @@ use xyz_ui::widgets::{
 };
 
 use crate::generation::{JobMeta, Options};
+use crate::screens::resolution_selector;
 use crate::state::{AppEvent, AppState};
 
 pub const PRESETS_KEY: &str = "comfyui_presets";
@@ -121,23 +122,6 @@ impl DefaultTabState {
     }
 }
 
-pub(crate) const RESOLUTION_PRESETS: &[(&str, i64, i64)] = &[
-    ("512x768", 512, 768),
-    ("768x1024", 768, 1024),
-    ("832x1216", 832, 1216),
-    ("1024x1024", 1024, 1024),
-    ("1024x1344 (最推荐)", 1024, 1344),
-    ("1344x1024 (最推荐-翻转)", 1344, 1024),
-    ("1024x1280 (很好)", 1024, 1280),
-    ("1280x1024 (很好-翻转)", 1280, 1024),
-    ("960x1280 (推荐)", 960, 1280),
-    ("1280x960 (推荐-翻转)", 1280, 960),
-    ("1024x1216 (安全)", 1024, 1216),
-    ("1216x1024 (安全-翻转)", 1216, 1024),
-    ("1024x1536", 1024, 1536),
-    ("1536x1024", 1536, 1024),
-];
-
 pub(crate) const PATH_PRESETS: &[(&str, &str)] = &[
     ("日期 / ComfyUI", "%date:yyyy-MM-dd%/ComfyUI"),
     ("ComfyUI / 日期", "ComfyUI/%date:yyyy-MM-dd%"),
@@ -198,18 +182,10 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let options = state.default_tab.options.clone();
     let mut changed = false;
 
-    // 行 1：大模型 / 宽高预设 / 宽
+    // 行 1：大模型 / 宽高比 / 百万像素
     let mut checkpoint = state.default_tab.params.checkpoint.clone();
-    let mut resolution_label = RESOLUTION_PRESETS
-        .iter()
-        .find(|(_, w, h)| {
-            *w == state.default_tab.params.width && *h == state.default_tab.params.height
-        })
-        .map(|(label, _, _)| (*label).to_owned())
-        .unwrap_or_else(|| "custom".to_owned());
-    let mut width = state.default_tab.params.width;
-    let mut pending_height: Option<i64> = None;
     let checkpoints = options.checkpoints.clone();
+    let resolution_available = options.resolution_selector_available;
     grid_row(ui, gap, col_w, |ui, col, w| match col {
         0 => {
             field(ui, &theme, "大模型", |ui| {
@@ -223,51 +199,41 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
         1 => {
-            field(ui, &theme, "宽高预设", |ui| {
-                let mut opts: Vec<(String, &str)> = RESOLUTION_PRESETS
-                    .iter()
-                    .map(|(label, _, _)| ((*label).to_owned(), *label))
-                    .collect();
-                opts.push(("custom".to_owned(), "custom"));
-                if select(ui, &theme, "default-res", &mut resolution_label, &opts, w) {
-                    if let Some((_, pw, ph)) = RESOLUTION_PRESETS
-                        .iter()
-                        .find(|(l, _, _)| *l == resolution_label)
-                    {
-                        width = *pw;
-                        pending_height = Some(*ph);
-                        changed = true;
-                    }
-                }
-            });
+            if resolution_selector::aspect_ratio_field(
+                ui,
+                &theme,
+                &mut state.default_tab.params,
+                "default-ratio",
+                w,
+            ) {
+                changed = true;
+            }
         }
         _ => {
-            field(ui, &theme, "宽", |ui| {
-                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::megapixels_field(ui, &theme, &mut state.default_tab.params, w) {
+                changed = true;
+            }
         }
     });
-    if changed {
+    if checkpoint != state.default_tab.params.checkpoint {
         state.default_tab.params.checkpoint = checkpoint;
-        state.default_tab.params.width = width;
-        if let Some(h) = pending_height {
-            state.default_tab.params.height = h;
-        }
+        changed = true;
     }
 
-    // 行 2：高 / 翻转宽高 / 批量
-    let mut height = state.default_tab.params.height;
+    // 行 2：倍数 / 翻转宽高 / 批量
     let mut batch = state.default_tab.params.batch_size;
     let mut flip = false;
     grid_row(ui, gap, col_w, |ui, col, w| match col {
         0 => {
-            field(ui, &theme, "高", |ui| {
-                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::multiple_field(
+                ui,
+                &theme,
+                &mut state.default_tab.params,
+                "default-multiple",
+                w,
+            ) {
+                changed = true;
+            }
         }
         1 => {
             field(ui, &theme, "宽高", |ui| {
@@ -295,15 +261,19 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
     });
-    if flip {
-        std::mem::swap(&mut width, &mut height);
+    if flip && resolution_selector::flip_resolution(&mut state.default_tab.params) {
         changed = true;
     }
-    if changed {
-        state.default_tab.params.width = width;
-        state.default_tab.params.height = height;
+    if batch != state.default_tab.params.batch_size {
         state.default_tab.params.batch_size = batch;
+        changed = true;
     }
+    resolution_selector::resolution_hint(
+        ui,
+        &theme,
+        &state.default_tab.params,
+        resolution_available,
+    );
 
     // 行 3：Seed / 随机 seed / Steps
     let mut seed = state.default_tab.params.seed;
@@ -939,7 +909,8 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             .cloned()
         {
             match serde_json::from_value::<BaseGenerationParams>(preset.snapshot.clone()) {
-                Ok(next) => {
+                Ok(mut next) => {
+                    next.ensure_resolution();
                     state.default_tab.params = next;
                     state.persist_default_params();
                     state

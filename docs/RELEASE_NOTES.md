@@ -98,6 +98,12 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **验证**：真实 ComfyUI 提交 `real_submit_moss`（1024×1360 + ShowText 文本）、`real_submit_default_tipo`（832×1216）通过；fmt / clippy / test 全绿（xyz-app 181 passed / 20 ignored）；截图对照（`.scratch/moss-shots`）并修复分块 / TIPO 在高修、Anima、默认生图的宽度与列布局；release exe 重建（105.7 MB）；E2E 54/54 全绿；Moss 页签内存实测（Moss 页签 22.8 MB WS / 79.0 MB Private（带分块 + TIPO 数据 16.2 / 77.1；对照默认生图 26.7 / 77.5））。
 - 差异见 `docs/PORT_DIFF_AND_TODO.md` P2-173..P2-176。
 
+## ResolutionSelector 统一生图宽高（S3.24）
+
+- 默认生图 / 高清修复 / 多人工作流 / Anima 生图 / Moss 生图改用「宽高比 + 百万像素 + 倍数」三字段，由 ComfyUI `ResolutionSelector` 节点派生宽高；各比例选项旁直接显示对应宽×高，提示行与悬停尺寸表可查看全部 8 档比例尺寸。
+- 旧宽高数据自动迁移到最近组合（如 832×1216→816×1216、1024×1344→1024×1360），参数保留 `width`/`height` 兼容旧接口与预设；多人画布尺寸随 ResolutionSelector 自动派生。
+- 真实 ComfyUI 验证默认 / 高修 / 多人 / Anima 文生图与图生图 / Moss 六种出图尺寸全部等于派生值；截图对照 1600×1000 与 1100×700 深/浅色。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-188。
+
 ## 白昼模式 + 壁纸文字对比度修复（S3.23）
 
 - 修复白昼模式开启壁纸后侧栏 / 顶栏 / 表单文字看不清：浅色壁纸模式表面不透明度下限提高到 80%、玻璃面板与面板同底，正文 / 次要文字改为更深的高对比色（`#1c1917` / `#44403c`），任意壁纸下文字对比度 ≥ 4.5:1。

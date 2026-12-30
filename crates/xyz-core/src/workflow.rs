@@ -11,6 +11,7 @@ use crate::anima::{anima_upscale_target_size, AnimaGenerationParams};
 use crate::moss::{MossGenerationParams, MOSS_DEFAULT_PREFIX};
 use crate::multi::MultiGenerationParams;
 use crate::prompt_blocks::PromptBlocks;
+use crate::resolution::ResolutionParams;
 use crate::tipo::{tipo_output_index, TipoParams};
 
 pub const MAX_SEED: f64 = 9007199254740991.0; // 2^53 - 1
@@ -344,6 +345,9 @@ pub struct BaseGenerationParams {
     pub width: i64,
     #[serde(default = "default_height")]
     pub height: i64,
+    /// ResolutionSelector 参数（宽高比 / 百万像素 / 倍数）；`None` 表示旧数据或字面量宽高路径。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<ResolutionParams>,
     #[serde(default = "default_batch")]
     pub batch_size: i64,
     #[serde(default = "default_seed")]
@@ -417,6 +421,7 @@ impl Default for BaseGenerationParams {
             negative_prompt: String::new(),
             width: default_width(),
             height: default_height(),
+            resolution: None,
             batch_size: default_batch(),
             seed: default_seed(),
             randomize_seed: true,
@@ -445,6 +450,48 @@ impl BaseGenerationParams {
 
     pub fn tipo_enabled(&self) -> bool {
         self.tipo.as_ref().is_some_and(|tipo| tipo.enabled)
+    }
+
+    /// 确保存在 ResolutionSelector 参数：旧数据按宽高迁移，随后把派生尺寸同步回 `width`/`height`。
+    pub fn ensure_resolution(&mut self) -> bool {
+        let original = self.resolution.clone();
+        let mut params = original
+            .clone()
+            .unwrap_or_else(|| ResolutionParams::from_legacy_size(self.width, self.height));
+        params.normalize();
+        let (width, height) = params.size();
+        let changed =
+            original.as_ref() != Some(&params) || self.width != width || self.height != height;
+        self.width = width;
+        self.height = height;
+        self.resolution = Some(params);
+        changed
+    }
+
+    /// 当前生效的派生尺寸；未启用 ResolutionSelector 时返回字面量 `width`/`height`。
+    pub fn resolved_size(&self) -> (i64, i64) {
+        self.resolution
+            .as_ref()
+            .map(|resolution| resolution.size())
+            .unwrap_or((self.width, self.height))
+    }
+
+    /// 同步派生尺寸回 `width`/`height`（修改 `resolution` 后调用）。
+    pub fn sync_resolution_size(&mut self) {
+        if let Some(resolution) = self.resolution.as_mut() {
+            resolution.normalize();
+            let (width, height) = resolution.size();
+            self.width = width;
+            self.height = height;
+        }
+    }
+
+    /// 清除 ResolutionSelector（回退字面量宽高，如 XYZ 轴直接指定 width/height 时）。
+    pub fn clear_resolution_keep_size(&mut self) {
+        let (width, height) = self.resolved_size();
+        self.width = width;
+        self.height = height;
+        self.resolution = None;
     }
 
     /// 分块开启时返回「提示词」块内容，否则返回正向提示词（用于外部追加类写入）。
@@ -551,6 +598,29 @@ fn node(class_type: &str, title: &str, inputs: Value) -> WfNode {
 
 fn link(id: &str, slot: i64) -> Value {
     json!([id, slot])
+}
+
+pub const RESOLUTION_NODE_ID: &str = "resolution";
+
+/// 插入 `ResolutionSelector` 节点并返回 `(width 连线, height 连线)`；未启用时返回 `None`。
+pub fn insert_resolution_selector(
+    prompt: &mut ComfyPrompt,
+    base: &BaseGenerationParams,
+) -> Option<(Value, Value)> {
+    let resolution = base.resolution.as_ref()?.normalized();
+    prompt.insert(
+        RESOLUTION_NODE_ID.to_owned(),
+        node(
+            "ResolutionSelector",
+            "分辨率选择器",
+            json!({
+                "aspect_ratio": resolution.aspect_ratio,
+                "megapixels": resolution.megapixels,
+                "multiple": resolution.multiple,
+            }),
+        ),
+    );
+    Some((link(RESOLUTION_NODE_ID, 0), link(RESOLUTION_NODE_ID, 1)))
 }
 
 /* ------------------------------------------------------------------ *
@@ -937,11 +1007,13 @@ pub fn insert_tipo_preview_node(prompt: &mut ComfyPrompt, source: (&str, i64)) {
     );
 }
 
-fn insert_draw_text_node(
+fn insert_draw_text_node_sized(
     prompt: &mut ComfyPrompt,
     params: &BaseGenerationParams,
     input_image: (String, i64),
     next_id: i64,
+    base_width: Value,
+    base_height: Value,
 ) -> (String, i64) {
     let Some(draw) = params.draw_text.as_ref().filter(|d| d.enabled) else {
         return input_image;
@@ -952,12 +1024,12 @@ fn insert_draw_text_node(
     }
     let id = next_id.to_string();
     let width = if draw.sync_with_image {
-        json!(params.width)
+        base_width
     } else {
         json!(draw.width)
     };
     let height = if draw.sync_with_image {
-        json!(params.height)
+        base_height
     } else {
         json!(draw.height)
     };
@@ -1080,20 +1152,6 @@ fn insert_layer_node(
     (format!("{prefix}_mix"), 0)
 }
 
-fn insert_handwriting_node(
-    prompt: &mut ComfyPrompt,
-    params: &BaseGenerationParams,
-    input_image: (String, i64),
-) -> (String, i64) {
-    insert_handwriting_node_sized(
-        prompt,
-        params,
-        input_image,
-        json!(params.width),
-        json!(params.height),
-    )
-}
-
 fn insert_handwriting_node_sized(
     prompt: &mut ComfyPrompt,
     params: &BaseGenerationParams,
@@ -1118,20 +1176,6 @@ fn insert_handwriting_node_sized(
         input_image,
         width,
         height,
-    )
-}
-
-fn insert_watermark_node(
-    prompt: &mut ComfyPrompt,
-    params: &BaseGenerationParams,
-    input_image: (String, i64),
-) -> (String, i64) {
-    insert_watermark_node_sized(
-        prompt,
-        params,
-        input_image,
-        json!(params.width),
-        json!(params.height),
     )
 }
 
@@ -1164,20 +1208,6 @@ fn insert_watermark_node_sized(
         input_image,
         width,
         height,
-    )
-}
-
-fn img2img_latent(
-    prompt: &mut ComfyPrompt,
-    params: &BaseGenerationParams,
-    vae: Value,
-) -> Option<(String, i64)> {
-    img2img_latent_sized(
-        prompt,
-        params,
-        vae,
-        json!(params.width),
-        json!(params.height),
     )
 }
 
@@ -1279,6 +1309,11 @@ pub fn build_default_prompt(
     };
 
     let mut prompt: ComfyPrompt = BTreeMap::new();
+    let resolution_refs = insert_resolution_selector(&mut prompt, params);
+    let (res_w, res_h) = resolution_refs
+        .clone()
+        .unwrap_or_else(|| (json!(params.width), json!(params.height)));
+    let (base_w, base_h) = params.resolved_size();
     prompt.insert(
         "1".to_owned(),
         node(
@@ -1302,13 +1337,7 @@ pub fn build_default_prompt(
         ),
     );
     let positive_text = if let Some(tipo) = params.tipo.as_ref().filter(|tipo| tipo.enabled) {
-        let (id, slot) = insert_tipo_node(
-            &mut prompt,
-            json!(full_positive),
-            params.width,
-            params.height,
-            tipo,
-        );
+        let (id, slot) = insert_tipo_node(&mut prompt, json!(full_positive), base_w, base_h, tipo);
         link(&id, slot)
     } else {
         json!(full_positive)
@@ -1335,8 +1364,8 @@ pub fn build_default_prompt(
             "EmptyLatentImage",
             "空 Latent",
             json!({
-                "width": params.width,
-                "height": params.height,
+                "width": res_w.clone(),
+                "height": res_h.clone(),
                 "batch_size": params.batch_size,
             }),
         ),
@@ -1365,7 +1394,13 @@ pub fn build_default_prompt(
         ),
     );
 
-    if let Some(latent) = img2img_latent(&mut prompt, params, link("1", 2)) {
+    if let Some(latent) = img2img_latent_sized(
+        &mut prompt,
+        params,
+        link("1", 2),
+        res_w.clone(),
+        res_h.clone(),
+    ) {
         prompt.remove("5");
         if let Some(ksampler) = prompt.get_mut("6") {
             ksampler
@@ -1374,9 +1409,22 @@ pub fn build_default_prompt(
         }
     }
 
-    let mut final_image = insert_draw_text_node(&mut prompt, params, ("7".to_owned(), 0), 8);
-    final_image = insert_handwriting_node(&mut prompt, params, final_image);
-    final_image = insert_watermark_node(&mut prompt, params, final_image);
+    let mut final_image = insert_draw_text_node_sized(
+        &mut prompt,
+        params,
+        ("7".to_owned(), 0),
+        8,
+        res_w.clone(),
+        res_h.clone(),
+    );
+    final_image = insert_handwriting_node_sized(
+        &mut prompt,
+        params,
+        final_image,
+        res_w.clone(),
+        res_h.clone(),
+    );
+    final_image = insert_watermark_node_sized(&mut prompt, params, final_image, res_w, res_h);
 
     prompt.insert(
         "999_save".to_owned(),
@@ -1419,6 +1467,11 @@ pub fn build_moss_prompt(
     let stack = &params.model_stack;
 
     let mut prompt: ComfyPrompt = BTreeMap::new();
+    let resolution_refs = insert_resolution_selector(&mut prompt, base);
+    let (res_w, res_h) = resolution_refs
+        .clone()
+        .unwrap_or_else(|| (json!(base.width), json!(base.height)));
+    let (base_w, base_h) = base.resolved_size();
     prompt.insert(
         "1".to_owned(),
         node(
@@ -1466,13 +1519,8 @@ pub fn build_moss_prompt(
     );
 
     let positive_text = if let Some(tipo) = base.tipo.as_ref().filter(|tipo| tipo.enabled) {
-        let (id, slot) = insert_tipo_node(
-            &mut prompt,
-            json!(positive_prompt),
-            base.width,
-            base.height,
-            tipo,
-        );
+        let (id, slot) =
+            insert_tipo_node(&mut prompt, json!(positive_prompt), base_w, base_h, tipo);
         if show_text {
             insert_tipo_preview_node(&mut prompt, (&id, slot));
         }
@@ -1522,8 +1570,8 @@ pub fn build_moss_prompt(
             "EmptyLatentImage",
             "空Latent图像",
             json!({
-                "width": base.width,
-                "height": base.height,
+                "width": res_w,
+                "height": res_h,
                 "batch_size": base.batch_size,
             }),
         ),
@@ -1589,6 +1637,11 @@ pub fn build_multi_prompt(
     wildcards: &BTreeMap<String, Vec<String>>,
 ) -> ComfyPrompt {
     let base = &params.base;
+    let (canvas_w, canvas_h) = if base.resolution.is_some() {
+        base.resolved_size()
+    } else {
+        (params.canvas_width, params.canvas_height)
+    };
     let resolved_seed = resolve_seed(base.seed, base.randomize_seed);
     let global_prompt = resolve_dynamic_prompt(&params.global_prompt, resolved_seed, wildcards);
     let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, resolved_seed, wildcards);
@@ -1610,8 +1663,8 @@ pub fn build_multi_prompt(
         "use_fill": params.use_fill,
         "global_use_fill": false,
         "canvas": {
-            "width": params.canvas_width,
-            "height": params.canvas_height,
+            "width": canvas_w,
+            "height": canvas_h,
         },
         "characters": characters,
         "settings": {
@@ -1631,6 +1684,10 @@ pub fn build_multi_prompt(
     };
 
     let mut prompt: ComfyPrompt = BTreeMap::new();
+    let resolution_refs = insert_resolution_selector(&mut prompt, base);
+    let (res_w, res_h) = resolution_refs
+        .clone()
+        .unwrap_or_else(|| (json!(base.width), json!(base.height)));
     prompt.insert(
         "1".to_owned(),
         node(
@@ -1648,8 +1705,8 @@ pub fn build_multi_prompt(
                 "syntax_mode": params.syntax_mode,
                 "use_fill": params.use_fill,
                 "mce_config": mce_config.to_string(),
-                "canvas_width": params.canvas_width,
-                "canvas_height": params.canvas_height,
+                "canvas_width": canvas_w,
+                "canvas_height": canvas_h,
                 "multi_character_editor": "",
             }),
         ),
@@ -1693,7 +1750,7 @@ pub fn build_multi_prompt(
         node(
             "ResolutionMasterSimplify",
             "Resolution Master Simplify",
-            json!({ "width": base.width, "height": base.height }),
+            json!({ "width": res_w.clone(), "height": res_h.clone() }),
         ),
     );
     prompt.insert(
@@ -1747,7 +1804,8 @@ pub fn build_multi_prompt(
         }
     }
 
-    let mut final_image = insert_draw_text_node(&mut prompt, base, ("10".to_owned(), 0), 28);
+    let mut final_image =
+        insert_draw_text_node_sized(&mut prompt, base, ("10".to_owned(), 0), 28, res_w, res_h);
     final_image =
         insert_handwriting_node_sized(&mut prompt, base, final_image, link("22", 0), link("22", 1));
     final_image =
@@ -1906,6 +1964,11 @@ pub fn build_anima_prompt(
     let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, resolved_seed, wildcards);
 
     let mut prompt: ComfyPrompt = BTreeMap::new();
+    let resolution_refs = insert_resolution_selector(&mut prompt, base);
+    let (res_w, res_h) = resolution_refs
+        .clone()
+        .unwrap_or_else(|| (json!(base.width), json!(base.height)));
+    let (base_w, base_h) = base.resolved_size();
     prompt.insert(
         "1".to_owned(),
         node(
@@ -2001,8 +2064,7 @@ pub fn build_anima_prompt(
         json!(positive_prompt)
     };
     if let Some(tipo) = base.tipo.as_ref().filter(|tipo| tipo.enabled) {
-        let (id, slot) =
-            insert_tipo_node(&mut prompt, positive_text, base.width, base.height, tipo);
+        let (id, slot) = insert_tipo_node(&mut prompt, positive_text, base_w, base_h, tipo);
         positive_text = link(&id, slot);
     }
     prompt.insert(
@@ -2028,8 +2090,8 @@ pub fn build_anima_prompt(
         ),
     );
 
-    let mut nominal_width = base.width as f64;
-    let mut nominal_height = base.height as f64;
+    let mut nominal_width = base_w as f64;
+    let mut nominal_height = base_h as f64;
     let use_img2img = stages.img2img && !params.img2img.image_name.is_empty();
     let latent_ref: (String, i64) = if use_img2img {
         prompt.insert(
@@ -2043,8 +2105,8 @@ pub fn build_anima_prompt(
         if caps.use_image_resize_kjv2 {
             let mut inputs = serde_json::Map::new();
             inputs.insert("image".to_owned(), link("0", 0));
-            inputs.insert("width".to_owned(), json!(base.width));
-            inputs.insert("height".to_owned(), json!(base.height));
+            inputs.insert("width".to_owned(), res_w.clone());
+            inputs.insert("height".to_owned(), res_h.clone());
             inputs.insert(
                 "upscale_method".to_owned(),
                 json!(params.img2img.upscale_method),
@@ -2071,8 +2133,8 @@ pub fn build_anima_prompt(
                     json!({
                         "image": link("0", 0),
                         "upscale_method": params.img2img.upscale_method,
-                        "width": base.width,
-                        "height": base.height,
+                        "width": res_w.clone(),
+                        "height": res_h.clone(),
                         "crop": "disabled",
                     }),
                 ),
@@ -2094,8 +2156,8 @@ pub fn build_anima_prompt(
                 "EmptyLatentImage",
                 "空Latent图像",
                 json!({
-                    "width": base.width,
-                    "height": base.height,
+                    "width": res_w.clone(),
+                    "height": res_h.clone(),
                     "batch_size": base.batch_size,
                 }),
             ),
@@ -2319,7 +2381,14 @@ pub fn build_anima_prompt(
         (nominal_width as i64, nominal_height as i64)
     };
 
-    let mut final_image = insert_draw_text_node(&mut prompt, base, current_image, next_id);
+    let mut final_image = insert_draw_text_node_sized(
+        &mut prompt,
+        base,
+        current_image,
+        next_id,
+        res_w.clone(),
+        res_h.clone(),
+    );
     final_image = insert_handwriting_node_sized(
         &mut prompt,
         base,
@@ -2929,6 +2998,11 @@ pub fn build_highres_prompt(
     let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, base_seed, wildcards);
 
     let mut prompt: ComfyPrompt = BTreeMap::new();
+    let resolution_refs = insert_resolution_selector(&mut prompt, base);
+    let (res_w, res_h) = resolution_refs
+        .clone()
+        .unwrap_or_else(|| (json!(base.width), json!(base.height)));
+    let (base_w, base_h) = base.resolved_size();
     prompt.insert(
         "1".to_owned(),
         node(
@@ -2952,13 +3026,8 @@ pub fn build_highres_prompt(
         ),
     );
     let positive_text = if let Some(tipo) = base.tipo.as_ref().filter(|tipo| tipo.enabled) {
-        let (id, slot) = insert_tipo_node(
-            &mut prompt,
-            json!(positive_prompt),
-            base.width,
-            base.height,
-            tipo,
-        );
+        let (id, slot) =
+            insert_tipo_node(&mut prompt, json!(positive_prompt), base_w, base_h, tipo);
         link(&id, slot)
     } else {
         json!(positive_prompt)
@@ -2985,8 +3054,8 @@ pub fn build_highres_prompt(
             "EmptyLatentImage",
             "空 Latent",
             json!({
-                "width": base.width,
-                "height": base.height,
+                "width": res_w.clone(),
+                "height": res_h.clone(),
                 "batch_size": base.batch_size,
             }),
         ),
@@ -3015,7 +3084,13 @@ pub fn build_highres_prompt(
         ),
     );
 
-    if let Some(latent) = img2img_latent(&mut prompt, base, link("1", 2)) {
+    if let Some(latent) = img2img_latent_sized(
+        &mut prompt,
+        base,
+        link("1", 2),
+        res_w.clone(),
+        res_h.clone(),
+    ) {
         prompt.remove("5");
         if let Some(ksampler) = prompt.get_mut("6") {
             ksampler
@@ -3120,14 +3195,14 @@ pub fn build_highres_prompt(
         });
     }
     let scaled_width = if enable_upscale {
-        (base.width as f64 * params.scale_by).round() as i64
+        (base_w as f64 * params.scale_by).round() as i64
     } else {
-        base.width
+        base_w
     };
     let scaled_height = if enable_upscale {
-        (base.height as f64 * params.scale_by).round() as i64
+        (base_h as f64 * params.scale_by).round() as i64
     } else {
-        base.height
+        base_h
     };
     if !stages.is_empty() {
         let leading = if enable_upscale {
@@ -3171,7 +3246,14 @@ pub fn build_highres_prompt(
         ),
     );
 
-    let mut final_image = insert_draw_text_node(&mut prompt, base, current_image, next_id);
+    let mut final_image = insert_draw_text_node_sized(
+        &mut prompt,
+        base,
+        current_image,
+        next_id,
+        res_w.clone(),
+        res_h.clone(),
+    );
     next_id += 2;
     final_image = insert_handwriting_node_sized(
         &mut prompt,
@@ -4438,5 +4520,113 @@ mod anima_tests {
         base.positive_prompt = "1girl, solo, sunset, masterpiece".to_owned();
         base.ensure_prompt_blocks();
         assert_eq!(base.prompt_blocks.as_ref().unwrap().quality, "masterpiece");
+    }
+}
+
+#[cfg(test)]
+mod resolution_workflow_tests {
+    use super::*;
+
+    #[test]
+    fn default_and_highres_wire_resolution_selector() {
+        let mut base = BaseGenerationParams::default();
+        assert!(base.ensure_resolution());
+        assert_eq!((base.width, base.height), (816, 1216));
+        let prompt = build_default_prompt(&base, &BTreeMap::new());
+        assert_eq!(prompt["resolution"].class_type, "ResolutionSelector");
+        assert_eq!(
+            prompt["resolution"].inputs["aspect_ratio"],
+            "2:3 (Portrait Photo)"
+        );
+        assert_eq!(prompt["resolution"].inputs["megapixels"], 0.95);
+        assert_eq!(prompt["resolution"].inputs["multiple"], 16);
+        assert_eq!(prompt["5"].inputs["width"], json!(["resolution", 0]));
+        assert_eq!(prompt["5"].inputs["height"], json!(["resolution", 1]));
+
+        base.img2img = Some(Img2ImgParams {
+            enabled: true,
+            image_name: "ref.png".to_owned(),
+            ..Img2ImgParams::default()
+        });
+        let prompt = build_default_prompt(&base, &BTreeMap::new());
+        assert!(!prompt.contains_key("5"));
+        assert_eq!(
+            prompt["i2i_scale"].inputs["width"],
+            json!(["resolution", 0])
+        );
+        assert_eq!(
+            prompt["i2i_scale"].inputs["height"],
+            json!(["resolution", 1])
+        );
+
+        let mut highres = HighresParams::default();
+        highres.base.ensure_resolution();
+        let prompt = build_highres_prompt(&highres, &BTreeMap::new());
+        assert_eq!(prompt["resolution"].class_type, "ResolutionSelector");
+        assert_eq!(prompt["5"].inputs["width"], json!(["resolution", 0]));
+        assert_eq!(prompt["5"].inputs["height"], json!(["resolution", 1]));
+
+        // 未启用 ResolutionSelector 的旧参数仍走字面量宽高
+        let legacy = BaseGenerationParams::default();
+        let prompt = build_default_prompt(&legacy, &BTreeMap::new());
+        assert!(!prompt.contains_key("resolution"));
+        assert_eq!(prompt["5"].inputs["width"], 832);
+        assert_eq!(prompt["5"].inputs["height"], 1216);
+    }
+
+    #[test]
+    fn multi_and_anima_wire_resolution_selector() {
+        let mut multi = MultiGenerationParams::default();
+        multi.ensure_resolution();
+        assert_eq!((multi.base.width, multi.base.height), (1024, 1536));
+        assert_eq!((multi.canvas_width, multi.canvas_height), (1024, 1536));
+        let prompt = build_multi_prompt(&multi, &BTreeMap::new());
+        assert_eq!(prompt["resolution"].class_type, "ResolutionSelector");
+        assert_eq!(prompt["22"].inputs["width"], json!(["resolution", 0]));
+        assert_eq!(prompt["22"].inputs["height"], json!(["resolution", 1]));
+        let config: Value =
+            serde_json::from_str(prompt["27"].inputs["mce_config"].as_str().unwrap()).unwrap();
+        assert_eq!(config["canvas"]["width"], 1024);
+        assert_eq!(config["canvas"]["height"], 1536);
+        assert_eq!(prompt["27"].inputs["canvas_width"], 1024);
+        assert_eq!(prompt["27"].inputs["canvas_height"], 1536);
+
+        let mut anima = AnimaGenerationParams::default();
+        anima.base.ensure_resolution();
+        let prompt = build_anima_prompt(&anima, &BTreeMap::new(), AnimaCaps::default());
+        assert_eq!(prompt["resolution"].class_type, "ResolutionSelector");
+        assert_eq!(prompt["46"].inputs["width"], json!(["resolution", 0]));
+        assert_eq!(prompt["46"].inputs["height"], json!(["resolution", 1]));
+
+        anima.stages.img2img = true;
+        anima.img2img.image_name = "ref.png".to_owned();
+        let prompt = build_anima_prompt(&anima, &BTreeMap::new(), AnimaCaps::default());
+        assert!(!prompt.contains_key("46"));
+        assert_eq!(prompt["32"].inputs["width"], json!(["resolution", 0]));
+        assert_eq!(prompt["32"].inputs["height"], json!(["resolution", 1]));
+    }
+
+    #[test]
+    fn moss_wires_resolution_selector_and_legacy_clear() {
+        let mut moss = MossGenerationParams::default();
+        moss.normalize();
+        assert_eq!((moss.base.width, moss.base.height), (1024, 1360));
+        let prompt = build_moss_prompt(&moss, &BTreeMap::new(), false);
+        assert_eq!(prompt["resolution"].class_type, "ResolutionSelector");
+        assert_eq!(
+            prompt["resolution"].inputs["aspect_ratio"],
+            "3:4 (Portrait Standard)"
+        );
+        assert_eq!(prompt["resolution"].inputs["megapixels"], 1.33);
+        assert_eq!(prompt["8"].inputs["width"], json!(["resolution", 0]));
+        assert_eq!(prompt["8"].inputs["height"], json!(["resolution", 1]));
+        assert_eq!(prompt["tipo"].inputs["width"], 1024);
+        assert_eq!(prompt["tipo"].inputs["height"], 1360);
+
+        let mut base = BaseGenerationParams::default();
+        base.ensure_resolution();
+        base.clear_resolution_keep_size();
+        assert!(base.resolution.is_none());
+        assert_eq!((base.width, base.height), (816, 1216));
     }
 }

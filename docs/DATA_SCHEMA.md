@@ -91,7 +91,8 @@ data/
 
 ### 2.2 Rust 新增的可选参数键（向后兼容）
 
-- `comfyui_default_params` / `comfyui_highres_params` / `comfyui_anima_params` / `comfyui_moss_params` 内的两个可选键（缺省不写、旧数据可读）：
+- `comfyui_default_params` / `comfyui_highres_params` / `comfyui_multi_params` / `comfyui_anima_params` / `comfyui_moss_params` 内的以下可选键（缺省不写、旧数据可读）：
+  - `resolution`（S3.24）：`{aspectRatio, megapixels, multiple}` —— ComfyUI `ResolutionSelector` 参数；`aspectRatio` 为 8 档字符串之一（`1:1 (Square)` / `2:3 (Portrait Photo)` / `3:2 (Photo)` / `3:4 (Portrait Standard)` / `4:3 (Standard)` / `9:16 (Portrait Widescreen)` / `16:9 (Widescreen)` / `21:9 (Ultrawide)`），`megapixels` 0.10–16.00（步进 0.01），`multiple` 8–128（步进 4，默认 16）。`width`/`height` 仍保留并同步为派生结果（旧数据读入时按最近组合迁移，如 832×1216→2:3/0.95/16→816×1216）；`comfyui_multi_params` 的 `canvasWidth`/`canvasHeight` 同步派生值。
   - `promptBlocks`：`{enabled, prompt, requirement, quality, loraTriggers, artists}`（正向提示词 5 分块；`positivePrompt` 仍是唯一出图依据，分块编辑后由 Rust 按「画师串 → LoRA 触发词 → 提示词 → 要求词 → 质量词」以 `, ` 拼接写回 `positivePrompt`）。
   - `tipo`：`{enabled, tipoModel, format, nlPrompt, banTags, temperature, topP, minP, topK, tagLength, nlLength, seed, randomizeSeed, device, output, sizeMode, width, height}`（TIPO 节点参数，每个工作流各自保存；「复制设置到其他工作流」写入其余三个生成页签）。
 - 提示词折叠 key：`comfyui_prompt_collapsed:{scope}:{label}`，`scope` 扩展 `moss`（`moss:提示词` / `moss:要求词` / `moss:质量词` / `moss:LoRA 触发词` / `moss:画师串` / `moss:反向提示词`），默认/高修/Anima 的 5 个分块沿用同一规则（`default:提示词`、`highres:画师串`、`anima:质量词` 等），布尔值，反向默认折叠、其余默认展开。

@@ -12,8 +12,9 @@ use xyz_ui::widgets::{
 };
 
 use crate::generation::JobMeta;
+use crate::screens::default::PATH_PRESETS;
 use crate::screens::default::{Preset, PresetModal};
-use crate::screens::default::{PATH_PRESETS, RESOLUTION_PRESETS};
+use crate::screens::resolution_selector;
 use crate::state::AppState;
 
 pub const HIGHRES_PARAMS_KEY: &str = "comfyui_highres_params";
@@ -156,16 +157,10 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let gap = 14.0;
     let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(160.0);
 
-    // 行 1：大模型 / 宽高预设 / 宽
+    // 行 1：大模型 / 宽高比 / 百万像素
     let mut checkpoint = state.highres_tab.params.base.checkpoint.clone();
-    let mut width = state.highres_tab.params.base.width;
-    let mut height = state.highres_tab.params.base.height;
-    let mut resolution_label = RESOLUTION_PRESETS
-        .iter()
-        .find(|(_, w, h)| *w == width && *h == height)
-        .map(|(label, _, _)| (*label).to_owned())
-        .unwrap_or_else(|| "custom".to_owned());
     let checkpoints = options.checkpoints.clone();
+    let resolution_available = options.resolution_selector_available;
     grid_row(ui, gap, col_w, |ui, col, w| match col {
         0 => {
             field(ui, &theme, "大模型", |ui| {
@@ -179,48 +174,46 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
         1 => {
-            field(ui, &theme, "宽高预设", |ui| {
-                let mut opts: Vec<(String, &str)> = RESOLUTION_PRESETS
-                    .iter()
-                    .map(|(label, _, _)| ((*label).to_owned(), *label))
-                    .collect();
-                opts.push(("custom".to_owned(), "custom"));
-                if select(ui, &theme, "highres-res", &mut resolution_label, &opts, w) {
-                    if let Some((_, pw, ph)) = RESOLUTION_PRESETS
-                        .iter()
-                        .find(|(l, _, _)| *l == resolution_label)
-                    {
-                        width = *pw;
-                        height = *ph;
-                        changed = true;
-                    }
-                }
-            });
+            if resolution_selector::aspect_ratio_field(
+                ui,
+                &theme,
+                &mut state.highres_tab.params.base,
+                "highres-ratio",
+                w,
+            ) {
+                changed = true;
+            }
         }
         _ => {
-            field(ui, &theme, "宽", |ui| {
-                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::megapixels_field(
+                ui,
+                &theme,
+                &mut state.highres_tab.params.base,
+                w,
+            ) {
+                changed = true;
+            }
         }
     });
-    if changed {
+    if checkpoint != state.highres_tab.params.base.checkpoint {
         state.highres_tab.params.base.checkpoint = checkpoint;
-        state.highres_tab.params.base.width = width;
-        state.highres_tab.params.base.height = height;
+        changed = true;
     }
 
-    // 行 2：高 / 翻转宽高 / 批量
+    // 行 2：倍数 / 翻转宽高 / 批量
     let mut batch = state.highres_tab.params.base.batch_size;
     let mut flip = false;
     grid_row(ui, gap, col_w, |ui, col, w| match col {
         0 => {
-            field(ui, &theme, "高", |ui| {
-                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::multiple_field(
+                ui,
+                &theme,
+                &mut state.highres_tab.params.base,
+                "highres-multiple",
+                w,
+            ) {
+                changed = true;
+            }
         }
         1 => {
             field(ui, &theme, "宽高", |ui| {
@@ -248,15 +241,19 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
     });
-    if flip {
-        std::mem::swap(&mut width, &mut height);
+    if flip && resolution_selector::flip_resolution(&mut state.highres_tab.params.base) {
         changed = true;
     }
-    if changed {
-        state.highres_tab.params.base.width = width;
-        state.highres_tab.params.base.height = height;
+    if batch != state.highres_tab.params.base.batch_size {
         state.highres_tab.params.base.batch_size = batch;
+        changed = true;
     }
+    resolution_selector::resolution_hint(
+        ui,
+        &theme,
+        &state.highres_tab.params.base,
+        resolution_available,
+    );
 
     // 行 3：Seed / 随机 seed / Steps
     let mut seed = state.highres_tab.params.base.seed as i64;
@@ -716,7 +713,9 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
             now,
         );
         if let crate::screens::preset_bar::PresetBarAction::Apply(preset) = action {
-            if let Ok(parsed) = serde_json::from_value::<HighresParams>(preset.snapshot.clone()) {
+            if let Ok(mut parsed) = serde_json::from_value::<HighresParams>(preset.snapshot.clone())
+            {
+                parsed.base.ensure_resolution();
                 state.highres_tab.params = parsed;
                 state.persist_highres_params();
                 state

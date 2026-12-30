@@ -19,8 +19,9 @@ use xyz_ui::widgets::{
 };
 
 use crate::generation::JobMeta;
+use crate::screens::default::PATH_PRESETS;
 use crate::screens::default::{Preset, PresetModal};
-use crate::screens::default::{PATH_PRESETS, RESOLUTION_PRESETS};
+use crate::screens::resolution_selector;
 use crate::screens::text::parse_hex_color;
 use crate::state::AppState;
 
@@ -310,16 +311,11 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let gap = 14.0;
     let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(160.0);
 
-    // 行 1：大模型 / 宽高预设 / 宽
+    // 行 1：大模型 / 宽高比 / 百万像素
     let mut checkpoint = state.multi_tab.params.base.checkpoint.clone();
-    let mut width = state.multi_tab.params.base.width;
-    let mut height = state.multi_tab.params.base.height;
-    let mut resolution_label = RESOLUTION_PRESETS
-        .iter()
-        .find(|(_, w, h)| *w == width && *h == height)
-        .map(|(label, _, _)| (*label).to_owned())
-        .unwrap_or_else(|| "custom".to_owned());
     let checkpoints = options.checkpoints.clone();
+    let resolution_available = options.resolution_selector_available;
+    let mut resolution_changed = false;
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
         0 => {
             field(ui, &theme, "大模型", |ui| {
@@ -333,48 +329,46 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
         1 => {
-            field(ui, &theme, "宽高预设", |ui| {
-                let mut opts: Vec<(String, &str)> = RESOLUTION_PRESETS
-                    .iter()
-                    .map(|(label, _, _)| ((*label).to_owned(), *label))
-                    .collect();
-                opts.push(("custom".to_owned(), "custom"));
-                if select(ui, &theme, "multi-res", &mut resolution_label, &opts, w) {
-                    if let Some((_, pw, ph)) = RESOLUTION_PRESETS
-                        .iter()
-                        .find(|(l, _, _)| *l == resolution_label)
-                    {
-                        width = *pw;
-                        height = *ph;
-                        changed = true;
-                    }
-                }
-            });
+            if resolution_selector::aspect_ratio_field(
+                ui,
+                &theme,
+                &mut state.multi_tab.params.base,
+                "multi-ratio",
+                w,
+            ) {
+                resolution_changed = true;
+            }
         }
         _ => {
-            field(ui, &theme, "宽", |ui| {
-                if number_input(ui, &theme, &mut width, 64..=8192, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::megapixels_field(
+                ui,
+                &theme,
+                &mut state.multi_tab.params.base,
+                w,
+            ) {
+                resolution_changed = true;
+            }
         }
     });
-    if changed {
+    if checkpoint != state.multi_tab.params.base.checkpoint {
         state.multi_tab.params.base.checkpoint = checkpoint;
-        state.multi_tab.params.base.width = width;
-        state.multi_tab.params.base.height = height;
+        changed = true;
     }
 
-    // 行 2：高 / 翻转宽高 / 批量
+    // 行 2：倍数 / 翻转宽高 / 批量
     let mut batch = state.multi_tab.params.base.batch_size;
     let mut flip = false;
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
         0 => {
-            field(ui, &theme, "高", |ui| {
-                if number_input(ui, &theme, &mut height, 64..=8192, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::multiple_field(
+                ui,
+                &theme,
+                &mut state.multi_tab.params.base,
+                "multi-multiple",
+                w,
+            ) {
+                resolution_changed = true;
+            }
         }
         1 => {
             field(ui, &theme, "宽高", |ui| {
@@ -402,15 +396,25 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             });
         }
     });
-    if flip {
-        std::mem::swap(&mut width, &mut height);
+    if flip && resolution_selector::flip_resolution(&mut state.multi_tab.params.base) {
+        resolution_changed = true;
+    }
+    if resolution_changed {
+        let (width, height) = state.multi_tab.params.base.resolved_size();
+        state.multi_tab.params.canvas_width = width;
+        state.multi_tab.params.canvas_height = height;
         changed = true;
     }
-    if changed {
-        state.multi_tab.params.base.width = width;
-        state.multi_tab.params.base.height = height;
+    if batch != state.multi_tab.params.base.batch_size {
         state.multi_tab.params.base.batch_size = batch;
+        changed = true;
     }
+    resolution_selector::resolution_hint(
+        ui,
+        &theme,
+        &state.multi_tab.params.base,
+        resolution_available,
+    );
 
     // 行 3：Seed / 随机 seed / Steps
     let mut seed = state.multi_tab.params.base.seed as i64;
@@ -699,9 +703,10 @@ fn header(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
             now,
         );
         if let crate::screens::preset_bar::PresetBarAction::Apply(preset) = action {
-            if let Ok(parsed) =
+            if let Ok(mut parsed) =
                 serde_json::from_value::<MultiGenerationParams>(preset.snapshot.clone())
             {
+                parsed.ensure_resolution();
                 state.multi_tab.params = parsed;
                 state.persist_multi_params();
                 state
@@ -845,8 +850,6 @@ fn multi_settings(
             let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(140.0);
             let mut syntax = state.multi_tab.params.syntax_mode.clone();
             let mut fusion = state.multi_tab.params.fusion_mode.clone();
-            let mut canvas_w = state.multi_tab.params.canvas_width;
-            let mut canvas_h = state.multi_tab.params.canvas_height;
             let mut use_fill = state.multi_tab.params.use_fill;
             let mut local = false;
             grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
@@ -874,19 +877,20 @@ fn multi_settings(
                 }
                 _ => {}
             });
-            grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
+            grid_row(ui, gap, col_w, 62.0, |ui, col, _w| match col {
                 0 => {
-                    field(ui, theme, "多人画布宽", |ui| {
-                        if number_input(ui, theme, &mut canvas_w, 256..=8192, w).changed() {
-                            local = true;
-                        }
+                    field(ui, theme, "多人画布", |ui| {
+                        let (w, h) = state.multi_tab.params.base.resolved_size();
+                        ui.label(
+                            egui::RichText::new(format!("{w} × {h}"))
+                                .font(fonts::regular(13.0))
+                                .color(theme.text()),
+                        );
                     });
                 }
                 1 => {
-                    field(ui, theme, "多人画布高", |ui| {
-                        if number_input(ui, theme, &mut canvas_h, 256..=8192, w).changed() {
-                            local = true;
-                        }
+                    field(ui, theme, "画布来源", |ui| {
+                        muted_label(ui, theme, "由 ResolutionSelector 自动派生");
                     });
                 }
                 _ => {
@@ -901,8 +905,6 @@ fn multi_settings(
                 let params = &mut state.multi_tab.params;
                 params.syntax_mode = syntax;
                 params.fusion_mode = fusion;
-                params.canvas_width = canvas_w;
-                params.canvas_height = canvas_h;
                 params.use_fill = use_fill;
                 *changed = true;
             }

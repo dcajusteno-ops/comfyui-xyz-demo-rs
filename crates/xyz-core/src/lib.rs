@@ -16,6 +16,7 @@ pub mod multi;
 pub mod noobai;
 pub mod prompt;
 pub mod prompt_blocks;
+pub mod resolution;
 pub mod sheet;
 pub mod tagging;
 pub mod tipo;

@@ -90,6 +90,7 @@ impl Default for MossGenerationParams {
             negative_prompt: MOSS_DEFAULT_NEGATIVE.to_owned(),
             width: MOSS_DEFAULT_WIDTH,
             height: MOSS_DEFAULT_HEIGHT,
+            resolution: None,
             batch_size: 1,
             seed: MOSS_DEFAULT_SEED,
             randomize_seed: true,
@@ -132,6 +133,7 @@ impl MossGenerationParams {
         self.skip_layer.clamp();
         self.base.width = self.base.width.clamp(64, 16384);
         self.base.height = self.base.height.clamp(64, 16384);
+        self.base.ensure_resolution();
         self.base.steps = self.base.steps.clamp(1, 200);
         self.base.cfg = self.base.cfg.clamp(0.0, 30.0);
         self.base.batch_size = self.base.batch_size.clamp(1, 64);
@@ -206,7 +208,11 @@ mod tests {
         partial.normalize();
         assert!(partial.base.prompt_blocks.is_some());
         assert_eq!(partial.base.tipo.as_ref().unwrap().temperature, 2.0);
-        assert_eq!(partial.base.width, 64);
+        assert!(partial.base.resolution.is_some());
+        assert_eq!(
+            (partial.base.width, partial.base.height),
+            partial.base.resolved_size()
+        );
         assert_eq!(partial.model_stack.unet_name, MOSS_DEFAULT_UNET);
     }
 }

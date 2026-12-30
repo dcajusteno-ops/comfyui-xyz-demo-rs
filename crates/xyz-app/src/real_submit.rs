@@ -1349,3 +1349,243 @@ fn real_submit_default_tipo() {
         result.texts
     );
 }
+
+fn set_resolution(
+    base: &mut xyz_core::workflow::BaseGenerationParams,
+    ratio: &str,
+    megapixels: f64,
+    multiple: i64,
+) -> (i64, i64) {
+    base.resolution = Some(xyz_core::resolution::ResolutionParams::new(
+        ratio, megapixels, multiple,
+    ));
+    base.sync_resolution_size();
+    (base.width, base.height)
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_resolution_selector_sizes() {
+    let mut harness = Harness::new();
+
+    // 默认生图：1:1 / 0.25MP / 16 -> 512x512
+    prepare_default(&mut harness);
+    {
+        let params = &mut harness.state.default_tab.params;
+        params.steps = 6;
+        assert_eq!(set_resolution(params, "1:1 (Square)", 0.25, 16), (512, 512));
+    }
+    let result = run_default(&mut harness, "分辨率-默认", 600);
+    let (w, h) = harness
+        .verify_image(&result.images[0].path)
+        .expect("读取默认生图输出");
+    assert_eq!(
+        (w, h),
+        (512, 512),
+        "默认生图输出尺寸应等于 ResolutionSelector 结果"
+    );
+    eprintln!("[分辨率] 默认生图 {w}x{h}");
+
+    // 高清修复（关闭放大与修复链）：3:4 / 0.25MP / 16 -> 448x592
+    {
+        let options = harness.state.default_tab.options.checkpoints.clone();
+        let p = &mut harness.state.highres_tab.params;
+        ensure_checkpoint(&mut p.base.checkpoint, &options);
+        p.base.positive_prompt = TEST_PROMPT.to_owned();
+        p.base.negative_prompt = String::new();
+        p.base.steps = 6;
+        p.base.img2img = None;
+        p.base.draw_text = None;
+        p.base.tipo = None;
+        p.enable_upscale = false;
+        p.enable_segs_detailer = false;
+        p.enable_face_detailer = false;
+        p.enable_eyes_detailer = false;
+        p.enable_nsfw_detailer = false;
+        p.enable_hand_detailer = false;
+        assert_eq!(
+            set_resolution(&mut p.base, "3:4 (Portrait Standard)", 0.25, 16),
+            (448, 592)
+        );
+    }
+    let before = harness.state.results.len();
+    harness.state.start_highres_generation(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(600), |state| !state.progress.running);
+    assert!(
+        ok && harness.state.results.len() > before,
+        "高修分辨率真实提交失败：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    let (w, h) = harness
+        .verify_image(&result.images[0].path)
+        .expect("读取高修输出");
+    assert_eq!(
+        (w, h),
+        (448, 592),
+        "高修输出尺寸应等于 ResolutionSelector 结果"
+    );
+    eprintln!("[分辨率] 高清修复 {w}x{h}");
+
+    // 多人：1:1 / 0.25MP / 16 -> 512x512
+    {
+        let options = harness.state.default_tab.options.checkpoints.clone();
+        let p = &mut harness.state.multi_tab.params;
+        ensure_checkpoint(&mut p.base.checkpoint, &options);
+        p.base.steps = 6;
+        p.base.cfg = 5.0;
+        p.base.scheduler = "simple".to_owned();
+        p.global_prompt = TEST_PROMPT.to_owned();
+        for character in p.characters.iter_mut().filter(|c| c.enabled) {
+            if character.prompt.trim().is_empty() {
+                character.prompt = TEST_PROMPT.to_owned();
+            }
+        }
+        assert_eq!(
+            set_resolution(&mut p.base, "1:1 (Square)", 0.25, 16),
+            (512, 512)
+        );
+        let (cw, ch) = p.base.resolved_size();
+        p.canvas_width = cw;
+        p.canvas_height = ch;
+    }
+    let before = harness.state.results.len();
+    harness.state.start_multi_generation(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(600), |state| !state.progress.running);
+    assert!(
+        ok && harness.state.results.len() > before,
+        "多人分辨率真实提交失败：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    let (w, h) = harness
+        .verify_image(&result.images[0].path)
+        .expect("读取多人输出");
+    assert_eq!(
+        (w, h),
+        (512, 512),
+        "多人输出尺寸应等于 ResolutionSelector 结果"
+    );
+    eprintln!("[分辨率] 多人 {w}x{h}");
+
+    // Anima 文生图：1:1 / 0.25MP / 16 -> 512x512
+    {
+        let p = &mut harness.state.anima_tab.params;
+        p.base.positive_prompt = TEST_PROMPT.to_owned();
+        p.base.negative_prompt = String::new();
+        p.base.steps = 6;
+        p.base.img2img = None;
+        p.base.draw_text = None;
+        p.base.tipo = None;
+        let mut stages = xyz_core::anima::anima_stage_preset("turbo");
+        stages.cfg_zero_star = false;
+        stages.hires_fix_post = false;
+        p.stages = stages;
+        assert_eq!(
+            set_resolution(&mut p.base, "1:1 (Square)", 0.25, 16),
+            (512, 512)
+        );
+    }
+    let before = harness.state.results.len();
+    harness.state.start_anima_generation(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(600), |state| !state.progress.running);
+    assert!(
+        ok && harness.state.results.len() > before,
+        "Anima 分辨率真实提交失败：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    let (w, h) = harness
+        .verify_image(&result.images[0].path)
+        .expect("读取 Anima 输出");
+    assert_eq!(
+        (w, h),
+        (512, 512),
+        "Anima 输出尺寸应等于 ResolutionSelector 结果"
+    );
+    eprintln!("[分辨率] Anima 文生图 {w}x{h}");
+
+    // Anima 图生图（ImageResizeKJv2 宽高连 ResolutionSelector）：3:4 / 0.25MP / 16 -> 448x592
+    let source = test_image_source();
+    let scratch = project_root().join(".scratch");
+    std::fs::create_dir_all(&scratch).expect("创建 .scratch");
+    let upload_path = scratch.join("xyz-resolution-anima-i2i.png");
+    std::fs::copy(&source, &upload_path).expect("复制 Anima 参考图");
+    let name = crate::screens::tagging::upload_image_file(&harness.api, &upload_path)
+        .expect("上传 Anima 参考图到 ComfyUI input");
+    {
+        let p = &mut harness.state.anima_tab.params;
+        p.stages.img2img = true;
+        p.img2img.image_name = name;
+        p.img2img.upscale_method = "lanczos".to_owned();
+        p.img2img.keep_proportion = Some("pad_edge".to_owned());
+        p.img2img.crop_position = Some("center".to_owned());
+        p.base.denoise = 0.6;
+        assert_eq!(
+            set_resolution(&mut p.base, "3:4 (Portrait Standard)", 0.25, 16),
+            (448, 592)
+        );
+    }
+    let before = harness.state.results.len();
+    harness.state.start_anima_generation(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(600), |state| !state.progress.running);
+    assert!(
+        ok && harness.state.results.len() > before,
+        "Anima 图生图分辨率真实提交失败：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    let (w, h) = harness
+        .verify_image(&result.images[0].path)
+        .expect("读取 Anima 图生图输出");
+    assert_eq!(
+        (w, h),
+        (448, 592),
+        "Anima 图生图输出尺寸应等于 ResolutionSelector 结果"
+    );
+    eprintln!("[分辨率] Anima 图生图 {w}x{h}");
+
+    // Moss：1:1 / 0.25MP / 16 -> 512x512
+    {
+        let p = &mut harness.state.moss_tab.params;
+        p.normalize();
+        let blocks = p.base.prompt_blocks.as_mut().expect("Moss 默认启用分块");
+        blocks.enabled = true;
+        blocks.prompt = TEST_PROMPT.to_owned();
+        blocks.quality = String::new();
+        p.base.positive_prompt = blocks.compose();
+        p.base.steps = 4;
+        p.base.batch_size = 1;
+        if let Some(tipo) = p.base.tipo.as_mut() {
+            tipo.enabled = false;
+        }
+        p.skip_layer.enabled = false;
+        assert_eq!(
+            set_resolution(&mut p.base, "1:1 (Square)", 0.25, 16),
+            (512, 512)
+        );
+    }
+    let before = harness.state.results.len();
+    harness.state.start_moss_generation(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(1200), |state| !state.progress.running);
+    assert!(
+        ok && harness.state.results.len() > before,
+        "Moss 分辨率真实提交失败：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    let (w, h) = harness
+        .verify_image(&result.images[0].path)
+        .expect("读取 Moss 输出");
+    assert_eq!(
+        (w, h),
+        (512, 512),
+        "Moss 输出尺寸应等于 ResolutionSelector 结果"
+    );
+    eprintln!("[分辨率] Moss {w}x{h}");
+}

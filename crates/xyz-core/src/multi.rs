@@ -647,6 +647,16 @@ pub fn round_canvas_mask(mask: &MultiCharacterMask) -> MultiCharacterMask {
     next
 }
 
+impl MultiGenerationParams {
+    /// 同步 ResolutionSelector 参数，并把派生尺寸写入多人画布宽高。
+    pub fn ensure_resolution(&mut self) {
+        self.base.ensure_resolution();
+        let (width, height) = self.base.resolved_size();
+        self.canvas_width = width;
+        self.canvas_height = height;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -95,6 +95,15 @@
 - 单测 `derive_vars_wallpaper_raises_text_contrast_without_overriding_custom_palette`、`wallpaper_tone_reports_dark_and_bright_percentiles`、`light_wallpaper_floor_keeps_text_readable_over_dark_wallpaper`、`scrim_skips_when_wallpaper_already_matches_base`、`scrim_darkens_bright_wallpaper_for_dark_base`；截图 `.scratch/moss-shots/light-wallpaper`、`light-wallpaper-bright`、`theme-wallpaper-contrast`。
 - 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 新增：ResolutionSelector 统一生图宽高（S3.24）
+
+- **全部主生成页签改用 ResolutionSelector**：默认生图 / 高清修复 / 多人工作流 / Anima 生图 / Moss 生图不再直接填写宽高，改为「宽高比 + 百万像素 + 倍数」三字段，由 ComfyUI 内置 `ResolutionSelector` 节点计算输出尺寸（公式与 Python `round` 一致，8 档比例：1:1 / 2:3 / 3:2 / 3:4 / 4:3 / 9:16 / 16:9 / 21:9；百万像素 0.10–16.00 步进 0.01；倍数 8–128 步进 4，默认 16）。
+- **各比例对应宽高可见**：宽高比下拉选项显示「中文短标签 · 输出宽×高」，下方提示行显示当前输出尺寸，悬停展开当前百万像素下 8 档比例完整尺寸表；保留「翻转宽高」按钮（1:1 / 21:9 无竖版保持原样）。
+- **工作流连线**：新增 `resolution` 节点（`ResolutionSelector`）输出宽/高连线到 EmptyLatentImage、img2img 的 `ImageScale` / `ImageResizeKJv2`、多人 `ResolutionMasterSimplify` 与 `MultiCharacterEditorNode` 画布、TIPO 跟随尺寸、文字/手写/水印层尺寸；旧参数没有 `resolution` 时保持字面量宽高兼容。
+- **旧数据迁移**：读入旧 `width`/`height` 时按最近组合迁移（例如 832×1216→2:3 / 0.95 MP / 16→816×1216；1024×1344→3:4 / 1.32→1024×1360；1024×1360、1024×1536、768×1024、960×1280、1024×1024、720×1280、864×1152 保持不变）；参数 JSON 新增可选 `resolution` 字段，`width`/`height` 继续同步写回兼容旧接口与预设；多人画布宽高改为派生只读显示。
+- **节点探测**：新增 `resolutionSelectorAvailable`（`ResolutionSelector` 缺失时提示行显示警告）。
+- **验证**：真实 ComfyUI 0.50.0 静默提交 `real_submit_resolution_selector_sizes` 六项输出尺寸与派生值一致（默认 512×512、高修 448×592、多人 512×512、Anima 文生图 512×512、Anima 图生图 448×592、Moss 512×512）；截图对照 5 页签 × 1600×1000 / 1100×700 深/浅色；fmt / clippy / test 全绿；release exe 重建；E2E 54/54 全绿。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-188。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

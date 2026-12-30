@@ -71,6 +71,28 @@ pub fn number_input(
     .on_hover_text("可拖拽调整，或点击直接输入")
 }
 
+/// 浮点输入（可拖拽也可点击输入）。
+pub fn float_input(
+    ui: &mut Ui,
+    theme: &Theme,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    speed: f64,
+    decimals: usize,
+    width: f32,
+) -> Response {
+    let _ = theme;
+    ui.add_sized(
+        [width, 34.0],
+        egui::DragValue::new(value)
+            .range(range)
+            .speed(speed)
+            .max_decimals(decimals)
+            .update_while_editing(false),
+    )
+    .on_hover_text("可拖拽调整，或点击直接输入")
+}
+
 /// 浮点滑块（0–2 权重、0–1 强度等）：自绘轨道 + 强调色填充 + 圆形滑块 + 数值框。
 pub fn slider_f32(
     ui: &mut Ui,
