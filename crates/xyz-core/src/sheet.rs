@@ -639,6 +639,8 @@ pub fn to_sheet_anima_params(
     params.img2img.image_name = sheet.reference.image_name.clone();
     params.base.loras = with_sheet_lora(&base.base.loras, sheet, lora_ref);
     params.base.draw_text = draw_text;
+    params.base.prompt_blocks = None;
+    params.base.tipo = None;
     params
 }
 
@@ -674,6 +676,8 @@ pub fn to_sheet_sdxl_params(
     });
     params.base.loras = with_sheet_lora(&base.base.loras, sheet, lora_ref);
     params.base.draw_text = draw_text;
+    params.base.prompt_blocks = None;
+    params.base.tipo = None;
     params
 }
 

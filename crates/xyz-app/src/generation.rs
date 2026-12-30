@@ -72,10 +72,19 @@ pub struct Options {
     pub clips: Vec<String>,
     pub clip_types: Vec<String>,
     pub vaes: Vec<String>,
+    pub weight_dtypes: Vec<String>,
+    pub clip_devices: Vec<String>,
     pub upscale_models: Vec<String>,
     pub wd_models: Vec<String>,
     pub wd_devices: Vec<String>,
     pub cl_models: Vec<String>,
+    pub tipo_models: Vec<String>,
+    pub tipo_devices: Vec<String>,
+    pub tipo_lengths: Vec<String>,
+    pub tipo_available: bool,
+    pub skip_layer_available: bool,
+    pub show_text_available: bool,
+    pub moss_missing_nodes: Vec<String>,
     pub anima_caps: xyz_core::workflow::AnimaCaps,
     pub anima_missing_nodes: Vec<String>,
     pub dataset_caps: DatasetCaps,
@@ -118,10 +127,29 @@ impl Default for Options {
             clips: Vec::new(),
             clip_types: vec!["stable_diffusion".to_owned()],
             vaes: Vec::new(),
+            weight_dtypes: vec![
+                "default".to_owned(),
+                "fp8_e4m3fn".to_owned(),
+                "fp8_e4m3fn_fast".to_owned(),
+                "fp8_e5m2".to_owned(),
+            ],
+            clip_devices: vec!["default".to_owned(), "cpu".to_owned()],
             upscale_models: Vec::new(),
             wd_models: vec!["wd-v1-4-moat-tagger-v2".to_owned()],
             wd_devices: vec!["GPU".to_owned(), "CPU".to_owned()],
             cl_models: vec!["cl_tagger/cl_tagger_1_02.onnx".to_owned()],
+            tipo_models: vec![xyz_core::tipo::DEFAULT_TIPO_MODEL.to_owned()],
+            tipo_devices: vec!["cpu".to_owned(), "cuda".to_owned()],
+            tipo_lengths: vec![
+                "very_short".to_owned(),
+                "short".to_owned(),
+                "long".to_owned(),
+                "very_long".to_owned(),
+            ],
+            tipo_available: true,
+            skip_layer_available: true,
+            show_text_available: false,
+            moss_missing_nodes: Vec::new(),
             anima_caps: xyz_core::workflow::AnimaCaps::default(),
             anima_missing_nodes: Vec::new(),
             dataset_caps: DatasetCaps::default(),
@@ -132,11 +160,11 @@ impl Default for Options {
 }
 
 fn read_combo(data: &Value, node: &str, input: &str, fallback: Vec<String>) -> Vec<String> {
-    let entry = data
-        .get(node)
-        .and_then(|n| n.get("input"))
-        .and_then(|i| i.get("required").or_else(|| i.get("optional")))
-        .and_then(|r| r.get(input));
+    let entry = data.get(node).and_then(|n| n.get("input")).and_then(|i| {
+        i.get("required")
+            .and_then(|r| r.get(input))
+            .or_else(|| i.get("optional").and_then(|r| r.get(input)))
+    });
     let Some(entry) = entry else {
         return fallback;
     };
@@ -215,6 +243,10 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     let wd14 = get("WD14Tagger|pysssss");
     let cl_tagger = get("cl_tagger_mira");
     let save_text_node = get("> Save Text");
+    let tipo = get("TIPO");
+    let skip_layer = get("SkipLayerGuidanceDiTSimple");
+    let show_text = get("ShowText|pysssss");
+    let lora_loader = get("Lora Loader (LoraManager)");
     let lora_settings = client
         .get(format!("{base}/comfy/api/lm/settings"))
         .send()
@@ -297,6 +329,21 @@ pub fn fetch_options_blocking(base: &str) -> Options {
             .as_ref()
             .map(|v| read_combo(v, "VAELoader", "vae_name", fallback.vaes.clone()))
             .unwrap_or_else(|| fallback.vaes.clone()),
+        weight_dtypes: unet
+            .as_ref()
+            .map(|v| {
+                read_combo(
+                    v,
+                    "UNETLoader",
+                    "weight_dtype",
+                    fallback.weight_dtypes.clone(),
+                )
+            })
+            .unwrap_or_else(|| fallback.weight_dtypes.clone()),
+        clip_devices: clip
+            .as_ref()
+            .map(|v| read_combo(v, "CLIPLoader", "device", fallback.clip_devices.clone()))
+            .unwrap_or_else(|| fallback.clip_devices.clone()),
         upscale_models: {
             let mut models: Vec<String> = Vec::new();
             for (info, class) in [
@@ -339,6 +386,42 @@ pub fn fetch_options_blocking(base: &str) -> Options {
                 )
             })
             .unwrap_or_else(|| fallback.cl_models.clone()),
+        tipo_models: tipo
+            .as_ref()
+            .map(|v| read_combo(v, "TIPO", "tipo_model", fallback.tipo_models.clone()))
+            .unwrap_or_else(|| fallback.tipo_models.clone()),
+        tipo_devices: tipo
+            .as_ref()
+            .map(|v| read_combo(v, "TIPO", "device", fallback.tipo_devices.clone()))
+            .unwrap_or_else(|| fallback.tipo_devices.clone()),
+        tipo_lengths: tipo
+            .as_ref()
+            .map(|v| read_combo(v, "TIPO", "tag_length", fallback.tipo_lengths.clone()))
+            .unwrap_or_else(|| fallback.tipo_lengths.clone()),
+        tipo_available: tipo
+            .as_ref()
+            .map(|v| has_node_input(v, "TIPO"))
+            .unwrap_or(true),
+        skip_layer_available: skip_layer
+            .as_ref()
+            .map(|v| has_node_input(v, "SkipLayerGuidanceDiTSimple"))
+            .unwrap_or(true),
+        show_text_available: show_text
+            .as_ref()
+            .is_some_and(|v| has_node_input(v, "ShowText|pysssss")),
+        moss_missing_nodes: {
+            let required: [(&str, Option<&Value>); 4] = [
+                ("UNETLoader", unet.as_ref()),
+                ("CLIPLoader", clip.as_ref()),
+                ("VAELoader", vae.as_ref()),
+                ("Lora Loader (LoraManager)", lora_loader.as_ref()),
+            ];
+            required
+                .iter()
+                .filter(|(name, info)| info.is_some_and(|v| !has_node_input(v, name)))
+                .map(|(name, _)| (*name).to_owned())
+                .collect()
+        },
         anima_caps: xyz_core::workflow::AnimaCaps {
             use_easy_hires_fix: easy_hires
                 .as_ref()
@@ -402,6 +485,21 @@ pub fn fetch_options_blocking(base: &str) -> Options {
     }
     if options.cl_models.is_empty() {
         options.cl_models = fallback.cl_models;
+    }
+    if options.weight_dtypes.is_empty() {
+        options.weight_dtypes = fallback.weight_dtypes;
+    }
+    if options.clip_devices.is_empty() {
+        options.clip_devices = fallback.clip_devices;
+    }
+    if options.tipo_models.is_empty() {
+        options.tipo_models = fallback.tipo_models;
+    }
+    if options.tipo_devices.is_empty() {
+        options.tipo_devices = fallback.tipo_devices;
+    }
+    if options.tipo_lengths.is_empty() {
+        options.tipo_lengths = fallback.tipo_lengths;
     }
     options
 }

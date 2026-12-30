@@ -12,6 +12,7 @@ pub enum PresetTarget {
     Multi,
     Highres,
     Anima,
+    Moss,
 }
 
 impl PresetTarget {
@@ -20,6 +21,7 @@ impl PresetTarget {
             PresetTarget::Multi => "multi",
             PresetTarget::Highres => "highres",
             PresetTarget::Anima => "anima",
+            PresetTarget::Moss => "moss",
         }
     }
 
@@ -28,6 +30,7 @@ impl PresetTarget {
             PresetTarget::Multi => state.multi_tab.selected_preset.clone(),
             PresetTarget::Highres => state.highres_tab.selected_preset.clone(),
             PresetTarget::Anima => state.anima_tab.selected_preset.clone(),
+            PresetTarget::Moss => state.moss_tab.selected_preset.clone(),
         }
     }
 
@@ -36,6 +39,7 @@ impl PresetTarget {
             PresetTarget::Multi => state.multi_tab.selected_preset = value,
             PresetTarget::Highres => state.highres_tab.selected_preset = value,
             PresetTarget::Anima => state.anima_tab.selected_preset = value,
+            PresetTarget::Moss => state.moss_tab.selected_preset = value,
         }
     }
 
@@ -44,6 +48,7 @@ impl PresetTarget {
             PresetTarget::Multi => state.multi_tab.flash(message, now),
             PresetTarget::Highres => state.highres_tab.flash(message, now),
             PresetTarget::Anima => state.anima_tab.flash(message, now),
+            PresetTarget::Moss => state.moss_tab.flash(message, now),
         }
     }
 
@@ -52,6 +57,7 @@ impl PresetTarget {
             PresetTarget::Multi => state.multi_tab.preset_modal = modal,
             PresetTarget::Highres => state.highres_tab.preset_modal = modal,
             PresetTarget::Anima => state.anima_tab.preset_modal = modal,
+            PresetTarget::Moss => state.moss_tab.preset_modal = modal,
         }
     }
 
@@ -60,6 +66,7 @@ impl PresetTarget {
             PresetTarget::Multi => state.multi_tab.preset_draft = value,
             PresetTarget::Highres => state.highres_tab.preset_draft = value,
             PresetTarget::Anima => state.anima_tab.preset_draft = value,
+            PresetTarget::Moss => state.moss_tab.preset_draft = value,
         }
     }
 }

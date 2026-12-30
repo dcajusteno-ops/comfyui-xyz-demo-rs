@@ -90,6 +90,20 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **侧边栏收起 / 展开动画**：0.3s `cubic-bezier(0.4, 0, 0.2, 1)` 宽度过渡（与原项目 CSS transition 一致），中途反向从当前宽度续接。
 
 
+## Moss 生图 + 提示词分块 + TIPO 参数面板（S3.13）
+
+- **Moss 生图页签**：新增第 16 个页签「Moss 生图」（生成组 Anima 之后，数字快捷键 1–8 不变），复刻 `moss-image.json`：UNET / CLIP（`moss_image`）/ VAE 模型栈、LoRA、正向提示词分块、TIPO 提示词优化、SkipLayerGuidanceDiTSimple、6 步 KSampler、SaveImage；默认 1024×1360，可选 ShowText|pysssss 输出优化后提示词预览；预设条、缺节点警告、Ctrl+Enter / Ctrl+S、LoRA 管理 `moss` 目标；参数存 `comfyui_moss_params`。
+- **正向提示词 5 分块**：提示词 / 要求词 / 质量词 / LoRA 触发词 / 画师串，默认生图 / 高清修复 / Anima 生图 / Moss 生图可开关；合成预览（画师串 → LoRA 触发词 → 提示词 → 要求词 → 质量词，`, ` 拼接）；外部改动时提示同步 / 覆盖；转盘、词库、工作台、造型台、翻译、LoRA 触发词、送到高修均已接入。
+- **TIPO 中文参数面板**：每个字段带中文标签 + 中文说明 + tooltip；15 项参数、6 个输出口中文标签、设备 / 长度中文下拉、跟随出图尺寸或自定义宽高、恢复默认、复制设置到其他工作流；默认生图 / 高修 / Anima / Moss 均可开启，各页签独立保存 `tipo`。
+- **验证**：真实 ComfyUI 提交 `real_submit_moss`（1024×1360 + ShowText 文本）、`real_submit_default_tipo`（832×1216）通过；fmt / clippy / test 全绿（xyz-app 181 passed / 20 ignored）；截图对照（`.scratch/moss-shots`）并修复分块 / TIPO 在高修、Anima、默认生图的宽度与列布局；release exe 重建（105.7 MB）；E2E 54/54 全绿；Moss 页签内存实测（Moss 页签 22.8 MB WS / 79.0 MB Private（带分块 + TIPO 数据 16.2 / 77.1；对照默认生图 26.7 / 77.5））。
+- 差异见 `docs/PORT_DIFF_AND_TODO.md` P2-173..P2-176。
+
+## 断开连接遮罩 UI 修复（S3.14）
+
+- **问题**：连接断开时遮罩只在半透明黑底上直接画文字和图标，没有卡片背景，文字透出下方表单、对比度低，图标压住表单内容。
+- **修复**：对齐原项目 `.connection-overlay` / `.overlay-content`——`rgba(7, 10, 16, 0.85)` 全屏遮罩拦截底层交互；居中 500px 深色卡片（`#101722`、描边、圆角 16、40px 内边距、阴影）；48px 强调色图标 + 24px 白色标题 + 14px 副标题 + 左对齐 3 条说明（API 地址强调色加粗）；42px 高居中按钮行（重新连接 / 外部工具 / 修改 API 地址）；错误详情深色圆角框 + 红色等宽文案；卡片在模态弹窗之下，离线时「外部工具」弹窗仍可用。
+- **验证**：截图对照 1600×1000 与 1100×700 深 / 浅色 6 张（`.scratch/moss-shots/offline`）；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-177。
+
 Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
 
 1. 关闭 Rust 版（`ComfyUI-XYZ-Web.exe`）；
@@ -98,6 +112,6 @@ Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
 
 ## 已知差异
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-172）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-177）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
 
 > 2026-12-28 补丁（S3.4 + S3.5 + S3.6）：补齐任务队列面板、文字特效页签「多人/高清/Anima」按钮、转盘四目标应用、默认生图「送到高修」、Anima 注入文字特效、Ctrl+Enter/Ctrl+S 全局快捷键，以及全部生成页签的标签块与 lint 徽标（P2-101）；实机验证真实 ComfyUI 生成/中断/数据集队列与中文输入；修复 150% DPI 窗口尺寸换算与堆叠布局输出面板裁切。

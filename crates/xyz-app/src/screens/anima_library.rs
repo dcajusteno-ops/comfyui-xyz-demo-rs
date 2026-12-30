@@ -787,12 +787,11 @@ impl AppState {
         }
         let len = clean.chars().count();
         if replace {
-            self.anima_tab.params.base.positive_prompt = clean;
+            self.anima_tab.params.base.replace_positive(clean);
         } else {
-            let current = self.anima_tab.params.base.positive_prompt.clone();
-            match append_prompt_text(&current, &clean, true) {
-                Some(next) => self.anima_tab.params.base.positive_prompt = next,
-                None => self.anima_tab.params.base.positive_prompt = current,
+            let current = self.anima_tab.params.base.positive_edit_text();
+            if let Some(next) = append_prompt_text(&current, &clean, true) {
+                self.anima_tab.params.base.set_positive_edit_text(next);
             }
         }
         self.persist_anima_params();

@@ -46,26 +46,37 @@ pub const LORA_SIDEBAR_COLLAPSED_KEY: &str = "comfyui_lora_sidebar_collapsed";
 pub const LORA_MODEL_TYPES: [(&str, &str); 2] = [("loras", "LoRA"), ("embeddings", "Embedding")];
 pub const LORA_DENSITIES: [(&str, &str); 3] =
     [("compact", "紧凑"), ("medium", "中等"), ("large", "大图")];
-pub const LORA_CARD_TARGETS: [(&str, &str); 5] = [
+pub const LORA_CARD_TARGETS: [(&str, &str); 6] = [
     ("default", "默认"),
     ("multi", "多人"),
     ("highres", "高修"),
     ("anima", "Anima"),
+    ("moss", "Moss"),
     ("dataset", "数据"),
 ];
-pub const LORA_DETAIL_TARGETS: [(&str, &str); 5] = [
+pub const LORA_DETAIL_TARGETS: [(&str, &str); 6] = [
     ("default", "默认"),
     ("multi", "多人"),
     ("highres", "高修"),
     ("anima", "Anima"),
+    ("moss", "Moss"),
     ("dataset", "数据集"),
 ];
-pub const LORA_TRIGGER_TARGETS: [(&str, &str); 4] = [
+pub const LORA_TRIGGER_TARGETS: [(&str, &str); 5] = [
     ("default", "默认"),
     ("multi", "多人"),
     ("highres", "高修"),
     ("anima", "Anima"),
+    ("moss", "Moss"),
 ];
+
+fn trigger_place(blocks_enabled: bool) -> &'static str {
+    if blocks_enabled {
+        "LoRA 触发词"
+    } else {
+        "正向提示词"
+    }
+}
 
 pub fn lora_target_label(target: &str) -> &'static str {
     match target {
@@ -73,6 +84,7 @@ pub fn lora_target_label(target: &str) -> &'static str {
         "multi" => "多人工作流",
         "highres" => "高清修复",
         "anima" => "Anima 生图",
+        "moss" => "Moss 生图",
         "dataset" => "数据集工作台",
         "wardrobe" => "造型台",
         _ => "未知目标",
@@ -1127,6 +1139,10 @@ impl AppState {
                 merge_lora(&mut self.anima_tab.params.base.loras, selection);
                 self.persist_anima_params();
             }
+            "moss" => {
+                merge_lora(&mut self.moss_tab.params.base.loras, selection);
+                self.persist_moss_params();
+            }
             "dataset" => {
                 if self.dataset_tab.params.mode == "anima" {
                     merge_lora(&mut self.dataset_tab.params.anima.base.loras, selection);
@@ -1217,41 +1233,83 @@ impl AppState {
                 );
             }
             "highres" => {
+                let blocks = self.highres_tab.params.base.blocks_enabled();
                 let current = self
                     .highres_tab
                     .params
                     .base
-                    .positive_prompt
+                    .lora_triggers_edit_text()
                     .trim()
                     .to_owned();
-                self.highres_tab.params.base.positive_prompt = join_prompt(&current, &text);
+                self.highres_tab
+                    .params
+                    .base
+                    .set_lora_triggers_edit_text(join_prompt(&current, &text));
                 self.persist_highres_params();
                 self.push_toast(
                     ToastKind::Success,
                     "触发词已应用",
-                    format!("已追加到 {label} 正向提示词"),
+                    format!("已追加到 {label} {}", trigger_place(blocks)),
                     now,
                 );
             }
             "anima" => {
-                let current = self.anima_tab.params.base.positive_prompt.trim().to_owned();
-                self.anima_tab.params.base.positive_prompt = join_prompt(&current, &text);
+                let blocks = self.anima_tab.params.base.blocks_enabled();
+                let current = self
+                    .anima_tab
+                    .params
+                    .base
+                    .lora_triggers_edit_text()
+                    .trim()
+                    .to_owned();
+                self.anima_tab
+                    .params
+                    .base
+                    .set_lora_triggers_edit_text(join_prompt(&current, &text));
                 self.persist_anima_params();
                 self.push_toast(
                     ToastKind::Success,
                     "触发词已应用",
-                    format!("已追加到 {label} 正向提示词"),
+                    format!("已追加到 {label} {}", trigger_place(blocks)),
+                    now,
+                );
+            }
+            "moss" => {
+                let current = self
+                    .moss_tab
+                    .params
+                    .base
+                    .lora_triggers_edit_text()
+                    .trim()
+                    .to_owned();
+                self.moss_tab
+                    .params
+                    .base
+                    .set_lora_triggers_edit_text(join_prompt(&current, &text));
+                self.persist_moss_params();
+                self.push_toast(
+                    ToastKind::Success,
+                    "触发词已应用",
+                    format!("已追加到 {label} LoRA 触发词"),
                     now,
                 );
             }
             _ => {
-                let current = self.default_tab.params.positive_prompt.trim().to_owned();
-                self.default_tab.params.positive_prompt = join_prompt(&current, &text);
+                let blocks = self.default_tab.params.blocks_enabled();
+                let current = self
+                    .default_tab
+                    .params
+                    .lora_triggers_edit_text()
+                    .trim()
+                    .to_owned();
+                self.default_tab
+                    .params
+                    .set_lora_triggers_edit_text(join_prompt(&current, &text));
                 self.persist_default_params();
                 self.push_toast(
                     ToastKind::Success,
                     "触发词已应用",
-                    format!("已追加到 {label} 正向提示词"),
+                    format!("已追加到 {label} {}", trigger_place(blocks)),
                     now,
                 );
             }

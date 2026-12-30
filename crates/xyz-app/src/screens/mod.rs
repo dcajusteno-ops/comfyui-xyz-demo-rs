@@ -16,13 +16,16 @@ pub mod highres;
 pub mod lightbox;
 pub mod lora;
 pub mod lora_chips;
+pub mod moss;
 pub mod multi;
 pub mod noobai;
 pub mod notes;
 pub mod preset_bar;
 pub mod prompt;
+pub mod prompt_blocks;
 pub mod tagging;
 pub mod text;
+pub mod tipo_panel;
 pub mod wardrobe;
 pub mod watermark_modal;
 pub mod wheel;
@@ -40,6 +43,7 @@ pub fn show_header(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab
         TabId::Default => default::show_header(ui, &mut cx, state),
         TabId::Highres => highres::show_header(ui, &mut cx, state),
         TabId::Loras => lora::show_header(ui, &mut cx, state),
+        TabId::Moss => moss::show_header(ui, &mut cx, state),
         TabId::Multi => multi::show_header(ui, &mut cx, state),
         TabId::Notes => notes::show_header(ui, &mut cx, state),
         TabId::Noobai => noobai::show_header(ui, &mut cx, state),
@@ -63,6 +67,7 @@ pub fn show_body(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab: 
         TabId::Default => default::show_body(ui, &mut cx, state),
         TabId::Highres => highres::show_body(ui, &mut cx, state),
         TabId::Loras => lora::show_body(ui, &mut cx, state),
+        TabId::Moss => moss::show_body(ui, &mut cx, state),
         TabId::Multi => multi::show_body(ui, &mut cx, state),
         TabId::Notes => notes::show_body(ui, &mut cx, state),
         TabId::Noobai => noobai::show_body(ui, &mut cx, state),
@@ -83,6 +88,7 @@ pub fn show_footer(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab
         TabId::Anima => anima::show_footer(ui, &mut cx, state),
         TabId::Default => default::show_footer(ui, &mut cx, state),
         TabId::Highres => highres::show_footer(ui, &mut cx, state),
+        TabId::Moss => moss::show_footer(ui, &mut cx, state),
         TabId::Multi => multi::show_footer(ui, &mut cx, state),
         TabId::Text => text::show_footer(ui, &mut cx, state),
         TabId::Wd14 => tagging::show_footer(ui, &mut cx, state),
@@ -94,14 +100,20 @@ pub fn show_footer(ui: &mut Ui, state: &mut AppState, icons: &mut IconCache, tab
 pub fn has_footer(tab: TabId) -> bool {
     matches!(
         tab,
-        TabId::Default | TabId::Multi | TabId::Highres | TabId::Anima | TabId::Text | TabId::Wd14
+        TabId::Default
+            | TabId::Multi
+            | TabId::Highres
+            | TabId::Anima
+            | TabId::Moss
+            | TabId::Text
+            | TabId::Wd14
     )
 }
 
 /// 固定底栏高度（含顶部分隔线与内边距）。
 pub fn footer_height(tab: TabId) -> f32 {
     match tab {
-        TabId::Default => 58.0,
+        TabId::Default | TabId::Moss => 58.0,
         TabId::Multi | TabId::Highres | TabId::Anima | TabId::Text | TabId::Wd14 => 44.0,
         _ => 0.0,
     }

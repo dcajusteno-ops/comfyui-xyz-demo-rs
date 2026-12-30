@@ -21,6 +21,7 @@ use xyz_core::prompt::{
     TranslationDirection, NEGATIVE_PRESET_PACKS, POSITIVE_PRESET_PACKS, RECENTS_LIMIT,
     SIDEBAR_PAGE_SIZE,
 };
+use xyz_core::prompt_blocks::PromptBlockKind;
 use xyz_core::translation::{
     aliyun_params, baidu_url, finalize_translation, form_body, iso_timestamp_now, local_translate,
     mymemory_url, parse_aliyun_response, parse_baidu_response, parse_mymemory_response,
@@ -112,12 +113,17 @@ pub enum TemplateKind {
 pub enum TagBlockTarget {
     Editor,
     Default,
+    DefaultPromptBlock,
     MultiGlobal,
     MultiNegative,
     HighresPositive,
     HighresNegative,
+    HighresPromptBlock,
     AnimaPositive,
     AnimaNegative,
+    AnimaPromptBlock,
+    MossPrompt,
+    MossNegative,
 }
 
 /// 翻译结果回填目标。
@@ -141,15 +147,20 @@ pub enum TranslationTarget {
 pub enum PromptFieldKey {
     DefaultPositive,
     DefaultNegative,
+    DefaultBlock(PromptBlockKind),
     MultiNegative,
     MultiGlobal,
     HighresPositive,
     HighresNegative,
     HighresDetailer(usize),
+    HighresBlock(PromptBlockKind),
     AnimaPositive,
     AnimaNegative,
     AnimaDetailer(usize),
+    AnimaBlock(PromptBlockKind),
     MultiCharacter(usize),
+    MossNegative,
+    MossBlock(PromptBlockKind),
 }
 
 /// 详情修复器标题（对齐 TS `DetailerControls` 的 `title`，折叠 key 用）。
@@ -173,23 +184,33 @@ impl PromptFieldKey {
             Self::DefaultNegative
             | Self::MultiNegative
             | Self::HighresNegative
-            | Self::AnimaNegative => "反向提示词",
+            | Self::AnimaNegative
+            | Self::MossNegative => "反向提示词",
             Self::MultiGlobal => "全局 prompt",
             Self::HighresDetailer(_) | Self::AnimaDetailer(_) => "独立正向提示词",
             Self::MultiCharacter(_) => "角色 prompt",
+            Self::DefaultBlock(kind)
+            | Self::HighresBlock(kind)
+            | Self::AnimaBlock(kind)
+            | Self::MossBlock(kind) => kind.label(),
         }
     }
 
     /// 与 TS `TextAreaField` 相同的折叠持久化 key：`comfyui_prompt_collapsed:{scope}:{label}`。
     pub fn collapse_key(self) -> String {
         let scope = match self {
-            Self::DefaultPositive | Self::DefaultNegative => "default".to_owned(),
+            Self::DefaultPositive | Self::DefaultNegative | Self::DefaultBlock(_) => {
+                "default".to_owned()
+            }
             Self::MultiNegative | Self::MultiGlobal => "multi".to_owned(),
-            Self::HighresPositive | Self::HighresNegative => "highres".to_owned(),
+            Self::HighresPositive | Self::HighresNegative | Self::HighresBlock(_) => {
+                "highres".to_owned()
+            }
             Self::HighresDetailer(index) => format!("highres:{}", detailer_title(index)),
-            Self::AnimaPositive | Self::AnimaNegative => "anima".to_owned(),
+            Self::AnimaPositive | Self::AnimaNegative | Self::AnimaBlock(_) => "anima".to_owned(),
             Self::AnimaDetailer(index) => format!("anima:{}", detailer_title(index)),
             Self::MultiCharacter(_) => "multi-workspace".to_owned(),
+            Self::MossNegative | Self::MossBlock(_) => "moss".to_owned(),
         };
         format!("comfyui_prompt_collapsed:{scope}:{}", self.label())
     }
@@ -202,6 +223,7 @@ impl PromptFieldKey {
                 | Self::MultiNegative
                 | Self::HighresNegative
                 | Self::AnimaNegative
+                | Self::MossNegative
         )
     }
 }
@@ -1302,23 +1324,38 @@ impl AppState {
             }
             TabId::Highres => {
                 let params = &mut self.highres_tab.params;
-                params.base.positive_prompt =
-                    append_with_comma(&params.base.positive_prompt, &positive);
+                let current = params.base.positive_edit_text();
+                params
+                    .base
+                    .set_positive_edit_text(append_with_comma(&current, &positive));
                 params.base.negative_prompt =
                     append_with_comma(&params.base.negative_prompt, &negative);
                 self.persist_highres_params();
             }
             TabId::Anima => {
                 let params = &mut self.anima_tab.params;
-                params.base.positive_prompt =
-                    append_with_comma(&params.base.positive_prompt, &positive);
+                let current = params.base.positive_edit_text();
+                params
+                    .base
+                    .set_positive_edit_text(append_with_comma(&current, &positive));
                 params.base.negative_prompt =
                     append_with_comma(&params.base.negative_prompt, &negative);
                 self.persist_anima_params();
             }
+            TabId::Moss => {
+                let params = &mut self.moss_tab.params;
+                let current = params.base.positive_edit_text();
+                params
+                    .base
+                    .set_positive_edit_text(append_with_comma(&current, &positive));
+                params.base.negative_prompt =
+                    append_with_comma(&params.base.negative_prompt, &negative);
+                self.persist_moss_params();
+            }
             _ => {
                 let params = &mut self.default_tab.params;
-                params.positive_prompt = append_with_comma(&params.positive_prompt, &positive);
+                let current = params.positive_edit_text();
+                params.set_positive_edit_text(append_with_comma(&current, &positive));
                 params.negative_prompt = append_with_comma(&params.negative_prompt, &negative);
                 self.persist_default_params();
             }
@@ -1448,7 +1485,8 @@ impl AppState {
             TabId::Highres => {
                 let params = &mut self.highres_tab.params;
                 if positive {
-                    params.base.positive_prompt = apply(&params.base.positive_prompt);
+                    let current = params.base.positive_edit_text();
+                    params.base.set_positive_edit_text(apply(&current));
                 } else {
                     params.base.negative_prompt = apply(&params.base.negative_prompt);
                 }
@@ -1457,16 +1495,28 @@ impl AppState {
             TabId::Anima => {
                 let params = &mut self.anima_tab.params;
                 if positive {
-                    params.base.positive_prompt = apply(&params.base.positive_prompt);
+                    let current = params.base.positive_edit_text();
+                    params.base.set_positive_edit_text(apply(&current));
                 } else {
                     params.base.negative_prompt = apply(&params.base.negative_prompt);
                 }
                 self.persist_anima_params();
             }
+            TabId::Moss => {
+                let params = &mut self.moss_tab.params;
+                if positive {
+                    let current = params.base.positive_edit_text();
+                    params.base.set_positive_edit_text(apply(&current));
+                } else {
+                    params.base.negative_prompt = apply(&params.base.negative_prompt);
+                }
+                self.persist_moss_params();
+            }
             _ => {
                 let params = &mut self.default_tab.params;
                 if positive {
-                    params.positive_prompt = apply(&params.positive_prompt);
+                    let current = params.positive_edit_text();
+                    params.set_positive_edit_text(apply(&current));
                 } else {
                     params.negative_prompt = apply(&params.negative_prompt);
                 }
@@ -1519,6 +1569,13 @@ impl AppState {
                     self.anima_tab.params.base.positive_prompt.clone()
                 } else {
                     self.anima_tab.params.base.negative_prompt.clone()
+                }
+            }
+            TabId::Moss => {
+                if positive {
+                    self.moss_tab.params.base.positive_prompt.clone()
+                } else {
+                    self.moss_tab.params.base.negative_prompt.clone()
                 }
             }
             _ => {

@@ -349,6 +349,8 @@ pub fn default_dataset_params(
     anima_params.base.filename_prefix = "Datasets/dataset".to_owned();
     anima_params.base.loras.clear();
     anima_params.base.draw_text = None;
+    anima_params.base.prompt_blocks = None;
+    anima_params.base.tipo = None;
     anima_params.stages = dataset_anima_stages();
     anima_params.img2img.image_name.clear();
 
@@ -371,6 +373,8 @@ pub fn default_dataset_params(
     sdxl.base.filename_prefix = "Datasets/dataset".to_owned();
     sdxl.base.loras.clear();
     sdxl.base.draw_text = None;
+    sdxl.base.prompt_blocks = None;
+    sdxl.base.tipo = None;
     sdxl.base.img2img = Some(Img2ImgParams::default());
     sdxl.enable_upscale = false;
     sdxl.enable_segs_detailer = false;
@@ -1299,6 +1303,8 @@ pub fn to_dataset_anima_params(
         String::new()
     };
     params.base.draw_text = None;
+    params.base.prompt_blocks = None;
+    params.base.tipo = None;
     params
 }
 
@@ -1338,6 +1344,8 @@ pub fn to_dataset_sdxl_params(config: &DatasetConfig, item: &DatasetItem) -> Hig
         mask_name: Some(String::new()),
     });
     params.base.draw_text = None;
+    params.base.prompt_blocks = None;
+    params.base.tipo = None;
     params
 }
 
@@ -2929,5 +2937,59 @@ mod tests {
         assert_eq!(run.items[2].prompt_id.as_deref(), Some("pid"));
         assert_eq!(run.items[2].error.as_deref(), Some("boom"));
         assert!(normalize_dataset_run(&Value::Null).items.is_empty());
+    }
+
+    #[test]
+    fn dataset_params_clear_prompt_blocks_and_tipo() {
+        use crate::prompt_blocks::PromptBlocks;
+        use crate::tipo::TipoParams;
+
+        let block_base = || BaseGenerationParams {
+            prompt_blocks: Some(PromptBlocks::from_prompt("1girl")),
+            tipo: Some(TipoParams::default()),
+            ..Default::default()
+        };
+        let anima = AnimaGenerationParams {
+            base: block_base(),
+            ..Default::default()
+        };
+        let base = block_base();
+        let sdxl_fix = HighresParams {
+            base: block_base(),
+            ..Default::default()
+        };
+
+        let config = default_dataset_params(&anima, &base, &sdxl_fix);
+        assert!(config.anima.base.prompt_blocks.is_none());
+        assert!(config.anima.base.tipo.is_none());
+        assert!(config.sdxl.base.prompt_blocks.is_none());
+        assert!(config.sdxl.base.tipo.is_none());
+
+        let item = DatasetItem {
+            id: "a".to_owned(),
+            index: 1,
+            seed: 7.0,
+            status: DatasetItemStatus::Queued,
+            prompt: "dataset prompt".to_owned(),
+            caption: String::new(),
+            fingerprint: String::new(),
+            tags: BTreeMap::new(),
+            files: Vec::new(),
+            prompt_id: None,
+            error: None,
+        };
+        let mut dirty = config.clone();
+        dirty.anima.base.prompt_blocks = Some(PromptBlocks::from_prompt("stale"));
+        dirty.anima.base.tipo = Some(TipoParams::default());
+        dirty.sdxl.base.prompt_blocks = Some(PromptBlocks::from_prompt("stale"));
+        dirty.sdxl.base.tipo = Some(TipoParams::default());
+        let anima_params = to_dataset_anima_params(&dirty, &item);
+        assert_eq!(anima_params.base.positive_prompt, "dataset prompt");
+        assert!(anima_params.base.prompt_blocks.is_none());
+        assert!(anima_params.base.tipo.is_none());
+        let sdxl_params = to_dataset_sdxl_params(&dirty, &item);
+        assert_eq!(sdxl_params.base.positive_prompt, "dataset prompt");
+        assert!(sdxl_params.base.prompt_blocks.is_none());
+        assert!(sdxl_params.base.tipo.is_none());
     }
 }

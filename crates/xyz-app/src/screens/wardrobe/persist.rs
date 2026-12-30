@@ -413,6 +413,8 @@ pub fn default_wardrobe_generation_params(anima: &AnimaGenerationParams) -> Anim
     params.img2img.image_name.clear();
     params.base.loras.clear();
     params.base.draw_text = None;
+    params.base.prompt_blocks = None;
+    params.base.tipo = None;
     params.base.filename_prefix = WARDROBE_OUTPUT_PREFIX.to_owned();
     params
 }
@@ -1817,6 +1819,8 @@ pub fn build_wardrobe_generation_params(
     params.base.positive_prompt = prompt.to_owned();
     params.base.batch_size = 1;
     params.base.draw_text = None;
+    params.base.prompt_blocks = None;
+    params.base.tipo = None;
     params.stages.img2img = false;
     params.img2img.image_name.clear();
     params.base.filename_prefix = WARDROBE_OUTPUT_PREFIX.to_owned();

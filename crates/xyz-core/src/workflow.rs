@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::anima::{anima_upscale_target_size, AnimaGenerationParams};
+use crate::moss::{MossGenerationParams, MOSS_DEFAULT_PREFIX};
 use crate::multi::MultiGenerationParams;
+use crate::prompt_blocks::PromptBlocks;
+use crate::tipo::{tipo_output_index, TipoParams};
 
 pub const MAX_SEED: f64 = 9007199254740991.0; // 2^53 - 1
 
@@ -367,6 +370,12 @@ pub struct BaseGenerationParams {
     pub draw_text: Option<DrawTextParams>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub img2img: Option<Img2ImgParams>,
+    /// 正向提示词分块（提示词 / 要求词 / 质量词 / LoRA 触发词 / 画师串）；`None` 表示从未启用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_blocks: Option<PromptBlocks>,
+    /// TIPO 提示词优化配置；`None` 表示从未启用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tipo: Option<TipoParams>,
 }
 
 fn default_width() -> i64 {
@@ -421,7 +430,76 @@ impl Default for BaseGenerationParams {
             loras: Vec::new(),
             draw_text: Some(DrawTextParams::default()),
             img2img: Some(Img2ImgParams::default()),
+            prompt_blocks: None,
+            tipo: None,
         }
+    }
+}
+
+impl BaseGenerationParams {
+    pub fn blocks_enabled(&self) -> bool {
+        self.prompt_blocks
+            .as_ref()
+            .is_some_and(|blocks| blocks.enabled)
+    }
+
+    pub fn tipo_enabled(&self) -> bool {
+        self.tipo.as_ref().is_some_and(|tipo| tipo.enabled)
+    }
+
+    /// 分块开启时返回「提示词」块内容，否则返回正向提示词（用于外部追加类写入）。
+    pub fn positive_edit_text(&self) -> String {
+        match self.prompt_blocks.as_ref().filter(|blocks| blocks.enabled) {
+            Some(blocks) => blocks.prompt.clone(),
+            None => self.positive_prompt.clone(),
+        }
+    }
+
+    /// 写入 `positive_edit_text` 的结果：分块开启时写回「提示词」块并重新拼接。
+    pub fn set_positive_edit_text(&mut self, text: String) {
+        if let Some(blocks) = self.prompt_blocks.as_mut().filter(|blocks| blocks.enabled) {
+            blocks.prompt = text;
+            self.positive_prompt = blocks.compose();
+        } else {
+            self.positive_prompt = text;
+        }
+    }
+
+    /// 整段替换正向提示词：分块开启时全部写入「提示词」块并清空其余块。
+    pub fn replace_positive(&mut self, text: String) {
+        if let Some(blocks) = self.prompt_blocks.as_mut().filter(|blocks| blocks.enabled) {
+            blocks.replace_with(&text);
+            self.positive_prompt = blocks.compose();
+        } else {
+            self.positive_prompt = text;
+        }
+    }
+
+    /// LoRA 触发词写入目标：分块开启时是「LoRA 触发词」块，否则是正向提示词。
+    pub fn lora_triggers_edit_text(&self) -> String {
+        match self.prompt_blocks.as_ref().filter(|blocks| blocks.enabled) {
+            Some(blocks) => blocks.lora_triggers.clone(),
+            None => self.positive_prompt.clone(),
+        }
+    }
+
+    pub fn set_lora_triggers_edit_text(&mut self, text: String) {
+        if let Some(blocks) = self.prompt_blocks.as_mut().filter(|blocks| blocks.enabled) {
+            blocks.lora_triggers = text;
+            self.positive_prompt = blocks.compose();
+        } else {
+            self.positive_prompt = text;
+        }
+    }
+
+    /// 外部功能改写了 `positive_prompt` 后，把差异并入分块并让 `positive_prompt = compose()`。
+    pub fn sync_prompt_blocks(&mut self) {
+        let Some(blocks) = self.prompt_blocks.as_mut().filter(|blocks| blocks.enabled) else {
+            return;
+        };
+        let current = self.positive_prompt.clone();
+        blocks.sync_from_prompt(&current);
+        self.positive_prompt = blocks.compose();
     }
 }
 
@@ -784,6 +862,58 @@ fn build_lora_list(loras: &[LoraSelection]) -> Value {
         })
         .collect();
     json!({ "__value__": list })
+}
+
+pub const TIPO_NODE_ID: &str = "tipo";
+pub const TIPO_PREVIEW_NODE_ID: &str = "tipo_preview";
+
+/// 插入 TIPO 提示词优化节点（`z-tipo-extension` 的 `TIPO`），返回 (节点 id, 选中输出口索引)。
+/// `tags` 可以是字面量字符串或上游 STRING 连线（如 Anima 的 ImpactWildcardProcessor 输出）。
+pub fn insert_tipo_node(
+    prompt: &mut ComfyPrompt,
+    tags: Value,
+    base_width: i64,
+    base_height: i64,
+    tipo: &TipoParams,
+) -> (String, i64) {
+    let (width, height) = tipo.resolve_size(base_width, base_height);
+    prompt.insert(
+        TIPO_NODE_ID.to_owned(),
+        node(
+            "TIPO",
+            "TIPO 提示词优化",
+            json!({
+                "tags": tags,
+                "nl_prompt": tipo.nl_prompt,
+                "ban_tags": tipo.ban_tags,
+                "tipo_model": tipo.tipo_model,
+                "format": tipo.format,
+                "width": width,
+                "height": height,
+                "temperature": tipo.temperature,
+                "top_p": tipo.top_p,
+                "min_p": tipo.min_p,
+                "top_k": tipo.top_k,
+                "tag_length": tipo.tag_length,
+                "nl_length": tipo.nl_length,
+                "seed": tipo.resolved_seed(),
+                "device": tipo.device,
+            }),
+        ),
+    );
+    (TIPO_NODE_ID.to_owned(), tipo_output_index(&tipo.output))
+}
+
+/// 可选预览输出：把 TIPO 输出接到 `ShowText|pysssss`，结果文本会显示在输出面板（需本机安装该节点）。
+pub fn insert_tipo_preview_node(prompt: &mut ComfyPrompt, source: (&str, i64)) {
+    prompt.insert(
+        TIPO_PREVIEW_NODE_ID.to_owned(),
+        node(
+            "ShowText|pysssss",
+            "优化后提示词预览",
+            json!({ "text": link(source.0, source.1) }),
+        ),
+    );
 }
 
 fn insert_draw_text_node(
@@ -1150,12 +1280,24 @@ pub fn build_default_prompt(
             }),
         ),
     );
+    let positive_text = if let Some(tipo) = params.tipo.as_ref().filter(|tipo| tipo.enabled) {
+        let (id, slot) = insert_tipo_node(
+            &mut prompt,
+            json!(full_positive),
+            params.width,
+            params.height,
+            tipo,
+        );
+        link(&id, slot)
+    } else {
+        json!(full_positive)
+    };
     prompt.insert(
         "3".to_owned(),
         node(
             "CLIPTextEncode",
             "正向提示词",
-            json!({ "clip": link("2", 1), "text": full_positive }),
+            json!({ "clip": link("2", 1), "text": positive_text }),
         ),
     );
     prompt.insert(
@@ -1226,6 +1368,179 @@ pub fn build_default_prompt(
                     &params.filename_prefix,
                     "%date:yyyy-MM-dd%/ComfyUI",
                     params.filename_suffix.as_deref(),
+                ),
+            }),
+        ),
+    );
+    prompt
+}
+
+/* ------------------------------------------------------------------ *
+ * Moss-Image 工作流（复刻 moss-image.json 有效链路）
+ * ------------------------------------------------------------------ */
+
+/// Moss-Image 工作流：UNETLoader → CLIPLoader(moss_image) → VAELoader → Lora Loader (LoraManager)
+/// → 可选 TIPO 提示词优化 → CLIPTextEncode 正/反向 → 可选 SkipLayerGuidanceDiTSimple → KSampler
+/// → VAEDecode → SaveImage。
+///
+/// 正向提示词分块在 Rust 侧按工作流顺序拼成 `positive_prompt`（画师串 → LoRA 触发词 → 提示词 →
+/// 要求词 → 质量词，`, ` 分隔，空块跳过），直接写入 `TIPO.tags`（关闭 TIPO 时写入 `CLIPTextEncode.text`）。
+/// `show_text` 为真且启用 TIPO 时额外挂一个 `ShowText|pysssss` 预览节点（需本机安装）。
+pub fn build_moss_prompt(
+    params: &MossGenerationParams,
+    wildcards: &BTreeMap<String, Vec<String>>,
+    show_text: bool,
+) -> ComfyPrompt {
+    let base = &params.base;
+    let resolved_seed = resolve_seed(base.seed, base.randomize_seed);
+    let positive_prompt = resolve_dynamic_prompt(&base.positive_prompt, resolved_seed, wildcards);
+    let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, resolved_seed, wildcards);
+    let stack = &params.model_stack;
+
+    let mut prompt: ComfyPrompt = BTreeMap::new();
+    prompt.insert(
+        "1".to_owned(),
+        node(
+            "UNETLoader",
+            "UNet加载器",
+            json!({
+                "unet_name": stack.unet_name,
+                "weight_dtype": stack.weight_dtype,
+            }),
+        ),
+    );
+    prompt.insert(
+        "2".to_owned(),
+        node(
+            "CLIPLoader",
+            "加载CLIP",
+            json!({
+                "clip_name": stack.clip_name,
+                "type": stack.clip_type,
+                "device": stack.clip_device,
+            }),
+        ),
+    );
+    prompt.insert(
+        "3".to_owned(),
+        node(
+            "VAELoader",
+            "加载VAE",
+            json!({ "vae_name": stack.vae_name }),
+        ),
+    );
+    prompt.insert(
+        "4".to_owned(),
+        node(
+            "Lora Loader (LoraManager)",
+            "Lora Loader (LoraManager)",
+            json!({
+                "model": link("1", 0),
+                "clip": link("2", 0),
+                "text": build_lora_syntax(&base.loras, false),
+                "loras": build_lora_list(&base.loras),
+                "__lm_autocomplete_meta_text": { "version": 1, "textWidgetName": "text" },
+            }),
+        ),
+    );
+
+    let positive_text = if let Some(tipo) = base.tipo.as_ref().filter(|tipo| tipo.enabled) {
+        let (id, slot) = insert_tipo_node(
+            &mut prompt,
+            json!(positive_prompt),
+            base.width,
+            base.height,
+            tipo,
+        );
+        if show_text {
+            insert_tipo_preview_node(&mut prompt, (&id, slot));
+        }
+        link(&id, slot)
+    } else {
+        json!(positive_prompt)
+    };
+    prompt.insert(
+        "5".to_owned(),
+        node(
+            "CLIPTextEncode",
+            "正向提示词",
+            json!({ "clip": link("4", 1), "text": positive_text }),
+        ),
+    );
+    prompt.insert(
+        "6".to_owned(),
+        node(
+            "CLIPTextEncode",
+            "反向提示词",
+            json!({ "clip": link("4", 1), "text": negative_prompt }),
+        ),
+    );
+
+    let model_ref = if params.skip_layer.is_active() {
+        prompt.insert(
+            "7".to_owned(),
+            node(
+                "SkipLayerGuidanceDiTSimple",
+                "Uncond skip (empty = off)",
+                json!({
+                    "model": link("4", 0),
+                    "double_layers": params.skip_layer.double_layers,
+                    "single_layers": params.skip_layer.single_layers,
+                    "start_percent": params.skip_layer.start_percent,
+                    "end_percent": params.skip_layer.end_percent,
+                }),
+            ),
+        );
+        link("7", 0)
+    } else {
+        link("4", 0)
+    };
+    prompt.insert(
+        "8".to_owned(),
+        node(
+            "EmptyLatentImage",
+            "空Latent图像",
+            json!({
+                "width": base.width,
+                "height": base.height,
+                "batch_size": base.batch_size,
+            }),
+        ),
+    );
+    prompt.insert(
+        "9".to_owned(),
+        node(
+            "KSampler",
+            "K采样器",
+            sampler_inputs(
+                base,
+                model_ref,
+                link("5", 0),
+                link("6", 0),
+                link("8", 0),
+                resolved_seed,
+            ),
+        ),
+    );
+    prompt.insert(
+        "10".to_owned(),
+        node(
+            "VAEDecode",
+            "VAE解码",
+            json!({ "samples": link("9", 0), "vae": link("3", 0) }),
+        ),
+    );
+    prompt.insert(
+        "999_save".to_owned(),
+        node(
+            "SaveImage",
+            "保存图像",
+            json!({
+                "images": link("10", 0),
+                "filename_prefix": output_prefix(
+                    &base.filename_prefix,
+                    MOSS_DEFAULT_PREFIX,
+                    base.filename_suffix.as_deref(),
                 ),
             }),
         ),
@@ -1659,13 +1974,23 @@ pub fn build_anima_prompt(
             ),
         );
     }
+    let mut positive_text = if stages.wildcard_node {
+        link("3", 0)
+    } else {
+        json!(positive_prompt)
+    };
+    if let Some(tipo) = base.tipo.as_ref().filter(|tipo| tipo.enabled) {
+        let (id, slot) =
+            insert_tipo_node(&mut prompt, positive_text, base.width, base.height, tipo);
+        positive_text = link(&id, slot);
+    }
     prompt.insert(
         "42".to_owned(),
         node(
             "CLIPTextEncode",
             "CLIP Text Encode (Positive Prompt)",
             json!({
-                "text": if stages.wildcard_node { link("3", 0) } else { json!(positive_prompt) },
+                "text": positive_text,
                 "clip": clip_ref,
             }),
         ),
@@ -2605,12 +2930,24 @@ pub fn build_highres_prompt(
             }),
         ),
     );
+    let positive_text = if let Some(tipo) = base.tipo.as_ref().filter(|tipo| tipo.enabled) {
+        let (id, slot) = insert_tipo_node(
+            &mut prompt,
+            json!(positive_prompt),
+            base.width,
+            base.height,
+            tipo,
+        );
+        link(&id, slot)
+    } else {
+        json!(positive_prompt)
+    };
     prompt.insert(
         "3".to_owned(),
         node(
             "CLIPTextEncode",
             "正向提示词",
-            json!({ "clip": link("2", 1), "text": positive_prompt }),
+            json!({ "clip": link("2", 1), "text": positive_text }),
         ),
     );
     prompt.insert(
@@ -3733,5 +4070,322 @@ mod anima_tests {
         assert_eq!(prompt["wm_scale"].inputs["height"], 3072);
         assert_eq!(prompt["wm_mix"].inputs["destination"], json!(["hw_mix", 0]));
         assert_eq!(prompt["999_save"].inputs["images"], json!(["wm_mix", 0]));
+    }
+
+    fn moss_params() -> MossGenerationParams {
+        let mut params = MossGenerationParams::default();
+        let blocks = params.base.prompt_blocks.as_mut().unwrap();
+        blocks.artists = "wlop".to_owned();
+        blocks.lora_triggers = "firefly_(afterflare)_(honkai:_star_rail)".to_owned();
+        blocks.prompt = "silver hair, blue eyes".to_owned();
+        blocks.requirement = "standing, night".to_owned();
+        blocks.quality = "masterpiece, best quality".to_owned();
+        params.base.positive_prompt = blocks.compose();
+        params
+    }
+
+    #[test]
+    fn moss_prompt_matches_workflow_graph() {
+        let mut params = moss_params();
+        params.base.seed = 592895979334803.0;
+        params.base.randomize_seed = false;
+        params.base.loras = vec![LoraSelection::new("MOSSLora/style", 0.8)];
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), true);
+
+        assert_eq!(prompt["1"].class_type, "UNETLoader");
+        assert_eq!(
+            prompt["1"].inputs["unet_name"],
+            "moss\\MOSSquid_v06_int8_convrot.safetensors"
+        );
+        assert_eq!(prompt["1"].inputs["weight_dtype"], "default");
+        assert_eq!(prompt["2"].class_type, "CLIPLoader");
+        assert_eq!(
+            prompt["2"].inputs["clip_name"],
+            "qwen3.5_9b_w4a8_gptq.safetensors"
+        );
+        assert_eq!(prompt["2"].inputs["type"], "moss_image");
+        assert_eq!(prompt["2"].inputs["device"], "default");
+        assert_eq!(prompt["3"].class_type, "VAELoader");
+        assert_eq!(
+            prompt["3"].inputs["vae_name"],
+            "flux2-vae_small.safetensors"
+        );
+        assert_eq!(prompt["4"].class_type, "Lora Loader (LoraManager)");
+        assert_eq!(prompt["4"].inputs["model"], json!(["1", 0]));
+        assert_eq!(prompt["4"].inputs["clip"], json!(["2", 0]));
+        assert_eq!(prompt["4"].inputs["text"], "<lora:MOSSLora\\style:0.8>");
+
+        assert_eq!(prompt["tipo"].class_type, "TIPO");
+        assert_eq!(
+            prompt["tipo"].inputs["tags"],
+            "wlop, firefly_(afterflare)_(honkai:_star_rail), silver hair, blue eyes, standing, night, masterpiece, best quality"
+        );
+        assert_eq!(
+            prompt["tipo"].inputs["tipo_model"],
+            "KBlueLeaf/TIPO-v2.1-1B-A200M | TIPO-v2.1-1B-A200M-f16.gguf"
+        );
+        assert_eq!(prompt["tipo"].inputs["width"], 1024);
+        assert_eq!(prompt["tipo"].inputs["height"], 1360);
+        assert_eq!(prompt["tipo"].inputs["temperature"], 0.5);
+        assert_eq!(prompt["tipo"].inputs["top_p"], 0.95);
+        assert_eq!(prompt["tipo"].inputs["min_p"], 0.05);
+        assert_eq!(prompt["tipo"].inputs["top_k"], 80);
+        assert_eq!(prompt["tipo"].inputs["tag_length"], "short");
+        assert_eq!(prompt["tipo"].inputs["nl_length"], "short");
+        assert_eq!(prompt["tipo"].inputs["seed"], 1044);
+        assert_eq!(prompt["tipo"].inputs["device"], "cpu");
+        assert_eq!(prompt["tipo"].inputs["nl_prompt"], "");
+        assert_eq!(prompt["tipo"].inputs["ban_tags"], "");
+        assert_eq!(
+            prompt["tipo"].inputs["format"],
+            "<|special|>,\n<|characters|>, <|copyrights|>,\n<|artist|>,\n\n<|general|>,\n\n<|extended|>.\n\n<|quality|>, <|meta|>, <|rating|>"
+        );
+
+        assert_eq!(prompt["tipo_preview"].class_type, "ShowText|pysssss");
+        assert_eq!(prompt["tipo_preview"].inputs["text"], json!(["tipo", 0]));
+
+        assert_eq!(prompt["5"].class_type, "CLIPTextEncode");
+        assert_eq!(prompt["5"].inputs["clip"], json!(["4", 1]));
+        assert_eq!(prompt["5"].inputs["text"], json!(["tipo", 0]));
+        assert_eq!(prompt["6"].class_type, "CLIPTextEncode");
+        assert_eq!(prompt["6"].inputs["clip"], json!(["4", 1]));
+        assert_eq!(
+            prompt["6"].inputs["text"],
+            "worst quality, bad anatomy, watermark, jpeg artifact"
+        );
+
+        assert_eq!(prompt["7"].class_type, "SkipLayerGuidanceDiTSimple");
+        assert_eq!(prompt["7"].inputs["model"], json!(["4", 0]));
+        assert_eq!(prompt["7"].inputs["double_layers"], "");
+        assert_eq!(prompt["7"].inputs["single_layers"], "22");
+        assert_eq!(prompt["7"].inputs["start_percent"], 0.0);
+        assert_eq!(prompt["7"].inputs["end_percent"], 1.0);
+
+        assert_eq!(prompt["8"].class_type, "EmptyLatentImage");
+        assert_eq!(prompt["8"].inputs["width"], 1024);
+        assert_eq!(prompt["8"].inputs["height"], 1360);
+        assert_eq!(prompt["8"].inputs["batch_size"], 1);
+
+        assert_eq!(prompt["9"].class_type, "KSampler");
+        assert_eq!(prompt["9"].inputs["seed"], 592895979334803i64);
+        assert_eq!(prompt["9"].inputs["steps"], 6);
+        assert_eq!(prompt["9"].inputs["cfg"], 1.0);
+        assert_eq!(prompt["9"].inputs["sampler_name"], "euler_ancestral");
+        assert_eq!(prompt["9"].inputs["scheduler"], "simple");
+        assert_eq!(prompt["9"].inputs["denoise"], 1.0);
+        assert_eq!(prompt["9"].inputs["model"], json!(["7", 0]));
+        assert_eq!(prompt["9"].inputs["positive"], json!(["5", 0]));
+        assert_eq!(prompt["9"].inputs["negative"], json!(["6", 0]));
+        assert_eq!(prompt["9"].inputs["latent_image"], json!(["8", 0]));
+
+        assert_eq!(prompt["10"].class_type, "VAEDecode");
+        assert_eq!(prompt["10"].inputs["samples"], json!(["9", 0]));
+        assert_eq!(prompt["10"].inputs["vae"], json!(["3", 0]));
+        assert_eq!(prompt["999_save"].class_type, "SaveImage");
+        assert_eq!(prompt["999_save"].inputs["images"], json!(["10", 0]));
+        assert_eq!(prompt["999_save"].inputs["filename_prefix"], "moss-image");
+        assert_eq!(prompt.len(), 13);
+    }
+
+    #[test]
+    fn moss_prompt_tipo_and_skip_layer_off_fallbacks() {
+        let mut params = moss_params();
+        params.base.randomize_seed = false;
+        params.base.seed = 42.0;
+        if let Some(tipo) = params.base.tipo.as_mut() {
+            tipo.enabled = false;
+        }
+        params.skip_layer.enabled = false;
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), true);
+        assert!(!prompt.contains_key("tipo"));
+        assert!(!prompt.contains_key("tipo_preview"));
+        assert!(!prompt.contains_key("7"));
+        let expected = params.base.prompt_blocks.as_ref().unwrap().compose();
+        assert_eq!(prompt["5"].inputs["text"], json!(expected));
+        assert_eq!(prompt["9"].inputs["model"], json!(["4", 0]));
+        assert_eq!(prompt.len(), 10);
+
+        // SkipLayer 开关打开但层号全空 → 节点等价关闭，不插入
+        let mut empty_layers = moss_params();
+        empty_layers.skip_layer.single_layers = " ".to_owned();
+        let prompt = build_moss_prompt(&empty_layers, &BTreeMap::new(), false);
+        assert!(!prompt.contains_key("7"));
+        assert_eq!(prompt["9"].inputs["model"], json!(["4", 0]));
+        // show_text=false 时不挂预览节点
+        assert!(!prompt.contains_key("tipo_preview"));
+    }
+
+    #[test]
+    fn moss_prompt_tipo_output_and_custom_size() {
+        let mut params = moss_params();
+        if let Some(tipo) = params.base.tipo.as_mut() {
+            tipo.output = "nl_prompt".to_owned();
+            tipo.size_mode = "custom".to_owned();
+            tipo.width = 512;
+            tipo.height = 768;
+            tipo.randomize_seed = false;
+            tipo.seed = 777.0;
+            tipo.nl_prompt = "a girl under moonlight".to_owned();
+            tipo.ban_tags = "nsfw, text".to_owned();
+            tipo.device = "cuda".to_owned();
+        }
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), false);
+        assert_eq!(prompt["5"].inputs["text"], json!(["tipo", 5]));
+        assert_eq!(prompt["tipo"].inputs["width"], 512);
+        assert_eq!(prompt["tipo"].inputs["height"], 768);
+        assert_eq!(prompt["tipo"].inputs["seed"], 777);
+        assert_eq!(prompt["tipo"].inputs["nl_prompt"], "a girl under moonlight");
+        assert_eq!(prompt["tipo"].inputs["ban_tags"], "nsfw, text");
+        assert_eq!(prompt["tipo"].inputs["device"], "cuda");
+        // TIPO 自定义宽高不影响出图尺寸
+        assert_eq!(prompt["8"].inputs["width"], 1024);
+        assert_eq!(prompt["8"].inputs["height"], 1360);
+    }
+
+    #[test]
+    fn moss_prompt_resolves_dynamic_prompt_and_prefix() {
+        let mut params = moss_params();
+        params.base.positive_prompt = "1girl, {red|blue} hair".to_owned();
+        params.base.prompt_blocks = None;
+        params.base.seed = 7.0;
+        params.base.randomize_seed = false;
+        params.base.filename_prefix = "my-moss".to_owned();
+        let prompt = build_moss_prompt(&params, &BTreeMap::new(), false);
+        let tags = prompt["tipo"].inputs["tags"].as_str().unwrap();
+        assert!(
+            tags == "1girl, red hair" || tags == "1girl, blue hair",
+            "{tags}"
+        );
+        assert_eq!(prompt["999_save"].inputs["filename_prefix"], "my-moss");
+    }
+
+    #[test]
+    fn default_and_highres_insert_tipo_when_enabled() {
+        let mut base = BaseGenerationParams {
+            positive_prompt: "1girl, solo".to_owned(),
+            seed: 7.0,
+            randomize_seed: false,
+            tipo: Some(TipoParams::default()),
+            ..BaseGenerationParams::default()
+        };
+        let prompt = build_default_prompt(&base, &BTreeMap::new());
+        assert_eq!(prompt["tipo"].class_type, "TIPO");
+        assert_eq!(prompt["tipo"].inputs["tags"], "1girl, solo");
+        assert_eq!(prompt["tipo"].inputs["width"], 832);
+        assert_eq!(prompt["tipo"].inputs["height"], 1216);
+        assert_eq!(prompt["3"].inputs["text"], json!(["tipo", 0]));
+        assert!(!prompt.contains_key("tipo_preview"));
+
+        // 关闭 TIPO → 原工作流不变
+        base.tipo.as_mut().unwrap().enabled = false;
+        let plain = build_default_prompt(&base, &BTreeMap::new());
+        assert!(!plain.contains_key("tipo"));
+        assert_eq!(plain["3"].inputs["text"], json!("1girl, solo"));
+
+        // 高清修复同理
+        let mut highres = HighresParams {
+            base: base.clone(),
+            ..HighresParams::default()
+        };
+        highres.base.tipo = Some(TipoParams::default());
+        let prompt = build_highres_prompt(&highres, &BTreeMap::new());
+        assert_eq!(prompt["tipo"].class_type, "TIPO");
+        assert_eq!(prompt["tipo"].inputs["tags"], "1girl, solo");
+        assert_eq!(prompt["3"].inputs["text"], json!(["tipo", 0]));
+        highres.base.tipo = None;
+        let plain = build_highres_prompt(&highres, &BTreeMap::new());
+        assert!(!plain.contains_key("tipo"));
+        assert_eq!(plain["3"].inputs["text"], json!("1girl, solo"));
+    }
+
+    #[test]
+    fn anima_inserts_tipo_before_positive_clip_encode() {
+        let mut p = params();
+        p.stages = anima_stage_preset("turbo");
+        p.base.tipo = Some(TipoParams::default());
+        p.base.width = 1024;
+        p.base.height = 1536;
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());
+        assert_eq!(prompt["tipo"].class_type, "TIPO");
+        assert_eq!(prompt["tipo"].inputs["tags"], "1girl");
+        assert_eq!(prompt["tipo"].inputs["width"], 1024);
+        assert_eq!(prompt["tipo"].inputs["height"], 1536);
+        assert_eq!(prompt["42"].inputs["text"], json!(["tipo", 0]));
+
+        // 开 wildcard 节点：TIPO.tags 接 ImpactWildcardProcessor 输出，CLIP 再接 TIPO
+        p.stages.wildcard_node = true;
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());
+        assert_eq!(prompt["tipo"].inputs["tags"], json!(["3", 0]));
+        assert_eq!(prompt["42"].inputs["text"], json!(["tipo", 0]));
+
+        // 关闭 TIPO → 原链路
+        p.base.tipo = None;
+        let prompt = build_anima_prompt(&p, &BTreeMap::new(), AnimaCaps::default());
+        assert!(!prompt.contains_key("tipo"));
+        assert_eq!(prompt["42"].inputs["text"], json!(["3", 0]));
+    }
+
+    #[test]
+    fn base_params_blocks_helpers_sync_positive_prompt() {
+        let mut base = BaseGenerationParams {
+            positive_prompt: "1girl, solo".to_owned(),
+            ..BaseGenerationParams::default()
+        };
+        assert!(!base.blocks_enabled());
+        assert_eq!(base.positive_edit_text(), "1girl, solo");
+        base.set_positive_edit_text("1girl, solo, smile".to_owned());
+        assert_eq!(base.positive_prompt, "1girl, solo, smile");
+
+        base.prompt_blocks = Some(PromptBlocks::from_prompt(&base.positive_prompt));
+        assert!(base.blocks_enabled());
+        assert_eq!(base.positive_edit_text(), "1girl, solo, smile");
+        base.set_positive_edit_text("1girl".to_owned());
+        assert_eq!(base.positive_prompt, "1girl");
+        assert_eq!(base.prompt_blocks.as_ref().unwrap().prompt, "1girl");
+
+        // LoRA 触发词写入「LoRA 触发词」块并重新拼接
+        base.set_lora_triggers_edit_text("trigger_a".to_owned());
+        assert_eq!(base.positive_prompt, "trigger_a, 1girl");
+        assert_eq!(base.lora_triggers_edit_text(), "trigger_a");
+
+        // 外部写入整段提示词后同步
+        base.positive_prompt = "trigger_a, 1girl, sunset".to_owned();
+        base.sync_prompt_blocks();
+        assert_eq!(base.positive_prompt, "trigger_a, 1girl, sunset");
+        assert_eq!(base.prompt_blocks.as_ref().unwrap().prompt, "1girl, sunset");
+        assert_eq!(
+            base.prompt_blocks.as_ref().unwrap().lora_triggers,
+            "trigger_a"
+        );
+
+        base.replace_positive("new".to_owned());
+        assert_eq!(base.positive_prompt, "new");
+        assert_eq!(base.prompt_blocks.as_ref().unwrap().prompt, "new");
+        assert!(base
+            .prompt_blocks
+            .as_ref()
+            .unwrap()
+            .lora_triggers
+            .is_empty());
+    }
+
+    #[test]
+    fn old_base_params_json_without_new_keys_deserializes() {
+        let parsed: BaseGenerationParams = serde_json::from_value(json!({
+            "checkpoint": "model.safetensors",
+            "positivePrompt": "1girl",
+            "negativePrompt": "lowres",
+            "width": 512,
+            "height": 768,
+            "steps": 20,
+            "cfg": 7.0
+        }))
+        .unwrap();
+        assert!(parsed.prompt_blocks.is_none());
+        assert!(parsed.tipo.is_none());
+        assert_eq!(parsed.positive_prompt, "1girl");
+        let value = serde_json::to_value(&parsed).unwrap();
+        assert!(value.get("promptBlocks").is_none());
+        assert!(value.get("tipo").is_none());
     }
 }

@@ -30,6 +30,7 @@ use crate::screens::highres::{self as highres_screen, HighresTabState, HIGHRES_P
 use crate::screens::lora::{
     ExtractOutcome, LoraListPayload, LoraTabState, PullOneOutcome, LORA_SIDEBAR_COLLAPSED_KEY,
 };
+use crate::screens::moss::{MossTabState, MOSS_PARAMS_KEY};
 use crate::screens::multi::{self as multi_screen, MultiTabState, MULTI_PARAMS_KEY};
 use crate::screens::noobai::{self as noobai_screen, NoobaiState};
 use crate::screens::notes::{self, NoteItem, NotesSaveOutcome, NotesState};
@@ -418,6 +419,7 @@ pub struct AppState {
     pub highres_tab: HighresTabState,
     pub multi_tab: MultiTabState,
     pub anima_tab: AnimaTabState,
+    pub moss_tab: MossTabState,
     pub xyz_tab: XyzTabState,
     pub xyz_queue: XyzQueueState,
     pub tagging_tab: TaggingTabState,
@@ -516,6 +518,7 @@ impl AppState {
             highres_tab: HighresTabState::default(),
             multi_tab: MultiTabState::default(),
             anima_tab: AnimaTabState::default(),
+            moss_tab: MossTabState::default(),
             xyz_tab: XyzTabState::default(),
             xyz_queue: XyzQueueState::default(),
             tagging_tab: TaggingTabState::default(),
@@ -614,6 +617,14 @@ impl AppState {
                     serde_json::from_value::<xyz_core::anima::AnimaGenerationParams>(params.clone())
                 {
                     self.anima_tab.params = parsed;
+                }
+            }
+            if let Some(params) = data.get(MOSS_PARAMS_KEY) {
+                if let Ok(mut parsed) =
+                    serde_json::from_value::<xyz_core::moss::MossGenerationParams>(params.clone())
+                {
+                    parsed.normalize();
+                    self.moss_tab.params = parsed;
                 }
             }
             if let Some(params) = data.get(WD14_PARAMS_KEY) {
@@ -836,6 +847,8 @@ impl AppState {
         self.highres_tab.params.base.negative_prompt =
             self.default_tab.params.negative_prompt.clone();
         self.highres_tab.params.base.loras = self.default_tab.params.loras.clone();
+        self.highres_tab.params.base.prompt_blocks = self.default_tab.params.prompt_blocks.clone();
+        self.highres_tab.params.base.tipo = self.default_tab.params.tipo.clone();
         self.persist_highres_params();
         self.switch_tab(ctx, TabId::Highres);
     }
@@ -856,6 +869,82 @@ impl AppState {
         if let Ok(value) = serde_json::to_value(&self.anima_tab.params) {
             self.persist(ANIMA_PARAMS_KEY, value);
         }
+    }
+
+    pub fn persist_moss_params(&mut self) {
+        if let Ok(value) = serde_json::to_value(&self.moss_tab.params) {
+            self.persist(MOSS_PARAMS_KEY, value);
+        }
+    }
+
+    pub fn start_moss_generation(&mut self, ctx: &Context) {
+        if self.progress.running {
+            return;
+        }
+        let params = self.moss_tab.params.clone();
+        let show_text = self.default_tab.options.show_text_available;
+        let prompt = xyz_core::workflow::build_moss_prompt(&params, &self.wildcards, show_text);
+        let meta = crate::screens::moss::moss_job_meta(&params);
+        self.progress = ProgressState {
+            running: true,
+            value: 0.0,
+            max: 1.0,
+            node: None,
+            label: "已进入队列".to_owned(),
+            prompt_id: None,
+            batch: None,
+        };
+        self.preview = None;
+        generation::spawn_generation(
+            &self.runtime,
+            self.api.base().to_owned(),
+            prompt,
+            meta,
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    /// 把来源页签的 TIPO 设置复制到其他生成工作流（默认生图 / 高清修复 / Anima 生图 / Moss 生图）。
+    pub fn copy_tipo_to_other_tabs(&mut self, ctx: &Context, source: TabId) {
+        let tipo = match source {
+            TabId::Default => self.default_tab.params.tipo.clone(),
+            TabId::Highres => self.highres_tab.params.base.tipo.clone(),
+            TabId::Anima => self.anima_tab.params.base.tipo.clone(),
+            TabId::Moss => self.moss_tab.params.base.tipo.clone(),
+            _ => None,
+        };
+        let Some(tipo) = tipo else {
+            return;
+        };
+        let mut touched: Vec<&str> = Vec::new();
+        if source != TabId::Default {
+            self.default_tab.params.tipo = Some(tipo.clone());
+            self.persist_default_params();
+            touched.push("默认生图");
+        }
+        if source != TabId::Highres {
+            self.highres_tab.params.base.tipo = Some(tipo.clone());
+            self.persist_highres_params();
+            touched.push("高清修复");
+        }
+        if source != TabId::Anima {
+            self.anima_tab.params.base.tipo = Some(tipo.clone());
+            self.persist_anima_params();
+            touched.push("Anima 生图");
+        }
+        if source != TabId::Moss {
+            self.moss_tab.params.base.tipo = Some(tipo);
+            self.persist_moss_params();
+            touched.push("Moss 生图");
+        }
+        let now = ctx.input(|i| i.time);
+        self.push_toast(
+            ToastKind::Success,
+            "TIPO 设置已复制",
+            format!("已复制到 {}", touched.join(" / ")),
+            now,
+        );
     }
 
     pub fn persist_wd14_params(&mut self) {
@@ -1497,26 +1586,23 @@ impl AppState {
                 }
             }
             "highres" => {
-                if let Some(next) =
-                    append_prompt_text(&self.highres_tab.params.base.positive_prompt, &text, true)
-                {
-                    self.highres_tab.params.base.positive_prompt = next;
+                let current = self.highres_tab.params.base.positive_edit_text();
+                if let Some(next) = append_prompt_text(&current, &text, true) {
+                    self.highres_tab.params.base.set_positive_edit_text(next);
                     self.persist_highres_params();
                 }
             }
             "anima" => {
-                if let Some(next) =
-                    append_prompt_text(&self.anima_tab.params.base.positive_prompt, &text, true)
-                {
-                    self.anima_tab.params.base.positive_prompt = next;
+                let current = self.anima_tab.params.base.positive_edit_text();
+                if let Some(next) = append_prompt_text(&current, &text, true) {
+                    self.anima_tab.params.base.set_positive_edit_text(next);
                     self.persist_anima_params();
                 }
             }
             _ => {
-                if let Some(next) =
-                    append_prompt_text(&self.default_tab.params.positive_prompt, &text, true)
-                {
-                    self.default_tab.params.positive_prompt = next;
+                let current = self.default_tab.params.positive_edit_text();
+                if let Some(next) = append_prompt_text(&current, &text, true) {
+                    self.default_tab.params.set_positive_edit_text(next);
                     self.persist_default_params();
                 }
             }
@@ -2557,21 +2643,21 @@ impl AppState {
                 self.persist_multi_params();
             }
             "highres" => {
-                let current = self.highres_tab.params.base.positive_prompt.clone();
-                self.highres_tab.params.base.positive_prompt =
-                    xyz_core::wheel::append_prompt_dedup(&current, &text);
+                let current = self.highres_tab.params.base.positive_edit_text();
+                let next = xyz_core::wheel::append_prompt_dedup(&current, &text);
+                self.highres_tab.params.base.set_positive_edit_text(next);
                 self.persist_highres_params();
             }
             "anima" => {
-                let current = self.anima_tab.params.base.positive_prompt.clone();
-                self.anima_tab.params.base.positive_prompt =
-                    xyz_core::wheel::append_prompt_dedup(&current, &text);
+                let current = self.anima_tab.params.base.positive_edit_text();
+                let next = xyz_core::wheel::append_prompt_dedup(&current, &text);
+                self.anima_tab.params.base.set_positive_edit_text(next);
                 self.persist_anima_params();
             }
             _ => {
-                let current = self.default_tab.params.positive_prompt.clone();
-                self.default_tab.params.positive_prompt =
-                    xyz_core::wheel::append_prompt_dedup(&current, &text);
+                let current = self.default_tab.params.positive_edit_text();
+                let next = xyz_core::wheel::append_prompt_dedup(&current, &text);
+                self.default_tab.params.set_positive_edit_text(next);
                 self.persist_default_params();
             }
         }
@@ -3865,6 +3951,10 @@ impl AppState {
                 self.default_tab.params.negative_prompt = text;
                 self.persist_default_params();
             }
+            PromptFieldKey::DefaultBlock(kind) => {
+                set_prompt_block(&mut self.default_tab.params, kind, text);
+                self.persist_default_params();
+            }
             PromptFieldKey::MultiNegative => {
                 self.multi_tab.params.base.negative_prompt = text;
                 self.persist_multi_params();
@@ -3879,6 +3969,10 @@ impl AppState {
             }
             PromptFieldKey::HighresNegative => {
                 self.highres_tab.params.base.negative_prompt = text;
+                self.persist_highres_params();
+            }
+            PromptFieldKey::HighresBlock(kind) => {
+                set_prompt_block(&mut self.highres_tab.params.base, kind, text);
                 self.persist_highres_params();
             }
             PromptFieldKey::HighresDetailer(index) => {
@@ -3901,6 +3995,10 @@ impl AppState {
                 self.anima_tab.params.base.negative_prompt = text;
                 self.persist_anima_params();
             }
+            PromptFieldKey::AnimaBlock(kind) => {
+                set_prompt_block(&mut self.anima_tab.params.base, kind, text);
+                self.persist_anima_params();
+            }
             PromptFieldKey::AnimaDetailer(index) => {
                 let params = &mut self.anima_tab.params;
                 match index {
@@ -3919,7 +4017,33 @@ impl AppState {
                     self.persist_multi_params();
                 }
             }
+            PromptFieldKey::MossNegative => {
+                self.moss_tab.params.base.negative_prompt = text;
+                self.persist_moss_params();
+            }
+            PromptFieldKey::MossBlock(kind) => {
+                set_prompt_block(&mut self.moss_tab.params.base, kind, text);
+                self.persist_moss_params();
+            }
         }
+    }
+}
+
+/// 翻译结果回填分块：写回对应块并重新拼接 `positive_prompt`。
+fn set_prompt_block(
+    params: &mut xyz_core::workflow::BaseGenerationParams,
+    kind: xyz_core::prompt_blocks::PromptBlockKind,
+    text: String,
+) {
+    if let Some(blocks) = params
+        .prompt_blocks
+        .as_mut()
+        .filter(|blocks| blocks.enabled)
+    {
+        *blocks.get_mut(kind) = text;
+        params.positive_prompt = blocks.compose();
+    } else {
+        params.positive_prompt = text;
     }
 }
 
@@ -5623,5 +5747,256 @@ mod xyz_tests {
         assert_eq!(state.highres_tab.params.base.loras[0].name, "a");
         assert!(state.pending_writes.contains_key("comfyui_highres_params"));
         assert_eq!(state.active_tab, TabId::Highres);
+    }
+
+    #[test]
+    fn apply_ui_state_reads_moss_params_and_persists() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let value = json!({
+            "data": {
+                "comfyui_moss_params": {
+                    "positivePrompt": "1girl",
+                    "negativePrompt": "lowres",
+                    "width": 832,
+                    "height": 1216,
+                    "steps": 8,
+                    "tipo": { "enabled": false, "temperature": 0.7 },
+                    "skipLayer": { "enabled": true, "doubleLayers": "5, 6", "singleLayers": "22" }
+                }
+            }
+        });
+        state.apply_ui_state(&ctx, &value);
+        let params = &state.moss_tab.params;
+        assert_eq!(params.base.positive_prompt, "1girl");
+        assert_eq!(params.base.width, 832);
+        assert_eq!(params.base.height, 1216);
+        assert_eq!(params.base.steps, 8);
+        assert_eq!(params.base.sampler_name, "euler_ancestral");
+        assert_eq!(params.base.negative_prompt, "lowres");
+        assert!(params.base.blocks_enabled());
+        let tipo = params.base.tipo.as_ref().expect("TIPO 归一化补齐");
+        assert!(!tipo.enabled);
+        assert_eq!(tipo.temperature, 0.7);
+        assert_eq!(tipo.tag_length, "short");
+        assert!(params.skip_layer.enabled);
+        assert_eq!(params.skip_layer.double_layers, "5, 6");
+        assert_eq!(params.skip_layer.single_layers, "22");
+        assert_eq!(
+            params.model_stack.unet_name,
+            xyz_core::moss::MOSS_DEFAULT_UNET
+        );
+
+        state.moss_tab.params.base.positive_prompt = "beach".to_owned();
+        state.persist_moss_params();
+        let saved = state
+            .pending_writes
+            .get("comfyui_moss_params")
+            .expect("Moss 参数应写盘");
+        assert_eq!(saved["positivePrompt"], "beach");
+        assert_eq!(saved["skipLayer"]["enabled"], true);
+        assert_eq!(saved["tipo"]["temperature"], 0.7);
+    }
+
+    #[test]
+    fn prompt_block_translation_recomposes_positive_prompt() {
+        let mut state = test_state();
+        state.default_tab.params.prompt_blocks = Some(xyz_core::prompt_blocks::PromptBlocks {
+            enabled: true,
+            prompt: "1girl".to_owned(),
+            quality: "best quality".to_owned(),
+            ..Default::default()
+        });
+        state.default_tab.params.positive_prompt = "1girl, best quality".to_owned();
+        state.apply_prompt_field_translation(
+            PromptFieldKey::DefaultBlock(xyz_core::prompt_blocks::PromptBlockKind::Quality),
+            "masterpiece".to_owned(),
+        );
+        let blocks = state.default_tab.params.prompt_blocks.as_ref().unwrap();
+        assert_eq!(blocks.quality, "masterpiece");
+        assert_eq!(
+            state.default_tab.params.positive_prompt,
+            "1girl, masterpiece"
+        );
+        assert!(state.pending_writes.contains_key("comfyui_default_params"));
+
+        state.moss_tab.params.base.prompt_blocks = Some(xyz_core::prompt_blocks::PromptBlocks {
+            enabled: true,
+            prompt: "1girl".to_owned(),
+            ..Default::default()
+        });
+        state.moss_tab.params.base.positive_prompt = "1girl".to_owned();
+        state.apply_prompt_field_translation(
+            PromptFieldKey::MossBlock(xyz_core::prompt_blocks::PromptBlockKind::Artists),
+            "artist:foo".to_owned(),
+        );
+        assert_eq!(
+            state.moss_tab.params.base.positive_prompt,
+            "artist:foo, 1girl"
+        );
+        state.apply_prompt_field_translation(PromptFieldKey::MossNegative, "lowres".to_owned());
+        assert_eq!(state.moss_tab.params.base.negative_prompt, "lowres");
+        assert!(state.pending_writes.contains_key("comfyui_moss_params"));
+    }
+
+    #[test]
+    fn lora_insert_and_trigger_words_support_moss_and_blocks() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let item = sample_lora_item();
+        state.lora_insert(&ctx, &item, "moss", 0.8);
+        assert_eq!(state.moss_tab.params.base.loras.len(), 1);
+        assert_eq!(
+            state.moss_tab.params.base.loras[0].name,
+            "anime/my-lora.safetensors"
+        );
+        assert!(state.pending_writes.contains_key("comfyui_moss_params"));
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("My LoRA -> Moss 生图")
+        );
+
+        state.lora_apply_trigger_words(&ctx, "moss", &["a".to_owned(), "b".to_owned()]);
+        let blocks = state.moss_tab.params.base.prompt_blocks.as_ref().unwrap();
+        assert_eq!(blocks.lora_triggers, "a, b");
+        assert_eq!(state.moss_tab.params.base.positive_prompt, "a, b");
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("已追加到 Moss 生图 LoRA 触发词")
+        );
+
+        state.default_tab.params.prompt_blocks = Some(xyz_core::prompt_blocks::PromptBlocks {
+            enabled: true,
+            prompt: "1girl".to_owned(),
+            ..Default::default()
+        });
+        state.default_tab.params.positive_prompt = "1girl".to_owned();
+        state.lora_apply_trigger_words(&ctx, "default", &["c".to_owned()]);
+        let blocks = state.default_tab.params.prompt_blocks.as_ref().unwrap();
+        assert_eq!(blocks.lora_triggers, "c");
+        assert_eq!(state.default_tab.params.positive_prompt, "c, 1girl");
+        assert_eq!(
+            state.notification_log.first().map(|r| r.message.as_str()),
+            Some("已追加到 默认生图 LoRA 触发词")
+        );
+        state.lora_apply_trigger_words(&ctx, "default", &["d".to_owned()]);
+        assert_eq!(state.default_tab.params.positive_prompt, "c, d, 1girl");
+    }
+
+    #[test]
+    fn copy_tipo_to_other_tabs_and_send_default_to_highres() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let tipo = xyz_core::tipo::TipoParams {
+            temperature: 0.7,
+            nl_prompt: "smile".to_owned(),
+            ..Default::default()
+        };
+        state.moss_tab.params.base.tipo = Some(tipo.clone());
+        state.copy_tipo_to_other_tabs(&ctx, TabId::Moss);
+        assert_eq!(state.default_tab.params.tipo.as_ref(), Some(&tipo));
+        assert_eq!(state.highres_tab.params.base.tipo.as_ref(), Some(&tipo));
+        assert_eq!(state.anima_tab.params.base.tipo.as_ref(), Some(&tipo));
+        assert_eq!(state.moss_tab.params.base.tipo.as_ref(), Some(&tipo));
+        for key in [
+            "comfyui_default_params",
+            "comfyui_highres_params",
+            "comfyui_anima_params",
+        ] {
+            assert!(state.pending_writes.contains_key(key), "缺少 {key}");
+        }
+        assert!(!state.pending_writes.contains_key("comfyui_moss_params"));
+        assert_eq!(
+            state
+                .notification_log
+                .first()
+                .map(|r| (r.title.as_str(), r.message.as_str())),
+            Some((
+                "TIPO 设置已复制",
+                "已复制到 默认生图 / 高清修复 / Anima 生图"
+            ))
+        );
+
+        state.default_tab.params.prompt_blocks = Some(xyz_core::prompt_blocks::PromptBlocks {
+            enabled: true,
+            prompt: "1girl".to_owned(),
+            ..Default::default()
+        });
+        let other = xyz_core::tipo::TipoParams {
+            temperature: 0.9,
+            ..Default::default()
+        };
+        state.default_tab.params.tipo = Some(other.clone());
+        state.send_default_to_highres(&ctx);
+        assert_eq!(state.highres_tab.params.base.tipo.as_ref(), Some(&other));
+        assert_eq!(
+            state.highres_tab.params.base.prompt_blocks,
+            state.default_tab.params.prompt_blocks
+        );
+        assert_eq!(state.active_tab, TabId::Highres);
+    }
+
+    #[test]
+    fn apply_wheel_prompt_writes_prompt_block_when_blocks_enabled() {
+        let mut state = test_state();
+        state.wheel.sectors = vec![xyz_core::wheel::WheelSector {
+            id: "s1".to_owned(),
+            label: "角色".to_owned(),
+            categories: Vec::new(),
+            extra_tags: Vec::new(),
+            enabled: true,
+            allow_r18: false,
+        }];
+        state.wheel.results.insert(
+            "s1".to_owned(),
+            xyz_core::wheel::SectorResult {
+                sector_id: "s1".to_owned(),
+                tag: xyz_core::wheel::PromptRecord {
+                    text_en: "1girl".to_owned(),
+                    text_zh: None,
+                    category: None,
+                    scope: None,
+                },
+                locked: false,
+                at: 1,
+            },
+        );
+        state.default_tab.params.prompt_blocks = Some(xyz_core::prompt_blocks::PromptBlocks {
+            enabled: true,
+            prompt: "masterpiece".to_owned(),
+            ..Default::default()
+        });
+        state.default_tab.params.positive_prompt = "masterpiece".to_owned();
+        state.wheel.target = "default".to_owned();
+        state.apply_wheel_prompt(20.0);
+        let blocks = state.default_tab.params.prompt_blocks.as_ref().unwrap();
+        assert_eq!(blocks.prompt, "masterpiece, 1girl");
+        assert_eq!(
+            state.default_tab.params.positive_prompt,
+            "masterpiece, 1girl"
+        );
+        assert!(state.pending_writes.contains_key("comfyui_default_params"));
+
+        state.highres_tab.params.base.prompt_blocks = Some(xyz_core::prompt_blocks::PromptBlocks {
+            enabled: true,
+            prompt: "1girl".to_owned(),
+            quality: "best quality".to_owned(),
+            ..Default::default()
+        });
+        state.highres_tab.params.base.positive_prompt = "1girl, best quality".to_owned();
+        state.wheel.target = "highres".to_owned();
+        state.apply_wheel_prompt(21.0);
+        let blocks = state
+            .highres_tab
+            .params
+            .base
+            .prompt_blocks
+            .as_ref()
+            .unwrap();
+        assert_eq!(blocks.prompt, "1girl");
+        assert_eq!(
+            state.highres_tab.params.base.positive_prompt,
+            "1girl, best quality"
+        );
     }
 }

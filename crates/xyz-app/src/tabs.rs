@@ -1,4 +1,4 @@
-//! 15 个页签与侧栏分组（对齐 `constants/index.ts`：`generationTabs` / `toolTabs` / `slotsTab` / `navGroups`）。
+//! 16 个页签与侧栏分组（对齐 `constants/index.ts`：`generationTabs` / `toolTabs` / `slotsTab` / `navGroups`；新增 `Moss 生图`）。
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TabId {
@@ -6,6 +6,7 @@ pub enum TabId {
     Multi,
     Highres,
     Anima,
+    Moss,
     Wd14,
     Text,
     Xyz,
@@ -31,11 +32,12 @@ pub const DIGIT_TABS: [TabId; 8] = [
     TabId::Slots,
 ];
 
-pub const ALL_TABS: [TabId; 15] = [
+pub const ALL_TABS: [TabId; 16] = [
     TabId::Default,
     TabId::Multi,
     TabId::Highres,
     TabId::Anima,
+    TabId::Moss,
     TabId::Wd14,
     TabId::Text,
     TabId::Xyz,
@@ -56,6 +58,7 @@ impl TabId {
             TabId::Multi => "multi",
             TabId::Highres => "highres",
             TabId::Anima => "anima",
+            TabId::Moss => "moss",
             TabId::Wd14 => "wd14",
             TabId::Text => "text",
             TabId::Xyz => "xyz",
@@ -76,6 +79,7 @@ impl TabId {
             TabId::Multi => "多人工作流",
             TabId::Highres => "高清修复",
             TabId::Anima => "Anima 生图",
+            TabId::Moss => "Moss 生图",
             TabId::Wd14 => "WD1.4",
             TabId::Text => "文字特效",
             TabId::Xyz => "XYZ 控制器",
@@ -96,6 +100,7 @@ impl TabId {
             TabId::Multi => "UserRound",
             TabId::Highres => "ImageUp",
             TabId::Anima => "Sparkles",
+            TabId::Moss => "Zap",
             TabId::Wd14 => "ScanSearch",
             TabId::Text => "Type",
             TabId::Xyz => "SlidersHorizontal",
@@ -144,6 +149,7 @@ pub const NAV_GROUPS: &[NavGroup] = &[
             TabId::Multi,
             TabId::Highres,
             TabId::Anima,
+            TabId::Moss,
             TabId::Dataset,
         ],
     },
@@ -182,7 +188,7 @@ mod tests {
         let mut ids: Vec<&str> = ALL_TABS.iter().map(|t| t.id()).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 15);
+        assert_eq!(ids.len(), 16);
         for tab in ALL_TABS {
             assert_eq!(TabId::from_id(tab.id()), Some(tab));
             assert!(!tab.label().is_empty());
@@ -200,7 +206,7 @@ mod tests {
                 seen.push(*tab);
             }
         }
-        assert_eq!(seen.len(), 15);
+        assert_eq!(seen.len(), 16);
         for tab in ALL_TABS {
             assert!(seen.contains(&tab), "missing tab {:?}", tab);
         }

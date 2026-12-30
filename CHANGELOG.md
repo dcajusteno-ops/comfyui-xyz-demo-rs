@@ -2,6 +2,39 @@
 
 本文件记录 `comfyui-xyz-demo-rs`（Rust 原生重构版）的变更。功能基线对齐源项目 `comfyui-xyz-demo` v0.9.1（commit `e12d358`）。
 
+## [v1.0.1-rs] - 2026-12-30
+
+### 新增：Moss 生图页签（S3.13）
+
+- **新页签「Moss 生图」**（第 16 个页签，id `moss`、图标 Zap、生成组 Anima 之后；数字快捷键 1–8 不变），复刻 `moss-image.json` 工作流：UNETLoader（`moss\MOSSquid_v06_int8_convrot.safetensors`）/ CLIPLoader（`qwen3.5_9b_w4a8_gptq.safetensors`，类型 `moss_image`）/ VAELoader（`flux2-vae_small.safetensors`）/ Lora Loader (LoraManager) / CLIPTextEncode 正反 / TIPO / 可选 ShowText|pysssss 预览 / SkipLayerGuidanceDiTSimple（默认 `single_layers "22"`）/ EmptyLatentImage / KSampler（6 步、CFG 1、euler_ancestral / simple）/ VAEDecode / SaveImage（前缀 `moss-image`）；默认 1024×1360、负向 `worst quality, bad anatomy, watermark, jpeg artifact`。
+- 页签内容：预设条（`moss` 目标，支持保存 / 改名 / 删除 / 导出 / 导入）、缺节点警告卡、模型栈卡、基础表单与宽高预设、反向提示词、LoRA 卡片、正向分块、TIPO 面板、SkipLayer 卡、固定底栏「开始生成 / 添加 LoRA」；参数存 `comfyui_moss_params`（`MossGenerationParams`，读盘 `normalize()` 补齐 / 夹取）；LoRA 管理新增 `moss` 插入 / 触发词目标；Ctrl+Enter 生成、Ctrl+S 保存预设。
+- 默认不预置流萤 LoRA；v1 不做图生图 / 文字特效 / 手绘 / 水印；原图未连线备用节点忽略。
+
+### 新增：正向提示词 5 分块
+
+- 5 个可复用块：提示词 / 要求词 / 质量词 / LoRA 触发词 / 画师串；拼接顺序「画师串 → LoRA 触发词 → 提示词 → 要求词 → 质量词」，`, ` 分隔、空块跳过（`xyz-core::prompt_blocks`）。
+- 默认生图 / 高清修复 / Anima 生图 / Moss 生图正向提示词区新增「分块输入」开关：开启后替换为 5 块编辑器（每块可折叠 / 翻译为英文，提示词块带标签块 + lint 徽标）+ 合成预览（字符数 / 拼接顺序 / 复制）；外部功能改动正向提示词时显示提示条 + [同步到分块] / [用分块覆盖]。
+- `positivePrompt` 仍是唯一出图依据；转盘 / Anima 词库 / 工作台 / 造型台 / 翻译回填 / LoRA 触发词 / 送到高修 均写入对应分块并重拼；多人工作流不接分块；`dataset` / `sheet` / `wardrobe` 保存时清空 `promptBlocks` / `tipo`。
+
+### 新增：TIPO 提示词优化参数面板
+
+- 默认生图 / 高清修复 / Anima 生图 / Moss 生图正向提示词区新增「TIPO 提示词优化」开关 + 摘要；每个工作流各自保存 `tipo` 参数（默认与 `moss-image.json` 一致：模型 `KBlueLeaf/TIPO-v2.1-1B-A200M | TIPO-v2.1-1B-A200M-f16.gguf`、温度 0.5、Top-P 0.95、Min-P 0.05、Top-K 80、标签 / 自然语言长度 `short`、seed 1044、设备 `cpu`、输出口 `prompt`、尺寸跟随出图）。
+- 面板字段全部带中文标签 + 字段下中文说明 + tooltip：TIPO 模型、输出口（6 个输出口中文标签）、设备（cpu 不占显存 / cuda 更快占显存）、标签长度 / 自然语言长度（很短 / 短 / 长 / 很长）、温度 / Top-P / Min-P / Top-K、跟随出图尺寸或自定义宽高、种子 + 随机 seed、自然语言提示、禁用标签、输出格式 + 恢复默认格式、恢复默认参数、复制设置到其他工作流。
+- 工作流：TIPO 启用时插入 `TIPO` 节点，正向 `CLIPTextEncode.text` 接 TIPO 输出口（Anima 开 wildcard 节点时 `TIPO.tags` 接 wildcard 输出）；Moss 另接 SkipLayerGuidanceDiTSimple；本机有 ShowText|pysssss 时挂预览节点，输出文本进入结果面板。缺 TIPO / SkipLayer / ShowText 节点时按开关提示。
+
+### 修复：断开连接遮罩 UI（S3.14，用户反馈）
+
+- 根因：连接断开遮罩只在半透明黑底上直接绘制文字和图标，没有卡片背景，文字透出下方表单、对比度低，图标压住表单内容。
+- 重构对齐原项目 `.connection-overlay` / `.overlay-content`：全屏遮罩 `rgba(7, 10, 16, 0.85)` 并拦截底层交互；居中 500px 深色卡片（`#101722`、描边、圆角 16、40px 内边距、大阴影）；48px 强调色图标、24px 白色标题、14px 副标题、左对齐 3 条说明（API 地址强调色加粗）、42px 高居中按钮行（重新连接 / 外部工具 / 修改 API 地址）、错误详情深色圆角框 + 红色等宽文案；卡片位于模态弹窗之下，离线时「外部工具」弹窗仍可正常显示。
+- 新增截图钩子 `XYZ_SHOTS_OFFLINE=1`；截图对照 1600×1000 与 1100×700 深/浅色 6 张（`.scratch/moss-shots/offline`）；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
+### 验证（S3.13）
+
+- `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。
+- 真实 ComfyUI 0.50.0 静默提交：`real_submit_moss`（1024×1360 出图，ShowText 返回 TIPO 优化后提示词）、`real_submit_default_tipo`（默认生图 + 分块 + TIPO，832×1216 出图）通过。
+- 截图对照（`.scratch/moss-shots`，1600×1000 深 / 浅色）：Moss 首屏 / 分块 / TIPO / SkipLayer，默认生图 / 高修 / Anima 开启分块 + TIPO，stale 提示条；修复 3 处布局问题（分块预览 / 提示条 Frame 宽度、高修 / Anima 分块编辑器列布局、TIPO 面板宽度钳制）。
+- release exe 重建（105.7 MB）；E2E 54/54 全绿；Moss 页签内存实测（Moss 页签 22.8 MB WS / 79.0 MB Private（带分块 + TIPO 数据 16.2 / 77.1；对照默认生图 26.7 / 77.5））。
+
 ## [v1.0.0-rs] - 2026-12-28
 
 Rust 原生重构版正式切换发布：纯 Rust 原生 UI（egui + glow/OpenGL）+ Rust 后端，去掉 WebView2 / Go / React 运行时；UI 布局、功能、`data/` 数据格式、端口与 HTTP 契约与 Go 版一致。

@@ -44,6 +44,7 @@ pub struct DefaultTabState {
     pub preset_draft: String,
     pub status: String,
     pub status_until: f64,
+    pub tipo_panel_open: bool,
 }
 
 impl Default for DefaultTabState {
@@ -59,6 +60,7 @@ impl Default for DefaultTabState {
             preset_draft: String::new(),
             status: String::new(),
             status_until: 0.0,
+            tipo_panel_open: false,
         }
     }
 }
@@ -428,125 +430,277 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
 
     ui.add_space(6.0);
-    // 提示词（对齐 TS TextAreaField：折叠 / 展开 + 折叠预览 + 翻译为英文）
-    let mut positive = state.default_tab.params.positive_prompt.clone();
-    let mut negative = state.default_tab.params.negative_prompt.clone();
-    let mut prompt_changed = false;
-    ui.columns(2, |cols| {
-        let w0 = cols[0].available_width();
-        if crate::screens::prompt::prompt_field(
-            &mut cols[0],
-            cx,
-            state,
-            crate::screens::prompt::PromptFieldKey::DefaultPositive,
-            &mut positive,
-            "输入正向提示词（支持 {a|b} 与 __通配符__）",
-            4,
-            w0,
+    // 提示词分块 / TIPO 开关行
+    let toggle_theme = cx.theme.clone();
+    let mut blocks_toggled = false;
+    let mut tipo_toggled = false;
+    ui.horizontal_wrapped(|ui| {
+        let before = state.default_tab.params.blocks_enabled();
+        if crate::screens::prompt_blocks::blocks_toggle(
+            ui,
+            &toggle_theme,
+            &mut state.default_tab.params,
+            "分块输入",
         ) {
-            prompt_changed = true;
+            blocks_toggled = before != state.default_tab.params.blocks_enabled();
         }
-        let w1 = cols[1].available_width();
-        if crate::screens::prompt::prompt_field(
-            &mut cols[1],
-            cx,
-            state,
-            crate::screens::prompt::PromptFieldKey::DefaultNegative,
-            &mut negative,
-            "输入反向提示词",
-            4,
-            w1,
+        ui.add_space(10.0);
+        let before_tipo = state.default_tab.params.tipo_enabled();
+        if crate::screens::tipo_panel::tipo_toggle_row(
+            ui,
+            &toggle_theme,
+            &mut state.default_tab.params.tipo,
+            "TIPO 提示词优化",
         ) {
-            prompt_changed = true;
+            tipo_toggled = true;
+            if !before_tipo && state.default_tab.params.tipo_enabled() {
+                state.default_tab.tipo_panel_open = true;
+            }
+        }
+        if let Some(tipo) = state.default_tab.params.tipo.as_ref().filter(|t| t.enabled) {
+            ui.add_space(6.0);
+            muted_label(
+                ui,
+                &toggle_theme,
+                &crate::screens::tipo_panel::tipo_summary(tipo),
+            );
         }
     });
-    if prompt_changed {
-        state.default_tab.params.positive_prompt = positive;
-        state.default_tab.params.negative_prompt = negative;
-        changed = true;
-    }
-    if changed {
+    if blocks_toggled || tipo_toggled {
         state.persist_default_params();
     }
 
-    // 标签块（胶囊）与 lint 徽标：与提示词编辑器共用同一套解析 / 修复逻辑
+    // 提示词（分块模式：5 个块 + 合成预览；单框模式：对齐 TS TextAreaField）
     let lint_ctx =
         crate::screens::prompt::lint_context(&state.default_tab.params.loras, &state.wildcards);
-    let mut prompt_changed = false;
-    let pos_collapsed = state
-        .prompt
-        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::DefaultPositive);
     let neg_collapsed = state
         .prompt
         .prompt_collapsed(crate::screens::prompt::PromptFieldKey::DefaultNegative);
-    ui.columns(2, |cols| {
-        if !pos_collapsed {
-            let mut positive = state.default_tab.params.positive_prompt.clone();
-            if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+    if state.default_tab.params.blocks_enabled() {
+        let loras = state.default_tab.params.loras.clone();
+        let wildcards = state.wildcards.clone();
+        let mut blocks = state
+            .default_tab
+            .params
+            .prompt_blocks
+            .clone()
+            .unwrap_or_default();
+        let mut positive = state.default_tab.params.positive_prompt.clone();
+        let mut negative = state.default_tab.params.negative_prompt.clone();
+        let mut prompt_changed = false;
+        ui.columns(2, |cols| {
+            let w0 = cols[0].available_width();
+            if crate::screens::prompt_blocks::prompt_blocks_editor(
                 &mut cols[0],
                 cx,
                 state,
-                crate::screens::prompt::TagBlockTarget::Default,
-                crate::screens::prompt::EditorSide::Positive,
-                &positive,
+                &mut blocks,
+                &mut positive,
+                crate::screens::prompt::PromptFieldKey::DefaultBlock,
+                crate::screens::prompt::TagBlockTarget::DefaultPromptBlock,
+                &loras,
+                &wildcards,
+                w0,
+                true,
             ) {
-                positive = next;
-                state.default_tab.params.positive_prompt = positive.clone();
                 prompt_changed = true;
             }
-            let mut expanded = state
-                .prompt
-                .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
-            if let Some(next) = crate::screens::prompt::prompt_lint_badge(
-                &mut cols[0],
+            let w1 = cols[1].available_width();
+            if crate::screens::prompt::prompt_field(
+                &mut cols[1],
                 cx,
-                &positive,
-                &lint_ctx,
-                &mut expanded,
-                None,
+                state,
+                crate::screens::prompt::PromptFieldKey::DefaultNegative,
+                &mut negative,
+                "输入反向提示词",
+                4,
+                w1,
             ) {
-                state.default_tab.params.positive_prompt = next;
                 prompt_changed = true;
             }
-            state
-                .prompt
-                .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
+        });
+        if prompt_changed {
+            state.default_tab.params.prompt_blocks = Some(blocks);
+            state.default_tab.params.positive_prompt = positive;
+            state.default_tab.params.negative_prompt = negative;
+            state.persist_default_params();
         }
         if !neg_collapsed {
-            let mut negative = state.default_tab.params.negative_prompt.clone();
-            if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+            let mut prompt_changed = false;
+            ui.columns(2, |cols| {
+                let mut negative = state.default_tab.params.negative_prompt.clone();
+                if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+                    &mut cols[1],
+                    cx,
+                    state,
+                    crate::screens::prompt::TagBlockTarget::Default,
+                    crate::screens::prompt::EditorSide::Negative,
+                    &negative,
+                ) {
+                    negative = next;
+                    state.default_tab.params.negative_prompt = negative.clone();
+                    prompt_changed = true;
+                }
+                let mut expanded = state
+                    .prompt
+                    .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
+                if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+                    &mut cols[1],
+                    cx,
+                    &negative,
+                    &lint_ctx,
+                    &mut expanded,
+                    None,
+                ) {
+                    state.default_tab.params.negative_prompt = next;
+                    prompt_changed = true;
+                }
+                state
+                    .prompt
+                    .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
+            });
+            if prompt_changed {
+                state.persist_default_params();
+            }
+        }
+    } else {
+        let mut positive = state.default_tab.params.positive_prompt.clone();
+        let mut negative = state.default_tab.params.negative_prompt.clone();
+        let mut prompt_changed = false;
+        ui.columns(2, |cols| {
+            let w0 = cols[0].available_width();
+            if crate::screens::prompt::prompt_field(
+                &mut cols[0],
+                cx,
+                state,
+                crate::screens::prompt::PromptFieldKey::DefaultPositive,
+                &mut positive,
+                "输入正向提示词（支持 {a|b} 与 __通配符__）",
+                4,
+                w0,
+            ) {
+                prompt_changed = true;
+            }
+            let w1 = cols[1].available_width();
+            if crate::screens::prompt::prompt_field(
                 &mut cols[1],
                 cx,
                 state,
-                crate::screens::prompt::TagBlockTarget::Default,
-                crate::screens::prompt::EditorSide::Negative,
-                &negative,
+                crate::screens::prompt::PromptFieldKey::DefaultNegative,
+                &mut negative,
+                "输入反向提示词",
+                4,
+                w1,
             ) {
-                negative = next;
-                state.default_tab.params.negative_prompt = negative.clone();
                 prompt_changed = true;
             }
-            let mut expanded = state
-                .prompt
-                .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
-            if let Some(next) = crate::screens::prompt::prompt_lint_badge(
-                &mut cols[1],
-                cx,
-                &negative,
-                &lint_ctx,
-                &mut expanded,
-                None,
-            ) {
-                state.default_tab.params.negative_prompt = next;
-                prompt_changed = true;
-            }
-            state
-                .prompt
-                .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
+        });
+        if prompt_changed {
+            state.default_tab.params.positive_prompt = positive;
+            state.default_tab.params.negative_prompt = negative;
+            changed = true;
         }
-    });
-    if prompt_changed {
-        state.persist_default_params();
+        if changed {
+            state.persist_default_params();
+        }
+
+        // 标签块（胶囊）与 lint 徽标：与提示词编辑器共用同一套解析 / 修复逻辑
+        let mut prompt_changed = false;
+        let pos_collapsed = state
+            .prompt
+            .prompt_collapsed(crate::screens::prompt::PromptFieldKey::DefaultPositive);
+        ui.columns(2, |cols| {
+            if !pos_collapsed {
+                let mut positive = state.default_tab.params.positive_prompt.clone();
+                if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+                    &mut cols[0],
+                    cx,
+                    state,
+                    crate::screens::prompt::TagBlockTarget::Default,
+                    crate::screens::prompt::EditorSide::Positive,
+                    &positive,
+                ) {
+                    positive = next;
+                    state.default_tab.params.positive_prompt = positive.clone();
+                    prompt_changed = true;
+                }
+                let mut expanded = state
+                    .prompt
+                    .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
+                if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+                    &mut cols[0],
+                    cx,
+                    &positive,
+                    &lint_ctx,
+                    &mut expanded,
+                    None,
+                ) {
+                    state.default_tab.params.positive_prompt = next;
+                    prompt_changed = true;
+                }
+                state
+                    .prompt
+                    .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
+            }
+            if !neg_collapsed {
+                let mut negative = state.default_tab.params.negative_prompt.clone();
+                if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+                    &mut cols[1],
+                    cx,
+                    state,
+                    crate::screens::prompt::TagBlockTarget::Default,
+                    crate::screens::prompt::EditorSide::Negative,
+                    &negative,
+                ) {
+                    negative = next;
+                    state.default_tab.params.negative_prompt = negative.clone();
+                    prompt_changed = true;
+                }
+                let mut expanded = state
+                    .prompt
+                    .lint_expanded(crate::screens::prompt::TagBlockTarget::Default);
+                if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+                    &mut cols[1],
+                    cx,
+                    &negative,
+                    &lint_ctx,
+                    &mut expanded,
+                    None,
+                ) {
+                    state.default_tab.params.negative_prompt = next;
+                    prompt_changed = true;
+                }
+                state
+                    .prompt
+                    .set_lint_expanded(crate::screens::prompt::TagBlockTarget::Default, expanded);
+            }
+        });
+        if prompt_changed {
+            state.persist_default_params();
+        }
+    }
+
+    // TIPO 提示词优化
+    ui.add_space(8.0);
+    let mut tipo = state.default_tab.params.tipo.clone();
+    let mut open = state.default_tab.tipo_panel_open;
+    let action = crate::screens::tipo_panel::tipo_section(ui, cx, &options, &mut tipo, &mut open);
+    state.default_tab.tipo_panel_open = open;
+    match action {
+        crate::screens::tipo_panel::TipoAction::None => {}
+        crate::screens::tipo_panel::TipoAction::Changed => {
+            state.default_tab.params.tipo = tipo;
+            state.persist_default_params();
+        }
+        crate::screens::tipo_panel::TipoAction::Reset => {
+            state.default_tab.params.tipo = Some(xyz_core::tipo::TipoParams::default());
+            state.persist_default_params();
+        }
+        crate::screens::tipo_panel::TipoAction::CopyToOthers => {
+            state.default_tab.params.tipo = tipo;
+            state.copy_tipo_to_other_tabs(ui.ctx(), crate::tabs::TabId::Default);
+            state.persist_default_params();
+        }
     }
 
     ui.add_space(8.0);

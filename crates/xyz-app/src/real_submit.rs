@@ -1262,3 +1262,77 @@ fn real_submit_wallpaper_local() {
     assert!(cleared, "移除壁纸后仍保留纹理");
     eprintln!("[本地壁纸] 上传 / 应用 / 移除 ok");
 }
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_moss() {
+    let mut harness = Harness::new();
+    {
+        let show_text = harness.state.default_tab.options.show_text_available;
+        let params = &mut harness.state.moss_tab.params;
+        params.normalize();
+        let blocks = params
+            .base
+            .prompt_blocks
+            .as_mut()
+            .expect("Moss 默认启用分块");
+        blocks.enabled = true;
+        blocks.prompt = TEST_PROMPT.to_owned();
+        blocks.quality = "masterpiece, best quality".to_owned();
+        params.base.positive_prompt = blocks.compose();
+        params.base.batch_size = 1;
+        params.base.width = 1024;
+        params.base.height = 1360;
+        if let Some(tipo) = params.base.tipo.as_mut() {
+            tipo.enabled = true;
+        }
+        eprintln!(
+            "[Moss 生图] unet={} clip={} vae={} blocks={} tipo={} skip={} show_text={show_text}",
+            params.model_stack.unet_name,
+            params.model_stack.clip_name,
+            params.model_stack.vae_name,
+            params.base.blocks_enabled(),
+            params.base.tipo_enabled(),
+            params.skip_layer.is_active()
+        );
+    }
+    let before = harness.state.results.len();
+    harness.state.start_moss_generation(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(1200), |state| !state.progress.running);
+    assert!(
+        ok,
+        "Moss 生图超时：label={} toasts={:?}",
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    assert!(
+        harness.state.results.len() > before,
+        "Moss 生图失败：{:?}",
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    assert_result_images(&harness, &result, "Moss 生图");
+    eprintln!("[Moss 生图] {} texts={:?}", result.title(), result.texts);
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_default_tipo() {
+    let mut harness = Harness::new();
+    prepare_default(&mut harness);
+    {
+        let params = &mut harness.state.default_tab.params;
+        params.positive_prompt = TEST_PROMPT.to_owned();
+        let mut blocks = xyz_core::prompt_blocks::PromptBlocks::from_prompt(TEST_PROMPT);
+        blocks.quality = "masterpiece, best quality".to_owned();
+        params.positive_prompt = blocks.compose();
+        params.prompt_blocks = Some(blocks);
+        params.tipo = Some(xyz_core::tipo::TipoParams::default());
+    }
+    let result = run_default(&mut harness, "默认生图+TIPO", 900);
+    eprintln!(
+        "[默认生图+TIPO] {} texts={:?}",
+        result.title(),
+        result.texts
+    );
+}

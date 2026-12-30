@@ -1197,11 +1197,14 @@ impl AppState {
             return;
         }
         if replace {
-            self.anima_tab.params.base.positive_prompt = clean.to_owned();
+            self.anima_tab
+                .params
+                .base
+                .replace_positive(clean.to_owned());
         } else {
-            let current = self.anima_tab.params.base.positive_prompt.clone();
+            let current = self.anima_tab.params.base.positive_edit_text();
             if let Some(next) = xyz_core::tagging::append_prompt_text(&current, clean, true) {
-                self.anima_tab.params.base.positive_prompt = next;
+                self.anima_tab.params.base.set_positive_edit_text(next);
             }
         }
         self.persist_anima_params();

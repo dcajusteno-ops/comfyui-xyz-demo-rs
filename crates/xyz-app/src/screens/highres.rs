@@ -25,6 +25,7 @@ pub struct HighresTabState {
     pub preset_draft: String,
     pub status: String,
     pub status_until: f64,
+    pub tipo_panel_open: bool,
 }
 
 impl Default for HighresTabState {
@@ -36,6 +37,7 @@ impl Default for HighresTabState {
             preset_draft: String::new(),
             status: String::new(),
             status_until: 0.0,
+            tipo_panel_open: false,
         }
     }
 }
@@ -391,72 +393,243 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     }
 
     ui.add_space(6.0);
-    let mut positive = state.highres_tab.params.base.positive_prompt.clone();
-    let mut negative = state.highres_tab.params.base.negative_prompt.clone();
-    let prompt_w = ((ui.available_width() - 14.0) / 2.0).max(160.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 14.0;
-        if crate::screens::prompt::prompt_field(
+    // 提示词分块 / TIPO 开关行
+    let toggle_theme = cx.theme.clone();
+    let mut blocks_toggled = false;
+    let mut tipo_toggled = false;
+    ui.horizontal_wrapped(|ui| {
+        let before = state.highres_tab.params.base.blocks_enabled();
+        if crate::screens::prompt_blocks::blocks_toggle(
             ui,
-            cx,
-            state,
-            crate::screens::prompt::PromptFieldKey::HighresPositive,
-            &mut positive,
-            "输入正向提示词",
-            4,
-            prompt_w,
+            &toggle_theme,
+            &mut state.highres_tab.params.base,
+            "分块输入",
         ) {
-            changed = true;
+            blocks_toggled = before != state.highres_tab.params.base.blocks_enabled();
         }
-        if crate::screens::prompt::prompt_field(
+        ui.add_space(10.0);
+        let before_tipo = state.highres_tab.params.base.tipo_enabled();
+        if crate::screens::tipo_panel::tipo_toggle_row(
             ui,
-            cx,
-            state,
-            crate::screens::prompt::PromptFieldKey::HighresNegative,
-            &mut negative,
-            "输入反向提示词",
-            4,
-            prompt_w,
+            &toggle_theme,
+            &mut state.highres_tab.params.base.tipo,
+            "TIPO 提示词优化",
         ) {
-            changed = true;
+            tipo_toggled = true;
+            if !before_tipo && state.highres_tab.params.base.tipo_enabled() {
+                state.highres_tab.tipo_panel_open = true;
+            }
+        }
+        if let Some(tipo) = state
+            .highres_tab
+            .params
+            .base
+            .tipo
+            .as_ref()
+            .filter(|t| t.enabled)
+        {
+            ui.add_space(6.0);
+            muted_label(
+                ui,
+                &toggle_theme,
+                &crate::screens::tipo_panel::tipo_summary(tipo),
+            );
         }
     });
-    if changed {
-        state.highres_tab.params.base.positive_prompt = positive;
-        state.highres_tab.params.base.negative_prompt = negative;
+    if blocks_toggled || tipo_toggled {
+        changed = true;
     }
 
+    let prompt_w = ((ui.available_width() - 14.0) / 2.0).max(160.0);
     let lint_ctx = crate::screens::prompt::lint_context(
         &state.highres_tab.params.base.loras,
         &state.wildcards,
     );
-    let positive = state.highres_tab.params.base.positive_prompt.clone();
-    let negative = state.highres_tab.params.base.negative_prompt.clone();
-    let pos_collapsed = state
-        .prompt
-        .prompt_collapsed(crate::screens::prompt::PromptFieldKey::HighresPositive);
     let neg_collapsed = state
         .prompt
         .prompt_collapsed(crate::screens::prompt::PromptFieldKey::HighresNegative);
-    let (new_positive, new_negative) = crate::screens::prompt::prompt_tag_blocks_pair_masked(
-        ui,
-        cx,
-        state,
-        crate::screens::prompt::TagBlockTarget::HighresPositive,
-        crate::screens::prompt::TagBlockTarget::HighresNegative,
-        &positive,
-        &negative,
-        &lint_ctx,
-        !pos_collapsed,
-        !neg_collapsed,
-    );
-    if let Some(next) = new_positive {
-        state.highres_tab.params.base.positive_prompt = next;
-        changed = true;
+    if state.highres_tab.params.base.blocks_enabled() {
+        let loras = state.highres_tab.params.base.loras.clone();
+        let wildcards = state.wildcards.clone();
+        let mut blocks = state
+            .highres_tab
+            .params
+            .base
+            .prompt_blocks
+            .clone()
+            .unwrap_or_default();
+        let mut positive = state.highres_tab.params.base.positive_prompt.clone();
+        let mut negative = state.highres_tab.params.base.negative_prompt.clone();
+        let mut prompt_changed = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            ui.allocate_ui_with_layout(
+                Vec2::new(prompt_w, 0.0),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_width(prompt_w);
+                    if crate::screens::prompt_blocks::prompt_blocks_editor(
+                        ui,
+                        cx,
+                        state,
+                        &mut blocks,
+                        &mut positive,
+                        crate::screens::prompt::PromptFieldKey::HighresBlock,
+                        crate::screens::prompt::TagBlockTarget::HighresPromptBlock,
+                        &loras,
+                        &wildcards,
+                        prompt_w,
+                        true,
+                    ) {
+                        prompt_changed = true;
+                    }
+                },
+            );
+            if crate::screens::prompt::prompt_field(
+                ui,
+                cx,
+                state,
+                crate::screens::prompt::PromptFieldKey::HighresNegative,
+                &mut negative,
+                "输入反向提示词",
+                4,
+                prompt_w,
+            ) {
+                prompt_changed = true;
+            }
+        });
+        if prompt_changed {
+            state.highres_tab.params.base.prompt_blocks = Some(blocks);
+            state.highres_tab.params.base.positive_prompt = positive;
+            state.highres_tab.params.base.negative_prompt = negative;
+            changed = true;
+        }
+        if !neg_collapsed {
+            let mut prompt_changed = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                ui.allocate_exact_size(Vec2::new(prompt_w, 1.0), Sense::hover());
+                let mut negative = state.highres_tab.params.base.negative_prompt.clone();
+                if let Some(next) = crate::screens::prompt::prompt_tag_blocks(
+                    ui,
+                    cx,
+                    state,
+                    crate::screens::prompt::TagBlockTarget::HighresNegative,
+                    crate::screens::prompt::EditorSide::Negative,
+                    &negative,
+                ) {
+                    negative = next;
+                    state.highres_tab.params.base.negative_prompt = negative.clone();
+                    prompt_changed = true;
+                }
+                let mut expanded = state
+                    .prompt
+                    .lint_expanded(crate::screens::prompt::TagBlockTarget::HighresNegative);
+                if let Some(next) = crate::screens::prompt::prompt_lint_badge(
+                    ui,
+                    cx,
+                    &negative,
+                    &lint_ctx,
+                    &mut expanded,
+                    None,
+                ) {
+                    state.highres_tab.params.base.negative_prompt = next;
+                    prompt_changed = true;
+                }
+                state.prompt.set_lint_expanded(
+                    crate::screens::prompt::TagBlockTarget::HighresNegative,
+                    expanded,
+                );
+            });
+            if prompt_changed {
+                changed = true;
+            }
+        }
+    } else {
+        let mut positive = state.highres_tab.params.base.positive_prompt.clone();
+        let mut negative = state.highres_tab.params.base.negative_prompt.clone();
+        let mut prompt_changed = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            if crate::screens::prompt::prompt_field(
+                ui,
+                cx,
+                state,
+                crate::screens::prompt::PromptFieldKey::HighresPositive,
+                &mut positive,
+                "输入正向提示词",
+                4,
+                prompt_w,
+            ) {
+                prompt_changed = true;
+            }
+            if crate::screens::prompt::prompt_field(
+                ui,
+                cx,
+                state,
+                crate::screens::prompt::PromptFieldKey::HighresNegative,
+                &mut negative,
+                "输入反向提示词",
+                4,
+                prompt_w,
+            ) {
+                prompt_changed = true;
+            }
+        });
+        if prompt_changed {
+            state.highres_tab.params.base.positive_prompt = positive;
+            state.highres_tab.params.base.negative_prompt = negative;
+            changed = true;
+        }
+
+        let positive = state.highres_tab.params.base.positive_prompt.clone();
+        let negative = state.highres_tab.params.base.negative_prompt.clone();
+        let pos_collapsed = state
+            .prompt
+            .prompt_collapsed(crate::screens::prompt::PromptFieldKey::HighresPositive);
+        let (new_positive, new_negative) = crate::screens::prompt::prompt_tag_blocks_pair_masked(
+            ui,
+            cx,
+            state,
+            crate::screens::prompt::TagBlockTarget::HighresPositive,
+            crate::screens::prompt::TagBlockTarget::HighresNegative,
+            &positive,
+            &negative,
+            &lint_ctx,
+            !pos_collapsed,
+            !neg_collapsed,
+        );
+        if let Some(next) = new_positive {
+            state.highres_tab.params.base.positive_prompt = next;
+            changed = true;
+        }
+        if let Some(next) = new_negative {
+            state.highres_tab.params.base.negative_prompt = next;
+            changed = true;
+        }
     }
-    if let Some(next) = new_negative {
-        state.highres_tab.params.base.negative_prompt = next;
-        changed = true;
+
+    // TIPO 提示词优化
+    ui.add_space(8.0);
+    let mut tipo = state.highres_tab.params.base.tipo.clone();
+    let mut open = state.highres_tab.tipo_panel_open;
+    let action = crate::screens::tipo_panel::tipo_section(ui, cx, &options, &mut tipo, &mut open);
+    state.highres_tab.tipo_panel_open = open;
+    match action {
+        crate::screens::tipo_panel::TipoAction::None => {}
+        crate::screens::tipo_panel::TipoAction::Changed => {
+            state.highres_tab.params.base.tipo = tipo;
+            changed = true;
+        }
+        crate::screens::tipo_panel::TipoAction::Reset => {
+            state.highres_tab.params.base.tipo = Some(xyz_core::tipo::TipoParams::default());
+            changed = true;
+        }
+        crate::screens::tipo_panel::TipoAction::CopyToOthers => {
+            state.highres_tab.params.base.tipo = tipo;
+            state.copy_tipo_to_other_tabs(ui.ctx(), crate::tabs::TabId::Highres);
+            changed = true;
+        }
     }
 
     ui.add_space(8.0);

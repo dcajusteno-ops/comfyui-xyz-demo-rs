@@ -16,8 +16,7 @@ use xyz_ui::glass;
 use xyz_ui::icons::IconCache;
 use xyz_ui::theme;
 use xyz_ui::widgets::{
-    self, action_group, button, checkbox, danger_icon_button, rounded_rect, ButtonKind, ToastKind,
-    UiCtx,
+    self, action_group, checkbox, danger_icon_button, rounded_rect, ToastKind, UiCtx,
 };
 
 use crate::api::{spawn_connection_monitor, spawn_task};
@@ -301,6 +300,15 @@ impl XyzApp {
             }
             _ => {}
         }
+        if std::env::var("XYZ_SHOTS_OFFLINE").is_ok() {
+            self.state.connection.status = ConnectionStatus::Offline;
+            self.state.connection.message = Some("无法连接 ComfyUI 后端服务".to_owned());
+        }
+        if std::env::var("XYZ_SHOTS_TIPO_OPEN").is_ok() {
+            self.state.default_tab.tipo_panel_open = true;
+            self.state.highres_tab.tipo_panel_open = true;
+            self.state.anima_tab.tipo_panel_open = true;
+        }
         if std::env::var("XYZ_SHOTS_TOAST").is_ok() {
             let now = ctx.input(|i| i.time);
             self.state.push_toast(
@@ -381,6 +389,7 @@ impl XyzApp {
                     TabId::Multi => self.state.start_multi_generation(ctx),
                     TabId::Highres => self.state.start_highres_generation(ctx),
                     TabId::Anima => self.state.start_anima_generation(ctx),
+                    TabId::Moss => self.state.start_moss_generation(ctx),
                     _ => {}
                 }
             }
@@ -402,6 +411,10 @@ impl XyzApp {
                     TabId::Anima => {
                         self.state.anima_tab.preset_draft.clear();
                         self.state.anima_tab.preset_modal = Some(PresetModal::Save);
+                    }
+                    TabId::Moss => {
+                        self.state.moss_tab.preset_draft.clear();
+                        self.state.moss_tab.preset_modal = Some(PresetModal::Save);
                     }
                     _ => {}
                 }
@@ -1476,101 +1489,253 @@ impl XyzApp {
         let message = self.state.connection.message.clone();
         let api_base = self.state.api.base().to_owned();
         let mut action: Option<&'static str> = None;
-        egui::Area::new(Id::unique("connection-overlay"))
+        let screen = ctx.content_rect();
+        let card_w = 500.0_f32.min((screen.width() - 48.0).max(320.0));
+        let inner_w = card_w - 80.0;
+        let title_color = Color32::from_rgb(248, 250, 252);
+        let muted_color = Color32::from_rgb(148, 163, 184);
+        let text_color = Color32::from_rgb(226, 232, 240);
+        let danger_color = Color32::from_rgb(248, 113, 113);
+
+        // 全屏遮罩（对齐 TS `.connection-overlay`：rgba(7, 10, 16, 0.85)），拦截底层交互
+        egui::Area::new(Id::unique("connection-overlay-backdrop"))
             .order(Order::Middle)
-            .fixed_pos(egui::pos2(0.0, 0.0))
+            .fixed_pos(screen.min)
+            .interactable(true)
             .show(ctx, |ui| {
-                let screen = ctx.content_rect();
-                ui.set_min_size(screen.size());
-                let painter = ui.painter().clone();
-                painter.rect_filled(screen, CornerRadius::ZERO, theme.overlay_dark());
-                let content = Rect::from_center_size(screen.center(), Vec2::new(560.0, 360.0));
-                let mut child = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(content)
-                        .layout(Layout::top_down(Align::Center)),
+                let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+                ui.painter().rect_filled(
+                    rect,
+                    CornerRadius::ZERO,
+                    Color32::from_rgba_unmultiplied(7, 10, 16, 217),
                 );
+            });
+
+        // 居中卡片（对齐 TS `.overlay-content`：480 宽、深色卡、圆角 16、40 内边距、阴影）
+        egui::Area::new(Id::unique("connection-overlay-card"))
+            .order(Order::Foreground)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
                 let mut cx = UiCtx::new(&theme, &mut self.icons);
-                let cx = &mut cx;
-                let icon_rect = Rect::from_center_size(
-                    egui::pos2(content.center().x, content.top() + 40.0),
-                    Vec2::splat(48.0),
-                );
-                cx.icon(&child, "RefreshCw", icon_rect, theme.accent());
-                child.add_space(84.0);
-                child.label(
-                    egui::RichText::new("ComfyUI 连接已断开")
-                        .font(fonts::bold(22.0))
-                        .color(theme.text()),
-                );
-                child.add_space(8.0);
-                child.label(
-                    egui::RichText::new("无法连接到 ComfyUI 后端服务，请确保：")
-                        .font(fonts::regular(14.0))
-                        .color(theme.muted()),
-                );
-                child.label(
-                    egui::RichText::new(format!("• ComfyUI 服务已经在 {api_base} 启动"))
-                        .font(fonts::regular(13.0))
-                        .color(theme.muted()),
-                );
-                child.label(
-                    egui::RichText::new("• 如果使用了插件，请确保插件已正确安装")
-                        .font(fonts::regular(13.0))
-                        .color(theme.muted()),
-                );
-                child.label(
-                    egui::RichText::new("• 尝试手动刷新页面或重启 ComfyUI")
-                        .font(fonts::regular(13.0))
-                        .color(theme.muted()),
-                );
-                child.add_space(16.0);
-                child.horizontal(|ui| {
-                    if button(
-                        ui,
-                        cx,
-                        ButtonKind::Primary,
-                        "重新连接",
-                        Some("RefreshCw"),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        action = Some("reload");
-                    }
-                    if button(
-                        ui,
-                        cx,
-                        ButtonKind::Secondary,
-                        "外部工具",
-                        Some("Wrench"),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        action = Some("launcher");
-                    }
-                    if button(
-                        ui,
-                        cx,
-                        ButtonKind::Secondary,
-                        "修改 API 地址",
-                        Some("Settings"),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        action = Some("settings");
-                    }
-                });
-                if let Some(message) = &message {
-                    child.add_space(12.0);
-                    child.label(
-                        egui::RichText::new(message)
-                            .font(fonts::mono(12.0))
-                            .color(theme.danger()),
-                    );
-                }
+                Frame::new()
+                    .fill(Color32::from_rgb(16, 23, 34))
+                    .stroke(Stroke::new(
+                        1.0,
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+                    ))
+                    .corner_radius(CornerRadius::same(16))
+                    .inner_margin(Margin::same(40))
+                    .shadow(egui::Shadow {
+                        offset: [0, 24],
+                        blur: 64,
+                        spread: 0,
+                        color: Color32::from_black_alpha(153),
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(inner_w);
+                        ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                            cx.icon(ui, "RefreshCw", icon_rect, theme.accent());
+                            ui.add_space(24.0);
+                            ui.label(
+                                egui::RichText::new("ComfyUI 连接已断开")
+                                    .font(fonts::bold(24.0))
+                                    .color(title_color),
+                            );
+                            ui.add_space(16.0);
+                            ui.label(
+                                egui::RichText::new("无法连接到 ComfyUI 后端服务，请确保：")
+                                    .font(fonts::regular(14.0))
+                                    .color(muted_color),
+                            );
+                            ui.add_space(20.0);
+
+                            // 左对齐提示列表（行高 1.8，API 地址强调色加粗）
+                            let list_w = inner_w;
+                            let text_w = (list_w - 62.0).max(120.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(list_w, 0.0),
+                                Layout::top_down(Align::LEFT),
+                                |ui| {
+                                    ui.set_width(list_w);
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    let bullet_row = |ui: &mut Ui, text: egui::WidgetText| {
+                                        ui.horizontal_top(|ui| {
+                                            ui.add_space(24.0);
+                                            ui.spacing_mut().item_spacing.x = 6.0;
+                                            ui.label(
+                                                egui::RichText::new("•")
+                                                    .font(fonts::regular(14.0))
+                                                    .color(muted_color),
+                                            );
+                                            ui.add(egui::Label::new(text).wrap());
+                                        });
+                                    };
+                                    let line =
+                                        |font_id: egui::FontId, color: Color32| egui::TextFormat {
+                                            font_id,
+                                            color,
+                                            line_height: Some(25.0),
+                                            ..Default::default()
+                                        };
+                                    let mut job = egui::text::LayoutJob::default();
+                                    job.wrap.max_width = text_w;
+                                    job.append(
+                                        "ComfyUI 服务已经在 ",
+                                        0.0,
+                                        line(fonts::regular(14.0), text_color),
+                                    );
+                                    job.append(
+                                        &api_base,
+                                        0.0,
+                                        line(fonts::bold(14.0), theme.accent()),
+                                    );
+                                    job.append(
+                                        " 启动",
+                                        0.0,
+                                        line(fonts::regular(14.0), text_color),
+                                    );
+                                    bullet_row(ui, job.into());
+                                    bullet_row(
+                                        ui,
+                                        egui::RichText::new("如果使用了插件，请确保插件已正确安装")
+                                            .font(fonts::regular(14.0))
+                                            .color(text_color)
+                                            .into(),
+                                    );
+                                    bullet_row(
+                                        ui,
+                                        egui::RichText::new("尝试手动刷新页面或重启 ComfyUI")
+                                            .font(fonts::regular(14.0))
+                                            .color(text_color)
+                                            .into(),
+                                    );
+                                },
+                            );
+                            ui.add_space(32.0);
+
+                            // 操作按钮：42px 高、图标 18、居中排布（对齐 TS `.overlay-actions button`）
+                            let buttons: [(&str, &str, bool); 3] = [
+                                ("重新连接", "RefreshCw", true),
+                                ("外部工具", "Wrench", false),
+                                ("修改 API 地址", "Settings", false),
+                            ];
+                            let gap = 10.0;
+                            let widths: Vec<f32> = buttons
+                                .iter()
+                                .map(|(label, _, primary)| {
+                                    let font = if *primary {
+                                        fonts::bold(14.0)
+                                    } else {
+                                        fonts::regular(14.0)
+                                    };
+                                    let pad = if *primary { 22.0 } else { 14.0 };
+                                    pad * 2.0 + 18.0 + 8.0 + widgets::text_width(ui, label, font)
+                                })
+                                .collect();
+                            let total: f32 = widths.iter().sum::<f32>() + gap * 2.0;
+                            let (row_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(inner_w, 42.0), Sense::hover());
+                            let mut x = row_rect.center().x - total / 2.0;
+                            for (entry, width) in buttons.iter().zip(widths.iter()) {
+                                let (label, icon, primary) = *entry;
+                                let width = *width;
+                                let rect = Rect::from_min_size(
+                                    egui::pos2(x, row_rect.top()),
+                                    Vec2::new(width, 42.0),
+                                );
+                                let response = ui
+                                    .interact(
+                                        rect,
+                                        Id::unique(("overlay-action", label)),
+                                        Sense::click(),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                let hovered = response.hovered();
+                                let (fill, stroke, fg) = if primary {
+                                    (
+                                        if hovered {
+                                            theme.accent_hover()
+                                        } else {
+                                            theme.accent()
+                                        },
+                                        None,
+                                        theme.white(),
+                                    )
+                                } else {
+                                    (
+                                        if hovered {
+                                            theme.surface_hover()
+                                        } else {
+                                            theme.surface_alt()
+                                        },
+                                        Some(Stroke::new(
+                                            1.0,
+                                            if hovered {
+                                                theme.border_strong()
+                                            } else {
+                                                theme.border()
+                                            },
+                                        )),
+                                        theme.text(),
+                                    )
+                                };
+                                let painter = ui.painter().clone();
+                                rounded_rect(&painter, rect, 8, fill, stroke);
+                                let font = if primary {
+                                    fonts::bold(14.0)
+                                } else {
+                                    fonts::regular(14.0)
+                                };
+                                let text_w = widgets::text_width(ui, label, font.clone());
+                                let mut text_x =
+                                    rect.left() + (rect.width() - (18.0 + 8.0 + text_w)) / 2.0;
+                                let icon_rect = Rect::from_center_size(
+                                    egui::pos2(text_x + 9.0, rect.center().y),
+                                    Vec2::splat(18.0),
+                                );
+                                cx.icon(ui, icon, icon_rect, fg);
+                                text_x += 18.0 + 8.0;
+                                painter.text(
+                                    egui::pos2(text_x, rect.center().y),
+                                    Align2::LEFT_CENTER,
+                                    label,
+                                    font,
+                                    fg,
+                                );
+                                if response.clicked() {
+                                    action = Some(match label {
+                                        "重新连接" => "reload",
+                                        "外部工具" => "launcher",
+                                        _ => "settings",
+                                    });
+                                }
+                                x += width + gap;
+                            }
+
+                            if let Some(message) = &message {
+                                ui.add_space(24.0);
+                                Frame::new()
+                                    .fill(Color32::from_rgba_unmultiplied(0, 0, 0, 77))
+                                    .corner_radius(CornerRadius::same(8))
+                                    .inner_margin(Margin::same(12))
+                                    .show(ui, |ui| {
+                                        ui.set_width((inner_w - 26.0).max(120.0));
+                                        ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(message)
+                                                        .font(fonts::mono(12.0))
+                                                        .color(danger_color),
+                                                )
+                                                .wrap(),
+                                            );
+                                        });
+                                    });
+                            }
+                        });
+                    });
             });
         if let Some(action) = action {
             let now = ctx.input(|i| i.time);

@@ -85,8 +85,18 @@ data/
 | `comfyui_notifier` | 完成提醒设置 | `useNotifier.ts` |
 | `comfyui_translation_settings` | 翻译设置 | `PromptEditorDialog.tsx` 等 |
 | `comfyui_mobile_gen_params` | 手机生图表单 | `MobileGenPanel.tsx` |
+| `comfyui_moss_params` | Moss 生图参数（`MossGenerationParams`：基础参数 + `modelStack`（unetName/weightDtype/clipName/clipType/clipDevice/vaeName）+ `skipLayer`（enabled/doubleLayers/singleLayers/startPercent/endPercent）+ 可选 `promptBlocks` / `tipo`） | `screens/moss.rs`（Rust 新增） |
 
 > 另有 `comfyui_xyz_theme_cache`（仅 localStorage，供 `index.html` 首帧预绘制，不写服务端）与旧键 `comfyui_xyz_theme`（一次性迁移到主题库）。Rust 版需保留同样的迁移/缓存语义。
+
+### 2.2 Rust 新增的可选参数键（向后兼容）
+
+- `comfyui_default_params` / `comfyui_highres_params` / `comfyui_anima_params` / `comfyui_moss_params` 内的两个可选键（缺省不写、旧数据可读）：
+  - `promptBlocks`：`{enabled, prompt, requirement, quality, loraTriggers, artists}`（正向提示词 5 分块；`positivePrompt` 仍是唯一出图依据，分块编辑后由 Rust 按「画师串 → LoRA 触发词 → 提示词 → 要求词 → 质量词」以 `, ` 拼接写回 `positivePrompt`）。
+  - `tipo`：`{enabled, tipoModel, format, nlPrompt, banTags, temperature, topP, minP, topK, tagLength, nlLength, seed, randomizeSeed, device, output, sizeMode, width, height}`（TIPO 节点参数，每个工作流各自保存；「复制设置到其他工作流」写入其余三个生成页签）。
+- 提示词折叠 key：`comfyui_prompt_collapsed:{scope}:{label}`，`scope` 扩展 `moss`（`moss:提示词` / `moss:要求词` / `moss:质量词` / `moss:LoRA 触发词` / `moss:画师串` / `moss:反向提示词`），默认/高修/Anima 的 5 个分块沿用同一规则（`default:提示词`、`highres:画师串`、`anima:质量词` 等），布尔值，反向默认折叠、其余默认展开。
+- 预设：`comfyui_presets` 内可含 `target: "moss"` 的 Moss 预设（快照为 `MossGenerationParams` JSON）。
+- `dataset` / `sheet` / `wardrobe` 参数保存时清空 `tipo` 与 `promptBlocks`（这些工作流不接 TIPO / 分块）。
 
 ---
 
