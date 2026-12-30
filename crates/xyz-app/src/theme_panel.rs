@@ -948,10 +948,7 @@ fn wallpaper_tab(
             .clicked()
             {
                 let picked = rfd::FileDialog::new()
-                    .add_filter(
-                        "图片",
-                        &["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp"],
-                    )
+                    .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "avif"])
                     .pick_file();
                 if let Some(path) = picked {
                     state.theme_panel_upload_wallpaper(&ctx, path);

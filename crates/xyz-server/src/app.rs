@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{FromRequestParts, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State};
 use axum::http::{header, StatusCode};
 use axum::response::Response;
 use axum::routing::any;
@@ -177,9 +177,19 @@ pub fn build_router(config: AppConfig) -> Router {
         .route("/xyz/fs/folders/", any(fs_browse_handler))
         .route("/xyz/fs/folders/{*rest}", any(fs_browse_handler))
         .route("/xyz/window/appearance", any(window_appearance_handler))
-        .route("/xyz/theme/wallpaper", any(theme_handler))
-        .route("/xyz/theme/wallpaper/", any(theme_handler))
-        .route("/xyz/theme/wallpaper/{*rest}", any(theme_handler))
+        // ThemeStore 自行按字段限制 20MB；axum Multipart 默认 2MB body 上限会截断大图（回归：本地壁纸上传失败）
+        .route(
+            "/xyz/theme/wallpaper",
+            any(theme_handler).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/xyz/theme/wallpaper/",
+            any(theme_handler).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/xyz/theme/wallpaper/{*rest}",
+            any(theme_handler).layer(DefaultBodyLimit::disable()),
+        )
         .route("/xyz/anima/image", any(anima_image_handler))
         .route("/xyz/anima/image/", any(anima_image_handler))
         .route("/xyz/anima/image/{*rest}", any(anima_image_handler))

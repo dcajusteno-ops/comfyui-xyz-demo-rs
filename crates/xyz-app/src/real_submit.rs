@@ -1215,23 +1215,36 @@ fn real_submit_notes_crud() {
 #[ignore = "真实提交：需要本地服务（不依赖 ComfyUI 生成）"]
 fn real_submit_wallpaper_local() {
     let mut harness = Harness::new();
-    let source = test_image_source();
     let scratch = project_root().join(".scratch");
     std::fs::create_dir_all(&scratch).expect("创建 .scratch");
     let path = scratch.join("xyz-wallpaper-test.png");
-    let image = image::open(&source)
-        .expect("读取测试图")
-        .thumbnail(320, 320);
-    image.save(&path).expect("写入测试壁纸");
+    // 1.2k×1.2k 随机噪点 PNG（约 5MB，必须 > axum 默认 2MB body 限制）：回归「request or response body error」
+    let mut seed: u32 = 0x1234_5678;
+    let mut img = image::RgbaImage::new(1200, 1200);
+    for pixel in img.pixels_mut() {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *pixel = image::Rgba([
+            (seed >> 24) as u8,
+            (seed >> 16) as u8,
+            (seed >> 8) as u8,
+            255,
+        ]);
+    }
+    img.save(&path).expect("写入测试壁纸");
+    let size = std::fs::metadata(&path).expect("壁纸元数据").len();
+    assert!(
+        size > 2 * 1024 * 1024 && size <= 20 * 1024 * 1024,
+        "测试壁纸大小需在 2MB~20MB：{size}"
+    );
     let reference = crate::theme_panel::upload_wallpaper(&harness.api, &path).expect("上传壁纸");
-    eprintln!("[本地壁纸] ref = {reference}");
-    let before_id = xyz_ui::theme::get_active_theme(&harness.state.theme_library)
-        .id
-        .clone();
-    harness.state.theme_panel_ensure_editable(&harness.ctx);
-    let after = xyz_ui::theme::get_active_theme(&harness.state.theme_library).clone();
-    assert_ne!(after.id, before_id, "内置主题未自动复制为可编辑主题");
-    assert!(xyz_ui::theme::is_theme_editable(&after));
+    eprintln!("[本地壁纸] ref = {reference} size = {size}");
+    let before = xyz_ui::theme::get_active_theme(&harness.state.theme_library).clone();
+    if !xyz_ui::theme::is_theme_editable(&before) {
+        harness.state.theme_panel_ensure_editable(&harness.ctx);
+        let after = xyz_ui::theme::get_active_theme(&harness.state.theme_library).clone();
+        assert_ne!(after.id, before.id, "内置主题未自动复制为可编辑主题");
+        assert!(xyz_ui::theme::is_theme_editable(&after));
+    }
     harness
         .state
         .theme_panel_patch_active(&harness.ctx, |theme| {

@@ -42,6 +42,13 @@
 - 单测：`ensure_prompt_blocks_seeds_from_prompt_and_keeps_external_edits`、`apply_ui_state_enables_prompt_blocks_when_tipo_enabled`；截图 `.scratch/moss-shots/default-tipo-auto`。
 - 验证：fmt / clippy / test 全绿（xyz-app 182 passed / 20 ignored）；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 修复：本地壁纸上传失败（S3.17，用户反馈）
+
+- **根因**：axum 0.8 `Multipart` 提取器默认套用 2MB `DefaultBodyLimit`，而 `/xyz/theme/wallpaper` 业务上限是 20MB；超过 2MB 的壁纸在读取时被截断返回 400「multipart 解析失败」并提前断连，客户端 reqwest 因此报 `request or response body error for url (http://127.0.0.1:9123/xyz/theme/wallpaper)`。
+- **修复**：仅对壁纸三条路由关闭 axum 默认 body 限制（`DefaultBodyLimit::disable()`），由 `ThemeStore::read_field_limited` 按字段继续限制 20MB（超限仍回 413）；文件选择器移除服务端白名单不支持的 `bmp`。
+- **回归测试**：`theme_upload_accepts_images_larger_than_default_body_limit`、`theme_upload_over_real_http_accepts_large_wallpaper`（真实 TCP + reqwest multipart 3MB）；`real_submit_wallpaper_local` 改为 1.2k×1.2k 噪点 PNG（5.76MB），上传 / 应用 / 移除通过。
+- 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

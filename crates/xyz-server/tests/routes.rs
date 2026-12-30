@@ -663,6 +663,67 @@ async fn theme_memory_mode_does_not_touch_disk() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[tokio::test]
+async fn theme_upload_accepts_images_larger_than_default_body_limit() {
+    let root = tmp_root("theme-large");
+    let app = router(&root, false);
+
+    // 3MB PNG（> axum 默认 2MB body 限制、≤ 20MB 业务上限）：回归用户反馈「本地壁纸上传失败」
+    let mut data = vec![0u8; 3 * 1024 * 1024];
+    data[..TEST_PNG.len()].copy_from_slice(TEST_PNG);
+    let (ct, mp) = multipart_upload("image", "big.png", "image/png", &data);
+    let (status, _, body) =
+        send_raw(&app, Method::POST, "/xyz/theme/wallpaper", Some(&ct), mp).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let reference = json_body(&body)["ref"].as_str().unwrap().to_owned();
+    assert_eq!(reference, expected_ref(&data, "png"));
+
+    let (status, _, served) = send(
+        &app,
+        Method::GET,
+        &format!("/xyz/theme/wallpaper/{reference}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(served.len(), data.len());
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn theme_upload_over_real_http_accepts_large_wallpaper() {
+    let root = tmp_root("theme-http-large");
+    let app = router(&root, false);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    // 真实 HTTP 客户端（reqwest multipart）上传 3MB 壁纸：回归「request or response body error」
+    let mut data = vec![0u8; 3 * 1024 * 1024];
+    data[..TEST_PNG.len()].copy_from_slice(TEST_PNG);
+    let part = reqwest::multipart::Part::bytes(data.clone())
+        .file_name("big.png")
+        .mime_str("image/png")
+        .unwrap();
+    let form = reqwest::multipart::Form::new().part("image", part);
+    let resp = reqwest::Client::new()
+        .post(format!("http://{addr}/xyz/theme/wallpaper"))
+        .multipart(form)
+        .send()
+        .await
+        .expect("wallpaper upload should not fail at transport layer");
+    assert_eq!(resp.status(), reqwest::StatusCode::OK);
+    let value: Value = resp.json().await.unwrap();
+    assert_eq!(value["success"], true);
+    assert_eq!(value["ref"], expected_ref(&data, "png"));
+
+    server.abort();
+    let _ = fs::remove_dir_all(&root);
+}
+
 // ---- window appearance ----
 
 struct FakeChrome {
