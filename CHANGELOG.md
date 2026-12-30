@@ -78,6 +78,14 @@
 - **修复滚动位置串用**：切页签 / 重新打开面板时滚动位置沿用上一页导致顶部被裁掉一截（如截图中的首行截断）；`ScrollArea` id 按页签区分，并在打开面板 / 切换页签时回到顶部。
 - 验证：截图对照 `.scratch/moss-shots/theme-palette-layout`（1600×1000、1366×768）；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 优化：主题面板响应式布局 + 配色列宽修复（S3.22，用户反馈截图）
+
+- **右侧大片空白根因**：配色行实际控件宽度（标签 104 + 间距 14 + 色块 32 + 间距 14 + 输入框 + 间距 14 + 还原按钮 36）超出 `col_w` 约 12px；egui 把溢出同时写回父 Ui 的 `max_rect`，导致每组 `available_width()` +24px、输入框逐组变宽、ScrollArea 内容宽 895 > 视口 751，最终把 1080 宽弹窗背景撑到约 1225，右侧留白、标题栏与内容错位。新增 `palette_layout` 按精确宽度分配（列宽预留 1px 取整余量），配色行显式 8px 间距，色块 32 / 还原按钮 36 / 输入框精确填满列宽。
+- **窄窗口自适应**：弹窗宽度改为 `(视口宽 - 32).clamp(280, 1080)`；内容宽 < 760 时主题库移到上方、编辑器在下单列配色（单列标签 104→88，十六进制值完整显示）；编辑器头部 / 配色说明 / 页脚 / 壁纸 URL、填充方式、滑块 / 基础页取色等固定宽度控件全部随可用宽度收缩或换行。
+- **文字可读性**：主题库左栏 264→280（内宽 256）、行高 46→48、次要文字 10→11px；主题名 / 元信息 / 编辑器标题 / 配色标签 / 输入值被省略时悬停显示完整文本 tooltip。
+- 单测 `palette_layout_fits_without_overflow`、`theme_modal_width_clamps_to_viewport`；截图 `.scratch/moss-shots/theme-palette-layout`（1600×1000）、`theme-min-1100`、`theme-narrow-800`、`theme-narrow-361`、`theme-palette-wp-wide|narrow`、`theme-palette-base-wide|narrow`。
+- 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

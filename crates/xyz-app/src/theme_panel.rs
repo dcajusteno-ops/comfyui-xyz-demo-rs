@@ -15,14 +15,60 @@ use xyz_ui::theme::{
 use xyz_ui::tokens::{Theme, ThemeBase};
 use xyz_ui::widgets::{
     button, button_sized, checkbox, divider, ellipsize, icon_button, modal, modal_actions,
-    muted_label, rounded_image, rounded_rect, select, slider_f32, text_input, ButtonKind,
-    ButtonSize, UiCtx,
+    muted_label, rounded_image, rounded_rect, select, slider_f32, text_input, text_width,
+    ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
 use crate::state::AppState;
 
 pub const MAX_WALLPAPER_BYTES: u64 = 20 * 1024 * 1024;
+
+const MODAL_MAX_WIDTH: f32 = 1080.0;
+const MODAL_VIEWPORT_MARGIN: f32 = 32.0;
+const MODAL_MIN_WIDTH: f32 = 280.0;
+const LIBRARY_WIDTH: f32 = 280.0;
+const STACK_BREAKPOINT: f32 = 760.0;
+const PALETTE_GAP: f32 = 14.0;
+const PALETTE_ROW_SPACING: f32 = 8.0;
+const PALETTE_LABEL_W: f32 = 104.0;
+const PALETTE_COLOR_W: f32 = 32.0;
+const PALETTE_RESET_W: f32 = 36.0;
+const PALETTE_ROW_H: f32 = 34.0;
+const PALETTE_MIN_INPUT_W: f32 = 60.0;
+
+fn theme_modal_width(viewport_w: f32) -> f32 {
+    (viewport_w - MODAL_VIEWPORT_MARGIN).clamp(MODAL_MIN_WIDTH, MODAL_MAX_WIDTH)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PaletteLayout {
+    cols: usize,
+    col_w: f32,
+    label_w: f32,
+    input_w: f32,
+}
+
+fn palette_layout(avail: f32) -> PaletteLayout {
+    let avail = avail.max(0.0);
+    let cols: usize = if avail >= 560.0 { 2 } else { 1 };
+    let usable = avail - PALETTE_GAP * cols.saturating_sub(1) as f32;
+    let col_w = (usable / cols as f32 - 1.0).max(0.0);
+    let fixed = PALETTE_ROW_SPACING * 3.0 + PALETTE_COLOR_W + PALETTE_RESET_W;
+    let preferred_label = if cols == 1 && avail < 360.0 {
+        88.0
+    } else {
+        PALETTE_LABEL_W
+    };
+    let label_w = preferred_label.min((col_w - fixed - PALETTE_MIN_INPUT_W).max(40.0));
+    let input_w = (col_w - fixed - label_w).max(0.0);
+    PaletteLayout {
+        cols,
+        col_w,
+        label_w,
+        input_w,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ThemeTab {
@@ -271,52 +317,75 @@ pub fn upload_wallpaper(api: &LocalApi, path: &std::path::Path) -> Result<String
 pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool {
     let theme = cx.theme.clone();
     let mut close = false;
+    let viewport = ctx.content_rect();
+    let modal_w = theme_modal_width(viewport.width());
     let (outcome, _) = modal(
         ctx,
         cx,
         Id::unique("theme-panel-modal"),
         "主题",
-        1080.0,
+        modal_w,
         |ui, cx: &mut UiCtx| {
             let library = state.theme_library.clone();
             let active = theme::get_active_theme(&library).clone();
             let editable = theme::is_theme_editable(&active);
             let dirty = is_dirty(&library, state.theme_panel.snapshot.as_ref());
-            let body_h = (ctx.content_rect().height() - 230.0).clamp(220.0, 700.0);
+            let content_w = ui.available_width();
+            let body_h = (viewport.height() - 230.0).clamp(200.0, 700.0);
+            let stacked = content_w < STACK_BREAKPOINT;
 
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
+            if stacked {
                 ui.allocate_ui_with_layout(
-                    Vec2::new(264.0, body_h),
+                    Vec2::new(content_w, body_h),
                     Layout::top_down(Align::LEFT),
-                    |ui| library_column(ui, cx, state, &library, &active, body_h),
+                    |ui| {
+                        ui.set_width(content_w);
+                        let top = ui.cursor().top();
+                        let lib_h = (body_h * 0.36)
+                            .clamp(170.0, 220.0)
+                            .min((body_h - 160.0).max(120.0));
+                        library_column(ui, cx, state, &library, &active, lib_h);
+                        ui.add_space(4.0);
+                        divider(ui, &theme);
+                        ui.add_space(4.0);
+                        let used = ui.cursor().top() - top;
+                        let editor_h = (body_h - used - 1.0).max(120.0);
+                        editor_column(ui, cx, state, &library, &active, editable, editor_h);
+                    },
                 );
-                let (line, _) = ui.allocate_exact_size(Vec2::new(1.0, body_h), Sense::hover());
-                ui.painter().line_segment(
-                    [line.left_top(), line.left_bottom()],
-                    Stroke::new(1.0, theme.border()),
-                );
-                let editor_w = ui.available_width().max(320.0);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(editor_w, body_h),
-                    Layout::top_down(Align::LEFT),
-                    |ui| editor_column(ui, cx, state, &library, &active, editable, body_h),
-                );
-            });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(LIBRARY_WIDTH, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| library_column(ui, cx, state, &library, &active, body_h),
+                    );
+                    let (line, _) = ui.allocate_exact_size(Vec2::new(1.0, body_h), Sense::hover());
+                    ui.painter().line_segment(
+                        [line.left_top(), line.left_bottom()],
+                        Stroke::new(1.0, theme.border()),
+                    );
+                    let editor_w = (content_w - LIBRARY_WIDTH - 1.0).floor().max(0.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(editor_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| editor_column(ui, cx, state, &library, &active, editable, body_h),
+                    );
+                });
+            }
 
             ui.add_space(8.0);
             divider(ui, &theme);
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                muted_label(
-                    ui,
-                    &theme,
-                    if dirty {
-                        "已应用（实时生效）"
-                    } else {
-                        "未做修改"
-                    },
-                );
+            let status = if dirty {
+                "已应用（实时生效）"
+            } else {
+                "未做修改"
+            };
+            if content_w < 420.0 {
+                muted_label(ui, &theme, status);
+                ui.add_space(2.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if button(ui, cx, ButtonKind::Primary, "完成", None, true).clicked() {
                         close = true;
@@ -326,7 +395,21 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool {
                         state.theme_panel_restore(ctx);
                     }
                 });
-            });
+            } else {
+                ui.horizontal(|ui| {
+                    muted_label(ui, &theme, status);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if button(ui, cx, ButtonKind::Primary, "完成", None, true).clicked() {
+                            close = true;
+                        }
+                        if button(ui, cx, ButtonKind::Secondary, "放弃本次修改", None, dirty)
+                            .clicked()
+                        {
+                            state.theme_panel_restore(ctx);
+                        }
+                    });
+                });
+            }
         },
     );
     if outcome.closed || !outcome.open {
@@ -353,7 +436,8 @@ fn library_column(
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
-            ui.set_width(240.0);
+            let inner_w = ui.available_width();
+            ui.set_width(inner_w);
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(format!("主题库 · {}", library.themes.len()))
@@ -378,12 +462,15 @@ fn library_column(
                 });
             });
             ui.add_space(4.0);
-            let list_h = (body_h - 16.0 - 34.0 - 4.0).max(120.0);
+            let avail_h = (body_h - 54.0).max(40.0);
+            let rows = ((avail_h + 8.0) / 56.0).floor().max(1.0);
+            let list_h = (rows * 56.0 - 8.0).min(avail_h);
             ScrollArea::vertical()
                 .id_salt("theme-library-list")
                 .max_height(list_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
                     for item in &library.themes {
                         theme_row(ui, cx, state, item, &ctx, active);
                     }
@@ -404,7 +491,7 @@ fn theme_row(
     let editable = theme::is_theme_editable(item);
     let editing = state.theme_panel.editing_id.as_deref() == Some(item.id.as_str());
     let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::click());
     let painter = ui.painter().clone();
     if is_active {
         rounded_rect(
@@ -419,7 +506,7 @@ fn theme_row(
     }
     // 色卡：面板底色 + 强调色条 + 正文色条
     let chip = Rect::from_min_size(
-        rect.left_top() + Vec2::new(8.0, 11.0),
+        rect.left_top() + Vec2::new(8.0, 12.0),
         Vec2::new(24.0, 24.0),
     );
     let surface = swatch_color(
@@ -454,12 +541,13 @@ fn theme_row(
 
     let text_left = rect.left() + 40.0;
     let actions_w = if editable { 78.0 } else { 52.0 };
-    let text_w = (rect.width() - 40.0 - actions_w - 6.0).max(60.0);
+    let text_w = (rect.width() - 40.0 - actions_w - 12.0).max(40.0);
+    let mut tooltip: Option<String> = None;
     if editing {
         let mut draft = state.theme_panel.rename_draft.clone();
         let input_rect = Rect::from_min_max(
-            egui::pos2(text_left, rect.top() + 10.0),
-            egui::pos2(text_left + text_w, rect.top() + 34.0),
+            egui::pos2(text_left, rect.top() + 11.0),
+            egui::pos2(text_left + text_w, rect.top() + 35.0),
         );
         let mut child = ui.new_child(
             egui::UiBuilder::new()
@@ -485,8 +573,11 @@ fn theme_row(
         }
     } else {
         let name = ellipsize(ui, &item.name, fonts::regular(13.0), text_w);
+        if name != item.name {
+            tooltip = Some(item.name.clone());
+        }
         painter.text(
-            egui::pos2(text_left, rect.top() + 13.0),
+            egui::pos2(text_left, rect.top() + 15.0),
             Align2::LEFT_CENTER,
             name,
             fonts::regular(13.0),
@@ -505,11 +596,18 @@ fn theme_row(
         if theme::is_wallpaper_active(&item.wallpaper) {
             meta.push_str(" · 壁纸");
         }
+        let meta_shown = ellipsize(ui, &meta, fonts::regular(11.0), text_w);
+        if meta_shown != meta {
+            tooltip = Some(match tooltip {
+                Some(name) => format!("{name}\n{meta}"),
+                None => meta.clone(),
+            });
+        }
         painter.text(
-            egui::pos2(text_left, rect.top() + 32.0),
+            egui::pos2(text_left, rect.top() + 34.0),
             Align2::LEFT_CENTER,
-            ellipsize(ui, &meta, fonts::regular(10.0), text_w),
-            fonts::regular(10.0),
+            meta_shown,
+            fonts::regular(11.0),
             theme.muted(),
         );
     }
@@ -591,6 +689,11 @@ fn theme_row(
     if copy.clicked() {
         state.theme_panel_duplicate(ctx, &item.id);
     }
+    let resp = if let Some(tip) = tooltip {
+        resp.on_hover_text(tip)
+    } else {
+        resp
+    };
     if resp.clicked() && !is_active && !editing {
         state.set_active_theme(ctx, &item.id);
     }
@@ -611,49 +714,119 @@ fn editor_column(
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(14, 8))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let mut tab = state.theme_panel.tab;
-                let options = [
-                    (ThemeTab::Palette, "配色"),
-                    (ThemeTab::Wallpaper, "壁纸"),
-                    (ThemeTab::Base, "基础"),
-                ];
-                if xyz_ui::widgets::segmented(ui, &theme, &mut tab, &options) {
-                    state.theme_panel.tab = tab;
-                    state.theme_panel.scroll_reset = true;
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let mut name = active.name.clone();
-                    if active.builtin {
-                        name.push_str(" · 内置");
-                    } else if active.locked {
-                        name.push_str(" · 预置");
-                    }
-                    ui.label(
-                        egui::RichText::new(ellipsize(ui, &name, fonts::regular(12.0), 180.0))
-                            .font(fonts::regular(12.0))
-                            .color(theme.muted()),
-                    );
-                    if !editable
-                        && button_sized(
-                            ui,
-                            cx,
-                            ButtonKind::Ghost,
-                            ButtonSize::Sm,
-                            "复制并编辑",
-                            Some("Copy"),
-                            true,
-                        )
-                        .clicked()
-                    {
-                        state.theme_panel_create(&ctx);
-                        state.theme_panel.tab = ThemeTab::Palette;
+            let inner_w = ui.available_width();
+            ui.set_width(inner_w);
+            let top = ui.cursor().top();
+            let compact_header = inner_w < 420.0;
+            let mut active_name = active.name.clone();
+            if active.builtin {
+                active_name.push_str(" · 内置");
+            } else if active.locked {
+                active_name.push_str(" · 预置");
+            }
+            let mut copy_clicked = false;
+            if compact_header {
+                ui.horizontal(|ui| {
+                    let mut tab = state.theme_panel.tab;
+                    let options = [
+                        (ThemeTab::Palette, "配色"),
+                        (ThemeTab::Wallpaper, "壁纸"),
+                        (ThemeTab::Base, "基础"),
+                    ];
+                    if xyz_ui::widgets::segmented(ui, &theme, &mut tab, &options) {
+                        state.theme_panel.tab = tab;
+                        state.theme_panel.scroll_reset = true;
                     }
                 });
-            });
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    let btn_w = if editable {
+                        0.0
+                    } else {
+                        20.0 + 16.0 + 6.0 + text_width(ui, "复制并编辑", fonts::regular(12.0))
+                    };
+                    let gap = if editable { 0.0 } else { 8.0 };
+                    let name_w = (ui.available_width() - btn_w - gap).max(0.0);
+                    if name_w >= 24.0 {
+                        let shown = ellipsize(ui, &active_name, fonts::regular(12.0), name_w);
+                        let truncated = shown != active_name;
+                        let resp = ui.label(
+                            egui::RichText::new(shown)
+                                .font(fonts::regular(12.0))
+                                .color(theme.muted()),
+                        );
+                        if truncated {
+                            resp.on_hover_text(&active_name);
+                        }
+                    }
+                    if !editable {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Ghost,
+                                ButtonSize::Sm,
+                                "复制并编辑",
+                                Some("Copy"),
+                                true,
+                            )
+                            .clicked()
+                            {
+                                copy_clicked = true;
+                            }
+                        });
+                    }
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    let mut tab = state.theme_panel.tab;
+                    let options = [
+                        (ThemeTab::Palette, "配色"),
+                        (ThemeTab::Wallpaper, "壁纸"),
+                        (ThemeTab::Base, "基础"),
+                    ];
+                    if xyz_ui::widgets::segmented(ui, &theme, &mut tab, &options) {
+                        state.theme_panel.tab = tab;
+                        state.theme_panel.scroll_reset = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !editable
+                            && button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Ghost,
+                                ButtonSize::Sm,
+                                "复制并编辑",
+                                Some("Copy"),
+                                true,
+                            )
+                            .clicked()
+                        {
+                            copy_clicked = true;
+                        }
+                        let max_w = (ui.available_width() - 2.0).max(0.0);
+                        if max_w >= 24.0 {
+                            let shown = ellipsize(ui, &active_name, fonts::regular(12.0), max_w);
+                            let truncated = shown != active_name;
+                            let resp = ui.label(
+                                egui::RichText::new(shown)
+                                    .font(fonts::regular(12.0))
+                                    .color(theme.muted()),
+                            );
+                            if truncated {
+                                resp.on_hover_text(&active_name);
+                            }
+                        }
+                    });
+                });
+            }
+            if copy_clicked {
+                state.theme_panel_create(&ctx);
+                state.theme_panel.tab = ThemeTab::Palette;
+            }
             ui.add_space(6.0);
-            let scroll_h = (body_h - 16.0 - 42.0 - 4.0).max(120.0);
+            let used = ui.cursor().top() - top;
+            let scroll_h = (body_h - 16.0 - used - 1.0).max(60.0);
             let mut area = ScrollArea::vertical()
                 .id_salt(("theme-editor-body", state.theme_panel.tab))
                 .max_height(scroll_h)
@@ -662,10 +835,13 @@ fn editor_column(
                 area = area.vertical_scroll_offset(0.0);
                 state.theme_panel.scroll_reset = false;
             }
-            area.show(ui, |ui| match state.theme_panel.tab {
-                ThemeTab::Palette => palette_tab(ui, cx, state, active, editable),
-                ThemeTab::Wallpaper => wallpaper_tab(ui, cx, state, active, editable),
-                ThemeTab::Base => base_tab(ui, cx, state, library, active, editable),
+            area.show(ui, |ui| {
+                ui.set_width(inner_w);
+                match state.theme_panel.tab {
+                    ThemeTab::Palette => palette_tab(ui, cx, state, active, editable),
+                    ThemeTab::Wallpaper => wallpaper_tab(ui, cx, state, active, editable),
+                    ThemeTab::Base => base_tab(ui, cx, state, library, active, editable),
+                }
             });
         });
 }
@@ -689,19 +865,17 @@ fn palette_tab(
         ui.add_space(4.0);
     }
     let overridden = active.palette.len();
-    ui.horizontal(|ui| {
-        muted_label(
-            ui,
-            &theme,
-            &format!(
-                "只覆盖你改过的项；其余跟随{}内置值。已覆盖 {overridden} 项。",
-                if active.base == ThemeBase::Dark {
-                    "深色"
-                } else {
-                    "浅色"
-                }
-            ),
-        );
+    let info = format!(
+        "只覆盖你改过的项；其余跟随{}内置值。已覆盖 {} 项。",
+        if active.base == ThemeBase::Dark {
+            "深色"
+        } else {
+            "浅色"
+        },
+        overridden
+    );
+    if ui.available_width() < 440.0 {
+        muted_label(ui, &theme, &info);
         if button_sized(
             ui,
             cx,
@@ -715,16 +889,35 @@ fn palette_tab(
         {
             state.theme_panel_patch_active(&ctx, |t| t.palette.clear());
         }
-    });
+    } else {
+        ui.horizontal(|ui| {
+            muted_label(ui, &theme, &info);
+            if button_sized(
+                ui,
+                cx,
+                ButtonKind::Ghost,
+                ButtonSize::Sm,
+                "全部还原",
+                None,
+                editable && overridden > 0,
+            )
+            .clicked()
+            {
+                state.theme_panel_patch_active(&ctx, |t| t.palette.clear());
+            }
+        });
+    }
     ui.add_space(2.0);
     for group in PALETTE_GROUPS {
         palette_group(ui, cx, state, active, editable, group);
     }
     ui.add_space(4.0);
-    let toggle_label = if state.theme_panel.advanced_open {
-        "收起高级（中性阶 / 装饰 / 局部组件）"
-    } else {
-        "高级（中性阶 / 装饰 / 局部组件）"
+    let narrow = ui.available_width() < 330.0;
+    let toggle_label = match (state.theme_panel.advanced_open, narrow) {
+        (true, false) => "收起高级（中性阶 / 装饰 / 局部组件）",
+        (false, false) => "高级（中性阶 / 装饰 / 局部组件）",
+        (true, true) => "收起高级选项",
+        (false, true) => "高级选项",
     };
     if button_sized(
         ui,
@@ -766,18 +959,15 @@ fn palette_group(
             .font(fonts::bold(12.0))
             .color(theme.text()),
     );
-    let avail = ui.available_width();
-    let gap = 14.0;
-    let cols = if avail >= 560.0 { 2 } else { 1 };
-    let col_w = ((avail - gap * (cols - 1) as f32) / cols as f32).max(200.0);
-    for chunk in group.tokens.chunks(cols) {
+    let layout = palette_layout(ui.available_width());
+    for chunk in group.tokens.chunks(layout.cols) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
+            ui.spacing_mut().item_spacing.x = PALETTE_GAP;
             for item in chunk {
                 ui.allocate_ui_with_layout(
-                    Vec2::new(col_w, 32.0),
+                    Vec2::new(layout.col_w, PALETTE_ROW_H),
                     Layout::left_to_right(Align::Center),
-                    |ui| palette_row(ui, cx, state, &theme, &ctx, active, editable, item),
+                    |ui| palette_row(ui, cx, state, &theme, &ctx, active, editable, item, &layout),
                 );
             }
         });
@@ -795,7 +985,9 @@ fn palette_row(
     active: &ThemeDefinition,
     editable: bool,
     item: &PaletteToken,
+    layout: &PaletteLayout,
 ) {
+    ui.spacing_mut().item_spacing.x = PALETTE_ROW_SPACING;
     let own = active.palette.get(item.token).cloned();
     let builtin = theme::base_fallback(active.base, item.token);
     let effective = theme::effective_token(active, item.token);
@@ -805,12 +997,13 @@ fn palette_row(
     } else {
         item.label.to_owned()
     };
-    let label_w = 104.0;
-    let (label_rect, _) = ui.allocate_exact_size(Vec2::new(label_w, 28.0), Sense::hover());
+    let label_w = layout.label_w;
+    let (label_rect, label_resp) = ui.allocate_exact_size(Vec2::new(label_w, 28.0), Sense::hover());
+    let shown = ellipsize(ui, &label, fonts::regular(12.0), (label_w - 4.0).max(0.0));
     ui.painter().text(
         egui::pos2(label_rect.left(), label_rect.center().y),
         Align2::LEFT_CENTER,
-        ellipsize(ui, &label, fonts::regular(12.0), label_w - 4.0),
+        shown.clone(),
         fonts::regular(12.0),
         if overridden {
             theme.accent()
@@ -818,6 +1011,9 @@ fn palette_row(
             theme.muted()
         },
     );
+    if shown != label {
+        label_resp.on_hover_text(&label);
+    }
     if !item.text_only {
         let mut color = swatch_color(effective.as_deref(), builtin);
         let resp = egui::color_picker::color_edit_button_srgba(
@@ -832,12 +1028,21 @@ fn palette_row(
             });
         }
     } else {
-        ui.add_space(28.0);
+        let _ = ui.allocate_exact_size(Vec2::new(PALETTE_COLOR_W, 28.0), Sense::hover());
     }
-    let reset_w = 32.0;
-    let input_w = (ui.available_width() - reset_w - 6.0).max(60.0);
     let mut text = own.clone().unwrap_or_default();
-    let resp = text_input(ui, theme, &mut text, builtin.unwrap_or("（继承）"), input_w);
+    let mut resp = text_input(
+        ui,
+        theme,
+        &mut text,
+        builtin.unwrap_or("（继承）"),
+        layout.input_w,
+    );
+    if !text.is_empty()
+        && text_width(ui, &text, fonts::regular(13.0)) > (layout.input_w - 20.0).max(0.0)
+    {
+        resp = resp.on_hover_text(text.clone());
+    }
     if resp.changed() && editable {
         let value = text.trim().to_owned();
         state.theme_panel_patch_active(ctx, |t| {
@@ -965,7 +1170,8 @@ fn wallpaper_tab(
         }
         WallpaperKind::Url => {
             let mut url = wallpaper.url.clone().unwrap_or_default();
-            let resp = text_input(ui, &theme, &mut url, "https://…", 360.0);
+            let url_w = ui.available_width().clamp(80.0, 360.0);
+            let resp = text_input(ui, &theme, &mut url, "https://…", url_w);
             if resp.changed() {
                 state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| {
@@ -996,7 +1202,11 @@ fn wallpaper_tab(
         if let Some(texture) = state.wallpaper.as_ref().map(|w| w.texture.clone()) {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(180.0, 100.0), Sense::hover());
+                let max_thumb_w = (ui.available_width() - 36.0 - 8.0).max(80.0);
+                let box_scale = (max_thumb_w / 180.0).min(1.0);
+                let box_w = 180.0 * box_scale;
+                let box_h = 100.0 * box_scale;
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(box_w, box_h), Sense::hover());
                 let painter = ui.painter().clone();
                 rounded_rect(
                     &painter,
@@ -1006,8 +1216,8 @@ fn wallpaper_tab(
                     Some(Stroke::new(1.0, theme.border())),
                 );
                 let size = texture.resolution_vec2();
-                let scale = (180.0 / size.x.max(1.0))
-                    .min(100.0 / size.y.max(1.0))
+                let scale = (box_w / size.x.max(1.0))
+                    .min(box_h / size.y.max(1.0))
                     .min(1.0);
                 let draw = Vec2::new(size.x * scale, size.y * scale);
                 let img_rect = Rect::from_center_size(rect.center(), draw);
@@ -1045,7 +1255,8 @@ fn wallpaper_tab(
                 (WallpaperFit::Contain, "完整显示（留边）"),
                 (WallpaperFit::Auto, "原始尺寸"),
             ];
-            if select(ui, &theme, "wallpaper-fit", &mut fit, &options, 180.0) {
+            let select_w = (ui.available_width() - 2.0).clamp(80.0, 180.0);
+            if select(ui, &theme, "wallpaper-fit", &mut fit, &options, select_w) {
                 state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| t.wallpaper.fit = fit);
             }
@@ -1061,7 +1272,8 @@ fn wallpaper_tab(
                 fonts::regular(12.0),
                 theme.text(),
             );
-            if slider_f32(ui, &theme, &mut dim, 0.0..=1.0, "", 240.0).changed() {
+            let slider_w = (ui.available_width() - 2.0).clamp(80.0, 240.0);
+            if slider_f32(ui, &theme, &mut dim, 0.0..=1.0, "", slider_w).changed() {
                 let value = (dim * 20.0).round() / 20.0;
                 state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| t.wallpaper.dim = value);
@@ -1083,7 +1295,8 @@ fn wallpaper_tab(
                 fonts::regular(12.0),
                 theme.text(),
             );
-            if slider_f32(ui, &theme, &mut alpha, 0.3..=1.0, "", 240.0).changed() {
+            let slider_w = (ui.available_width() - 2.0).clamp(80.0, 240.0);
+            if slider_f32(ui, &theme, &mut alpha, 0.3..=1.0, "", slider_w).changed() {
                 let value = (alpha * 50.0).round() / 50.0;
                 state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| t.wallpaper.surface_alpha = value);
@@ -1140,8 +1353,10 @@ fn base_tab(
     }
     if library.window_chrome {
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let (label_rect, _) = ui.allocate_exact_size(Vec2::new(84.0, 38.0), Sense::hover());
+        let caption_stacked = ui.available_width() < 84.0 + 8.0 + 240.0;
+        if caption_stacked {
+            let (label_rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
             ui.painter().text(
                 egui::pos2(label_rect.left(), label_rect.center().y),
                 Align2::LEFT_CENTER,
@@ -1158,7 +1373,27 @@ fn base_tab(
             if xyz_ui::widgets::segmented(ui, &theme, &mut mode, &options) {
                 state.theme_panel_set_caption(&ctx, mode, None);
             }
-        });
+        } else {
+            ui.horizontal(|ui| {
+                let (label_rect, _) = ui.allocate_exact_size(Vec2::new(84.0, 38.0), Sense::hover());
+                ui.painter().text(
+                    egui::pos2(label_rect.left(), label_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    "标题栏取色",
+                    fonts::regular(12.0),
+                    theme.text(),
+                );
+                let mut mode = library.caption_mode;
+                let options = [
+                    (CaptionMode::Wallpaper, "取壁纸主色"),
+                    (CaptionMode::Theme, "跟随主题"),
+                    (CaptionMode::Custom, "自定义"),
+                ];
+                if xyz_ui::widgets::segmented(ui, &theme, &mut mode, &options) {
+                    state.theme_panel_set_caption(&ctx, mode, None);
+                }
+            });
+        }
         muted_label(
             ui,
             &theme,
@@ -1194,7 +1429,8 @@ fn base_tab(
                     state.theme_panel_set_caption(&ctx, CaptionMode::Custom, Some(hex));
                 }
                 let mut draft = state.theme_panel.caption_draft.clone();
-                let resp = text_input(ui, &theme, &mut draft, "#rrggbb", 140.0);
+                let input_w = (ui.available_width() - 2.0).clamp(60.0, 140.0);
+                let resp = text_input(ui, &theme, &mut draft, "#rrggbb", input_w);
                 if resp.changed() {
                     state.theme_panel.caption_draft = draft.clone();
                     state.theme_panel_set_caption(&ctx, CaptionMode::Custom, Some(draft));
@@ -1281,6 +1517,42 @@ mod tests {
         let c = swatch_color(Some("rgba(0, 0, 255, 0.5)"), None);
         assert_eq!((c.r(), c.g(), c.b()), (0, 0, 255));
         assert_eq!(color32_hex(Color32::from_rgb(255, 0, 0)), "#ff0000");
+    }
+
+    #[test]
+    fn palette_layout_fits_without_overflow() {
+        for avail in [
+            172.0_f32, 200.0, 240.0, 265.0, 293.0, 360.0, 559.0, 560.0, 735.0, 900.0, 1200.0,
+        ] {
+            let layout = palette_layout(avail);
+            let row_w = layout.label_w
+                + PALETTE_ROW_SPACING * 3.0
+                + PALETTE_COLOR_W
+                + layout.input_w
+                + PALETTE_RESET_W;
+            assert!(
+                row_w <= layout.col_w + 0.01,
+                "avail={avail} row={row_w} col={}",
+                layout.col_w
+            );
+            let total = layout.col_w * layout.cols as f32
+                + PALETTE_GAP * layout.cols.saturating_sub(1) as f32;
+            assert!(total <= avail + 0.01, "avail={avail} total={total}");
+            assert!(layout.input_w > 0.0);
+            assert!(layout.cols == 1 || layout.cols == 2);
+        }
+        assert_eq!(palette_layout(900.0).cols, 2);
+        assert_eq!(palette_layout(400.0).cols, 1);
+        assert!(palette_layout(265.0).input_w >= 80.0);
+    }
+
+    #[test]
+    fn theme_modal_width_clamps_to_viewport() {
+        assert_eq!(theme_modal_width(1600.0), 1080.0);
+        assert_eq!(theme_modal_width(1100.0), 1068.0);
+        assert_eq!(theme_modal_width(800.0), 768.0);
+        assert_eq!(theme_modal_width(360.0), 328.0);
+        assert_eq!(theme_modal_width(200.0), 280.0);
     }
 
     #[test]

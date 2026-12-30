@@ -98,6 +98,13 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **验证**：真实 ComfyUI 提交 `real_submit_moss`（1024×1360 + ShowText 文本）、`real_submit_default_tipo`（832×1216）通过；fmt / clippy / test 全绿（xyz-app 181 passed / 20 ignored）；截图对照（`.scratch/moss-shots`）并修复分块 / TIPO 在高修、Anima、默认生图的宽度与列布局；release exe 重建（105.7 MB）；E2E 54/54 全绿；Moss 页签内存实测（Moss 页签 22.8 MB WS / 79.0 MB Private（带分块 + TIPO 数据 16.2 / 77.1；对照默认生图 26.7 / 77.5））。
 - 差异见 `docs/PORT_DIFF_AND_TODO.md` P2-173..P2-176。
 
+## 主题面板响应式布局 + 配色列宽修复（S3.22）
+
+- 修复配色行溢出把 1080 弹窗撑到约 1225 的问题：配色列按精确宽度计算，双列填满弹窗、右侧不再有空白死区，标题栏 / 页脚 / 内容对齐。
+- 窄窗口自适应：弹窗宽度随视口收缩（`min(1080, 视口宽 - 32)`），窄屏时主题库移到上方、配色单列，壁纸 / 基础页固定宽度控件与页脚自动收缩 / 换行，文字不再被裁切。
+- 主题库加宽到 280、行高 48、次要文字 11px；截断的名称 / 元信息 / 输入值悬停显示完整文本。
+- 验证：截图对照 1600×1000、1100×700、800×1000、361×1160 与壁纸 / 基础页；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-186。
+
 ## 主题面板布局优化（S3.21）
 
 - 主题弹窗加宽到 1080、内容高度上限提到 700，配色页在 1600×1000 下完整显示；配色行距 / 行高 / 标签宽度收紧对齐。
@@ -154,6 +161,6 @@ Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
 
 ## 已知差异
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-185）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-186）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
 
 > 2026-12-28 补丁（S3.4 + S3.5 + S3.6）：补齐任务队列面板、文字特效页签「多人/高清/Anima」按钮、转盘四目标应用、默认生图「送到高修」、Anima 注入文字特效、Ctrl+Enter/Ctrl+S 全局快捷键，以及全部生成页签的标签块与 lint 徽标（P2-101）；实机验证真实 ComfyUI 生成/中断/数据集队列与中文输入；修复 150% DPI 窗口尺寸换算与堆叠布局输出面板裁切。
