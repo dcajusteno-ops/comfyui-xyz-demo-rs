@@ -1316,6 +1316,16 @@ pub fn parse_example_media(value: &Value) -> Option<LoraExampleMedia> {
     })
 }
 
+/// Civitai 示例图展示 URL：原图常见 4K+（实测 4577×5460 单张 30 MB / 解码约 100 MB），
+/// 改请求 CDN 的 `width=2048` 变体（同一张图约 1.7 MB），下载与解码都快一个数量级。
+pub fn example_display_url(url: &str) -> String {
+    if url.contains("image.civitai.com") && url.contains("/original=true/") {
+        url.replace("/original=true/", "/width=2048/")
+    } else {
+        url.to_owned()
+    }
+}
+
 pub fn parse_example_media_list(value: &Value) -> Vec<LoraExampleMedia> {
     value
         .get("files")
@@ -1845,5 +1855,21 @@ mod tests {
         assert_eq!(format_bytes(Some(2048.0)), "2.0 KB");
         assert_eq!(format_bytes(Some(5.0 * 1024.0 * 1024.0)), "5.0 MB");
         assert_eq!(format_bytes(None), "0 B");
+    }
+
+    #[test]
+    fn example_display_url_rewrites_civitai_original() {
+        assert_eq!(
+            example_display_url("https://image.civitai.com/x/original=true/150236980.jpeg"),
+            "https://image.civitai.com/x/width=2048/150236980.jpeg"
+        );
+        assert_eq!(
+            example_display_url("https://image.civitai.com/x/width=1024/150236980.jpeg"),
+            "https://image.civitai.com/x/width=1024/150236980.jpeg"
+        );
+        assert_eq!(
+            example_display_url("https://example.com/original=true/a.png"),
+            "https://example.com/original=true/a.png"
+        );
     }
 }

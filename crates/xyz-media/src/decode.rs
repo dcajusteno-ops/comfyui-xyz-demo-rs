@@ -22,7 +22,7 @@ pub fn decode_file(path: &Path) -> Result<ColorImage, String> {
 
 /// 纹理缓存单张最长边上限：超过则按面积均值等比缩小。
 /// 示例图常见 4K+（4577×5460 解码后约 100 MB），不设上限会单张吃满 128 MB 纹理预算并触发 LRU 抖动。
-pub const TEXTURE_MAX_EDGE: usize = 2560;
+pub const TEXTURE_MAX_EDGE: usize = 2048;
 
 pub fn cap_texture_size(image: ColorImage) -> ColorImage {
     let [w, h] = image.resolution();

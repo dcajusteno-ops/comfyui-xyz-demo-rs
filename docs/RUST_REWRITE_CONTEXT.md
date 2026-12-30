@@ -344,6 +344,8 @@ comfyui-xyz-demo-rs/
 
 | S3.19 | 2026-12-30 | LoRA 详情示例图闪烁修复（用户反馈「lora 详情的图片怎么一闪一闪的」）（**完成**）：根因是详情右侧 `ScrollArea` 布局全部 16 张示例图且 `example_media` 每帧对所有示例调用 `ensure_image`，其中 4577×5460 超大图解码约 100MB，总量约 300MB 远超 128MB 纹理 LRU 预算，触发「加载→淘汰→重载」抖动（用户状态栏纹理 120.4MB）；① `lora.rs::example_media` 仅当 `ui.clip_rect().expand(240.0).intersects(rect)` 时才加载示例图；② 新增 `xyz_media::cap_texture_size`（最长边 2560，面积均值缩小）并在 `AppEvent::Image` 插入纹理前统一应用；③ 单测 `cap_texture_size_scales_longest_edge_and_keeps_small_images`；④ 截图 `.scratch/moss-shots/lora-detail-fix`（真实 ComfyUI LoRA 管理，sonsp 示例 16 张）纹理 48.6MB；差异见 PORT_DIFF P2-183 | fmt/clippy/test 全绿；截图对照；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
 
+| S3.20 | 2026-12-30 | 响应速度优化（用户反馈「响应有点慢」）（**完成**）：① `cap_texture_size` 移到后台解码线程（`ensure_image` / `ensure_watermarked_image`），避免大图加载卡 UI；② `TEXTURE_MAX_EDGE` 2560→2048；③ 新增 `xyz_core::lora_manager::example_display_url`：Civitai 示例图 `original=true` → `width=2048`（4577×5460 原图 30MB→1.75MB，下载/解码快一个数量级；单测 `example_display_url_rewrites_civitai_original`）；④ 示例图预加载边距 240→600，占位显示「加载中… / 加载失败」；⑤ `LoraDetailState.metadata/local_files/examples` 改 `Arc`，示例列表在加载/拉取事件时缓存（去掉每帧 `build_lora_examples` 与 metadata 克隆）；⑥ 新增 `XYZ_FRAME_LOG=1` 帧耗时钩子；debug 详情阶段帧耗时 189.7→89.1ms，release 帧耗时 3–5ms；差异见 PORT_DIFF P2-184 | fmt/clippy/test 全绿；截图对照；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
+
 ---
 
 ## 7. 关键路径与命令

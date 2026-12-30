@@ -63,6 +63,14 @@
 - 单测 `cap_texture_size_scales_longest_edge_and_keeps_small_images`；截图 `.scratch/moss-shots/lora-detail-fix` 纹理占用降到 48.6MB。
 - 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 优化：响应速度（S3.20，用户反馈「响应有点慢」）
+
+- **大图加载不再卡 UI**：纹理限尺寸 `cap_texture_size` 从 UI 事件线程移到后台解码线程；纹理最长边上限 2560→2048。
+- **Civitai 示例图改请求 CDN 的 `width=2048` 变体**：实测 4577×5460 原图 30 MB → 1.75 MB，1536×2048 4.57 MB → 1.54 MB，下载与解码快一个数量级（`xyz_core::lora_manager::example_display_url`，单测覆盖）。
+- **LoRA 详情**：示例图预加载边距 240→600（滚动前预取下一张），占位显示「加载中… / 加载失败」；`LoraDetailState` 的 metadata / local_files / examples 改 `Arc` 并在加载事件时缓存示例列表，去掉每帧 JSON 克隆与 `build_lora_examples`。
+- 新增 `XYZ_FRAME_LOG=1` 帧耗时日志钩子（每 30 帧输出 avg/max）；debug 详情阶段帧耗时 189.7→89.1 ms，release 帧耗时 3–5 ms。
+- 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

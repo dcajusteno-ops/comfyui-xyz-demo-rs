@@ -2042,6 +2042,7 @@ impl XyzApp {
     }
 
     fn ui_inner(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let frame_started = std::time::Instant::now();
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         if !self.started {
@@ -2131,6 +2132,28 @@ impl XyzApp {
         }
         if self.state.toasts.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(500));
+        }
+        static FRAME_LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *FRAME_LOG.get_or_init(|| std::env::var_os("XYZ_FRAME_LOG").is_some()) {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static COUNT: AtomicU64 = AtomicU64::new(0);
+            static SUM_US: AtomicU64 = AtomicU64::new(0);
+            static MAX_US: AtomicU64 = AtomicU64::new(0);
+            let us = frame_started.elapsed().as_micros() as u64;
+            let count = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+            let sum = SUM_US.fetch_add(us, Ordering::Relaxed) + us;
+            MAX_US.fetch_max(us, Ordering::Relaxed);
+            if count.is_multiple_of(30) {
+                let max = MAX_US.swap(0, Ordering::Relaxed);
+                eprintln!(
+                    "[frame] n={count} avg={:.1}ms max={:.1}ms tab={:?} modal={:?}",
+                    sum as f64 / 30.0 / 1000.0,
+                    max as f64 / 1000.0,
+                    self.state.active_tab.id(),
+                    self.modal
+                );
+                SUM_US.store(0, Ordering::Relaxed);
+            }
         }
     }
 }

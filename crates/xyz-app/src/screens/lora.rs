@@ -7,6 +7,7 @@
 //! 原生界面不播放视频（视频封面显示占位），NSFW 模糊用深色遮罩替代 CSS blur（不绘制原图）。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use egui::{
     Align, Align2, Color32, Context, CornerRadius, CursorIcon, Id, Layout, Rect, Sense, Stroke, Ui,
@@ -15,16 +16,16 @@ use egui::{
 use serde_json::{json, Map, Value};
 use xyz_core::lora_manager::{
     base_model_abbreviation, build_folder_tree, build_lora_civitai_url, build_lora_examples,
-    collect_ancestor_paths, extract_item_trained_words, format_bytes, format_strength,
-    get_item_nsfw_level, get_media_nsfw_level, get_nsfw_level_name, get_nsfw_warning_text,
-    is_lora_video, is_video_path, lora_syntax_name, make_lora_selection, merge_managed_model_items,
-    normalize_lora_manager_settings, normalize_mature_blur_level, normalize_preview,
-    parse_base_models, parse_example_media_list, parse_example_pending, parse_example_status,
-    parse_folders, parse_lora_list, parse_recipes, parse_top_tags, parse_trigger_words_input,
-    pick_card_preview_media, recipe_id, recipe_title, should_blur_nsfw_level, strip_html,
-    sub_type_abbreviation, unique_strings, ExampleImagesPending, ExampleImagesStatus,
-    FolderTreeNode, LoraBaseModel, LoraExampleMedia, LoraItem, LoraListResult, LoraManagerSettings,
-    LoraQueryState, VALID_MATURE_BLUR_LEVELS,
+    collect_ancestor_paths, example_display_url, extract_item_trained_words, format_bytes,
+    format_strength, get_item_nsfw_level, get_media_nsfw_level, get_nsfw_level_name,
+    get_nsfw_warning_text, is_lora_video, is_video_path, lora_syntax_name, make_lora_selection,
+    merge_managed_model_items, normalize_lora_manager_settings, normalize_mature_blur_level,
+    normalize_preview, parse_base_models, parse_example_media_list, parse_example_pending,
+    parse_example_status, parse_folders, parse_lora_list, parse_recipes, parse_top_tags,
+    parse_trigger_words_input, pick_card_preview_media, recipe_id, recipe_title,
+    should_blur_nsfw_level, strip_html, sub_type_abbreviation, unique_strings,
+    ExampleImagesPending, ExampleImagesStatus, FolderTreeNode, LoraBaseModel, LoraExampleMedia,
+    LoraItem, LoraListResult, LoraManagerSettings, LoraQueryState, VALID_MATURE_BLUR_LEVELS,
 };
 use xyz_core::translation::{TranslationSettings, TRANSLATION_PROVIDERS};
 use xyz_core::workflow::LoraSelection;
@@ -131,8 +132,9 @@ pub struct PullOneOutcome {
 #[derive(Debug, Clone)]
 pub struct LoraDetailState {
     pub item: LoraItem,
-    pub metadata: Option<Value>,
-    pub local_files: Vec<LoraExampleMedia>,
+    pub metadata: Option<Arc<Value>>,
+    pub local_files: Arc<Vec<LoraExampleMedia>>,
+    pub examples: Arc<Vec<LoraExampleMedia>>,
     pub loading: bool,
     pub error: String,
     pub strength: f64,
@@ -153,10 +155,12 @@ pub struct LoraDetailState {
 impl LoraDetailState {
     pub fn new(item: LoraItem) -> Self {
         let new_name = item.file_name.clone();
+        let examples = Arc::new(build_lora_examples(&item, None, &[]));
         Self {
             item,
             metadata: None,
-            local_files: Vec::new(),
+            local_files: Arc::new(Vec::new()),
+            examples,
             loading: true,
             error: String::new(),
             strength: 1.0,
@@ -1654,7 +1658,7 @@ impl AppState {
                 detail.loading = false;
                 match metadata {
                     Ok(meta) => {
-                        detail.metadata = meta;
+                        detail.metadata = meta.map(Arc::new);
                         detail.error.clear();
                     }
                     Err(err) => {
@@ -1667,7 +1671,12 @@ impl AppState {
                 if let Some(sha) = resolved_sha {
                     detail.item.sha256 = Some(sha);
                 }
-                detail.local_files = local_files.clone();
+                detail.local_files = Arc::new(local_files.clone());
+                detail.examples = Arc::new(build_lora_examples(
+                    &detail.item,
+                    detail.metadata.as_deref(),
+                    detail.local_files.as_slice(),
+                ));
                 match recipes {
                     Ok(list) => {
                         detail.recipes = Some(list);
@@ -1863,10 +1872,15 @@ impl AppState {
                             .insert(hash.clone(), outcome.files.clone());
                         if let Some(detail) = self.lora_tab.detail.as_mut() {
                             if detail.item.file_path == file_path {
-                                detail.local_files = outcome.files.clone();
+                                detail.local_files = Arc::new(outcome.files.clone());
                                 if let Some(meta) = outcome.metadata.clone() {
-                                    detail.metadata = Some(meta);
+                                    detail.metadata = Some(Arc::new(meta));
                                 }
+                                detail.examples = Arc::new(build_lora_examples(
+                                    &detail.item,
+                                    detail.metadata.as_deref(),
+                                    detail.local_files.as_slice(),
+                                ));
                             }
                         }
                         if let Some(warning) = outcome.refresh_warning {
@@ -3390,7 +3404,7 @@ pub(crate) fn detail_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) 
                         d.renaming = true;
                     }
                 }
-                if let Some(url) = build_lora_civitai_url(&item, d.metadata.as_ref()) {
+                if let Some(url) = build_lora_civitai_url(&item, d.metadata.as_deref()) {
                     let font = fonts::regular(12.0);
                     let width = 16.0 + 6.0 + text_width(ui, "Civitai", font.clone()) + 20.0;
                     let (rect, resp) =
@@ -4063,9 +4077,8 @@ fn detail_right(
     pulling_count: usize,
     actions: &mut Vec<DetailAction>,
 ) {
-    let metadata = d.metadata.clone();
-    let fallback_level = get_item_nsfw_level(item, metadata.as_ref());
-    let examples = build_lora_examples(item, metadata.as_ref(), &d.local_files);
+    let fallback_level = get_item_nsfw_level(item, d.metadata.as_deref());
+    let examples = d.examples.as_ref();
     ui.label(
         egui::RichText::new(if examples.is_empty() {
             "示例媒体".to_owned()
@@ -4209,13 +4222,17 @@ fn example_media(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 340.0), Sense::hover());
     let painter = ui.painter().clone();
     rounded_rect(&painter, rect, 7, theme.surface(), None);
+    let preview = match media.path.as_deref().filter(|value| !value.is_empty()) {
+        Some(path) => path.to_owned(),
+        None => media
+            .url
+            .as_deref()
+            .map(example_display_url)
+            .unwrap_or_default(),
+    };
     let src = normalize_preview(
         "/comfy",
-        media
-            .path
-            .as_deref()
-            .filter(|value| !value.is_empty())
-            .or(media.url.as_deref()),
+        Some(preview.as_str()).filter(|value| !value.is_empty()),
     );
     let level = get_media_nsfw_level(media, fallback_level);
     let blur = should_blur_nsfw_level(level, Some(settings));
@@ -4294,7 +4311,7 @@ fn example_media(
             theme.muted(),
         );
     } else if !src.is_empty() {
-        if ui.clip_rect().expand(240.0).intersects(rect) {
+        if ui.clip_rect().expand(600.0).intersects(rect) {
             state.ensure_image(ui.ctx(), &src);
         }
         if let Some((tex_id, size)) = state
@@ -4318,6 +4335,22 @@ fn example_media(
                 Rect::from_center_size(rect.center(), Vec2::splat(34.0)),
                 theme.muted(),
             );
+            let status = if state.failed_images.contains(&src) {
+                Some("加载失败")
+            } else if state.pending_images.contains(&src) {
+                Some("加载中…")
+            } else {
+                None
+            };
+            if let Some(status) = status {
+                painter.text(
+                    egui::pos2(rect.center().x, rect.center().y + 28.0),
+                    Align2::CENTER_CENTER,
+                    status,
+                    fonts::regular(12.0),
+                    theme.muted(),
+                );
+            }
         }
     } else {
         cx.icon(

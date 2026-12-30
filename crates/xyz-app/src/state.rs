@@ -1304,9 +1304,8 @@ impl AppState {
             };
             let result = bytes
                 .and_then(|bytes| decode_image(&bytes))
-                .and_then(|image| {
-                    crate::watermark::apply_watermark_to_color_image(&image, &params)
-                });
+                .and_then(|image| crate::watermark::apply_watermark_to_color_image(&image, &params))
+                .map(xyz_media::cap_texture_size);
             let _ = tx.send(AppEvent::Image { key, result });
             ctx.request_repaint();
         });
@@ -2775,7 +2774,9 @@ impl AppState {
             } else {
                 api.get_bytes(&key)
             };
-            let result = bytes.and_then(|bytes| xyz_media::decode_image(&bytes));
+            let result = bytes
+                .and_then(|bytes| xyz_media::decode_image(&bytes))
+                .map(xyz_media::cap_texture_size);
             let _ = tx.send(AppEvent::Image { key, result });
             ctx.request_repaint();
         });
@@ -3412,7 +3413,6 @@ impl AppState {
                 self.pending_images.remove(&key);
                 match result {
                     Ok(image) => {
-                        let image = xyz_media::cap_texture_size(image);
                         self.textures.insert(ctx, &key, image);
                     }
                     Err(err) => {
@@ -5359,7 +5359,7 @@ mod xyz_tests {
         let detail = state.lora_tab.detail.as_ref().unwrap();
         assert!(!detail.loading);
         assert!(!detail.recipes_loading);
-        assert_eq!(detail.metadata.as_ref().unwrap()["name"], "v1");
+        assert_eq!(detail.metadata.as_deref().unwrap()["name"], "v1");
         assert_eq!(detail.local_files.len(), 1);
         assert_eq!(detail.recipes.as_ref().unwrap().len(), 1);
         assert_eq!(detail.item.sha256.as_deref(), Some("abc123"));
@@ -5534,7 +5534,7 @@ mod xyz_tests {
         let detail = state.lora_tab.detail.as_ref().unwrap();
         assert!(!detail.pulling);
         assert_eq!(detail.local_files.len(), 1);
-        assert_eq!(detail.metadata.as_ref().unwrap()["name"], "v2");
+        assert_eq!(detail.metadata.as_deref().unwrap()["name"], "v2");
         assert_eq!(state.lora_tab.example_files["abc123"].len(), 1);
         assert_eq!(
             state.lora_tab.example_status.as_ref().unwrap().status,
