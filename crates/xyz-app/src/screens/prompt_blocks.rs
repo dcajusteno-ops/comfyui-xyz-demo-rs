@@ -31,15 +31,7 @@ pub fn blocks_toggle(
         return false;
     }
     if enabled {
-        let positive = base.positive_prompt.clone();
-        let blocks = base
-            .prompt_blocks
-            .get_or_insert_with(|| PromptBlocks::from_prompt(&positive));
-        blocks.enabled = true;
-        if blocks.compose().is_empty() && !positive.trim().is_empty() {
-            blocks.sync_from_prompt(&positive);
-        }
-        base.positive_prompt = blocks.compose();
+        base.ensure_prompt_blocks();
     } else if let Some(blocks) = base.prompt_blocks.as_mut() {
         blocks.enabled = false;
     }

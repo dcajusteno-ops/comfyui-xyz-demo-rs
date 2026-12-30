@@ -663,6 +663,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             tipo_toggled = true;
             if !before_tipo && state.anima_tab.params.base.tipo_enabled() {
                 state.anima_tab.tipo_panel_open = true;
+                state.anima_tab.params.base.ensure_prompt_blocks();
             }
         }
         if let Some(tipo) = state

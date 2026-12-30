@@ -589,9 +589,13 @@ impl AppState {
             let library = theme::normalize_theme_library(raw_library, legacy_base, allow_legacy);
             self.set_theme_library(ctx, library, false);
             if let Some(params) = data.get("comfyui_default_params") {
-                if let Ok(parsed) = serde_json::from_value::<xyz_core::workflow::BaseGenerationParams>(
-                    params.clone(),
-                ) {
+                if let Ok(mut parsed) = serde_json::from_value::<
+                    xyz_core::workflow::BaseGenerationParams,
+                >(params.clone())
+                {
+                    if parsed.tipo_enabled() {
+                        parsed.ensure_prompt_blocks();
+                    }
                     self.default_tab.params = parsed;
                 }
             }
@@ -599,9 +603,12 @@ impl AppState {
                 self.default_tab.load_presets(presets);
             }
             if let Some(params) = data.get(HIGHRES_PARAMS_KEY) {
-                if let Ok(parsed) =
+                if let Ok(mut parsed) =
                     serde_json::from_value::<xyz_core::workflow::HighresParams>(params.clone())
                 {
+                    if parsed.base.tipo_enabled() {
+                        parsed.base.ensure_prompt_blocks();
+                    }
                     self.highres_tab.params = parsed;
                 }
             }
@@ -613,9 +620,12 @@ impl AppState {
                 }
             }
             if let Some(params) = data.get(ANIMA_PARAMS_KEY) {
-                if let Ok(parsed) =
+                if let Ok(mut parsed) =
                     serde_json::from_value::<xyz_core::anima::AnimaGenerationParams>(params.clone())
                 {
+                    if parsed.base.tipo_enabled() {
+                        parsed.base.ensure_prompt_blocks();
+                    }
                     self.anima_tab.params = parsed;
                 }
             }
@@ -5796,6 +5806,42 @@ mod xyz_tests {
         assert_eq!(saved["positivePrompt"], "beach");
         assert_eq!(saved["skipLayer"]["enabled"], true);
         assert_eq!(saved["tipo"]["temperature"], 0.7);
+    }
+
+    #[test]
+    fn apply_ui_state_enables_prompt_blocks_when_tipo_enabled() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let value = json!({
+            "data": {
+                "comfyui_default_params": {
+                    "positivePrompt": "1girl, solo",
+                    "promptBlocks": { "enabled": false, "prompt": "old" },
+                    "tipo": { "enabled": true }
+                },
+                "comfyui_highres_params": {
+                    "positivePrompt": "beach",
+                    "tipo": { "enabled": true }
+                },
+                "comfyui_anima_params": {
+                    "positivePrompt": "night",
+                    "promptBlocks": { "enabled": false },
+                    "tipo": { "enabled": false }
+                }
+            }
+        });
+        state.apply_ui_state(&ctx, &value);
+        let default = &state.default_tab.params;
+        assert!(default.blocks_enabled());
+        assert_eq!(default.positive_prompt, "1girl, solo");
+        assert_eq!(
+            default.prompt_blocks.as_ref().unwrap().prompt,
+            "1girl, solo"
+        );
+        let highres = &state.highres_tab.params.base;
+        assert!(highres.blocks_enabled());
+        assert_eq!(highres.positive_prompt, "beach");
+        assert!(!state.anima_tab.params.base.blocks_enabled());
     }
 
     #[test]

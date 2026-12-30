@@ -126,6 +126,9 @@ impl MossGenerationParams {
         if let Some(tipo) = self.base.tipo.as_mut() {
             tipo.clamp();
         }
+        if self.base.tipo_enabled() {
+            self.base.ensure_prompt_blocks();
+        }
         self.skip_layer.clamp();
         self.base.width = self.base.width.clamp(64, 16384);
         self.base.height = self.base.height.clamp(64, 16384);

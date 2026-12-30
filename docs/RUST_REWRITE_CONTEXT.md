@@ -181,7 +181,7 @@
 
 - **不写 C 盘**：所有文件（含临时文件、测量副本、截图、日志）写项目内；临时目录用 `.scratch/`（已 gitignore）或 `target/`。
 - 不改源项目代码与 `data/`；源项目只允许改 `docs/` 下文档。
-- 每次完成重构 / 切片后必须生成 release exe 到项目根目录（`scripts/build-exe.ps1 -SkipDistSync` → `ComfyUI-XYZ-Web.exe`）并 commit + push 到 GitHub（`origin/main`）；用户 2026-12-30 明确要求。
+- 每次完成重构 / 切片后必须生成 release exe 到项目根目录（`scripts/build-exe.ps1 -SkipDistSync` → `ComfyUI-XYZ-Web.exe`）并 commit + push 到 GitHub（`origin/main`）；每轮验证通过后立即推送是默认动作，不等用户提醒（用户 2026-12-30 明确要求）。
 - 真实 ComfyUI output / 用户数据只读；测量、演示、测试用项目内 `.scratch/` 副本。
 - 渲染后端保持 glow；关闭 `system_font_fallback`；字体 mmap。
 - 每切片完成：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`，并更新本文件 §6 切片进度日志。
@@ -336,6 +336,8 @@ comfyui-xyz-demo-rs/
 
 | S3.15 | 2026-12-30 | LoRA 权重框溢出修复 + 隐藏滚动条 + 交付流程文档化（用户反馈）（**完成**）：① `lora_chips.rs` 权重数值框根因：egui `DragValue` 默认 `Button` 尺寸取 `interact_size (32×32)` + `button_padding (12×6)`，且用 `weak_bg_fill` 画自带背景，撑出 48×22 数值框盖住卡片边框并溢出卡片底部；修复：子 Ui 设 `interact_size (44×20)` / `button_padding 0` / `item_spacing 0`，`DragValue::min_size(44×20)`，所有 widget 状态 `bg_fill`/`weak_bg_fill` 透明 + `bg_stroke` 无（底色由自绘 `rounded_rect` 负责）；截图 `.scratch/moss-shots/lora-weight` 确认 1.00/0.75 数值框完整落在卡片内；② 隐藏滚动条：`xyz-ui::tokens::Theme::apply` 全局设置 `style.spacing.scroll`（floating、`bar_width`/`floating_width`/`floating_allocated_width`/内外边距全 0、handle/background 各状态透明度全 0），保留滚轮与触屏拖拽滚动、不占宽度；截图 moss-tipo / theme-scroll 确认无滚动条；③ 用户 2026-12-30 要求写入文档：`AGENTS.md` 新增「交付与提交流程」+ 更新约束条目，`RUST_REWRITE_CONTEXT.md` §0.6/§8 同步，`PORTING_ROADMAP.md` 约束行同步；差异见 PORT_DIFF P2-178/P2-179 | fmt/clippy/test 全绿（xyz-app 181 passed / 20 ignored）；截图对照；release 重建 105.7 MB；E2E 54/54 全绿 | ✅ 完成 |
 
+| S3.16 | 2026-12-30 | TIPO 与正向分块联动 + nl_prompt 上移（用户反馈「tipo 中的那个提示词分开写的呢？为啥不加啊」）（**完成**）：① `BaseGenerationParams::ensure_prompt_blocks`（首次开启用当前正向提示词初始化「提示词」块；关闭期间外部改过正向提示词则按 `sync_from_prompt` 合并，不覆盖外部修改；已开启为空操作）；② 默认生图 / 高清修复 / Anima 开启 TIPO 开关时自动 `ensure_prompt_blocks()`（TIPO.tags 按 5 块拼接，对齐 moss 工作流）；`apply_ui_state` 加载旧数据时 `tipo.enabled && !promptBlocks.enabled` 自动迁移开启分块；`MossGenerationParams::normalize` 同样保证；`blocks_toggle` 复用 `ensure_prompt_blocks`；③ `tipo_panel.rs` 将「自然语言提示（nl_prompt）」字段从面板底部上移到 TIPO 模型下方（展开即见，不再被折叠在下面），标签/hint 明确「与正向提示词（tags）分开写的自然语言描述，可留空」；④ 单测：`ensure_prompt_blocks_seeds_from_prompt_and_keeps_external_edits`、`apply_ui_state_enables_prompt_blocks_when_tipo_enabled`；截图 `.scratch/moss-shots/default-tipo-auto` 确认开启 TIPO 自动出现 5 分块、TIPO 面板顶部可见 nl_prompt；差异见 PORT_DIFF P2-180；同步强化 `AGENTS.md`「每轮验证通过后立即 commit + push 是默认动作」 | fmt/clippy/test 全绿（xyz-app 182 passed / 20 ignored）；截图对照；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
+
 ---
 
 ## 7. 关键路径与命令
@@ -373,7 +375,7 @@ cargo test --workspace
 
 - **不写 C 盘 / 用户目录**：所有文件写项目内；临时目录 `.scratch/`（已 gitignore）或 `target/`。
 - 不改源项目代码与 `data/`；源项目只允许改 `docs/` 下文档。
-- 每次完成重构 / 切片后必须生成 release exe 到项目根目录（`scripts/build-exe.ps1 -SkipDistSync` → `ComfyUI-XYZ-Web.exe`）并 commit + push 到 GitHub（`origin/main`）；用户 2026-12-30 明确要求。
+- 每次完成重构 / 切片后必须生成 release exe 到项目根目录（`scripts/build-exe.ps1 -SkipDistSync` → `ComfyUI-XYZ-Web.exe`）并 commit + push 到 GitHub（`origin/main`）；每轮验证通过后立即推送是默认动作，不等用户提醒（用户 2026-12-30 明确要求）。
 - 真实 ComfyUI output / 用户数据只读；测试用 `.scratch/` 副本。
 - 渲染后端保持 glow；关闭 `system_font_fallback`；字体 mmap。
 - 模态框/弹层需全屏 interaction blocker；`egui::Area` 默认 `fade_in(true)` 会导致截图半透明，截图时用 `.fade_in(false)`（沿用 `comfy-manager-rs` 经验）。

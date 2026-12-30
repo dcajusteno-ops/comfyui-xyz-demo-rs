@@ -268,6 +268,7 @@
 | P2-177 | 断开连接遮罩 UI（用户反馈「断开的UI怎么是这样的」） | 根因：`app.rs::connection_overlay` 只在半透明黑底上直接画文字与图标，没有卡片背景，文字透出下方表单、对比度低、图标压住表单；重构对齐 TS `.connection-overlay` / `.overlay-content`：全屏遮罩改 `rgba(7, 10, 16, 0.85)` 并拦截底层交互，居中 500px 深色卡片（`#101722`、1px 白 8% 描边、圆角 16、40px 内边距、大阴影），48px 强调色 RefreshCw 图标、24px 白标题、14px 灰副标题、左对齐 3 条说明（API 地址强调色加粗、行高 25px）、42px 高居中按钮行（重新连接强调色实底 / 外部工具 / 修改 API 地址，18px 图标 + 8px 间距）、错误详情深色圆角框 + 红色等宽 12px 文案；卡片 `Order::Foreground` 位于模态弹窗之下（离线时「外部工具」弹窗仍可正常显示）；新增截图钩子 `XYZ_SHOTS_OFFLINE=1`（配合 `COMFYUI_URL` 指向不可达地址截图验证） | 对齐（记录） |
 | P2-178 | LoRA 卡片权重数值框溢出（用户反馈） | 根因：egui `DragValue` 默认 `Button` 尺寸取 `interact_size (32×32)` + `button_padding (12×6)`，并用 `weak_bg_fill` 绘制自带背景，撑出 48×22 数值框盖住卡片边框、溢出卡片底部；修复 `lora_chips.rs`：子 Ui 设 `interact_size (44×20)` / `button_padding 0` / `item_spacing 0`，`DragValue::min_size(44×20)`，所有 widget 状态 `bg_fill`/`weak_bg_fill` 透明 + `bg_stroke` 无，数值框底色由自绘 `rounded_rect` 负责 | 对齐（记录） |
 | P2-179 | 隐藏滚动条（用户要求） | `xyz-ui::tokens::Theme::apply` 全局设置 `style.spacing.scroll`（`floating: true`、`bar_width`/`floating_width`/`floating_allocated_width`/内外边距全 0、handle/background 各状态透明度全 0）；滚动条不再绘制也不占宽度，滚轮 / 触屏拖拽滚动保留 | 对齐（记录） |
+| P2-180 | TIPO 与分块联动 + nl_prompt 位置（用户反馈） | ① 新增 `BaseGenerationParams::ensure_prompt_blocks`（首次开启用当前正向提示词初始化「提示词」块，关闭期间外部改过正向提示词则同步合并）；默认生图 / 高清修复 / Anima 打开「TIPO 提示词优化」时自动开启分块输入（TIPO.tags 按 5 块拼接，对齐 moss-image.json），`apply_ui_state` 对旧数据 `tipo.enabled && !promptBlocks.enabled` 自动迁移，Moss `normalize` 同步保证；② TIPO 面板「自然语言提示（nl_prompt）」字段从面板底部移到「TIPO 模型」下方，展开即见，标签与说明明确「与正向提示词（tags）分开写」 | 对齐（记录） |
 
 ## 4. 工程备注
 

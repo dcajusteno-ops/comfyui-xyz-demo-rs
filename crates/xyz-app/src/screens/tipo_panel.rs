@@ -243,6 +243,27 @@ pub fn tipo_section(
             }
             ui.add_space(6.0);
 
+            // 自然语言提示（全宽，紧跟模型，和正向提示词 tags 分开写）
+            let mut nl_changed = false;
+            labeled_field(ui, &theme, "nlPrompt", None, |ui| {
+                if text_area(
+                    ui,
+                    &theme,
+                    &mut params.nl_prompt,
+                    "与正向提示词分开写的自然语言描述（可留空）",
+                    2,
+                    ui.available_width(),
+                )
+                .changed()
+                {
+                    nl_changed = true;
+                }
+            });
+            if nl_changed {
+                action = TipoAction::Changed;
+            }
+            ui.add_space(6.0);
+
             // 输出口 + 设备
             let mut local = false;
             let mut output = params.output.clone();
@@ -434,27 +455,6 @@ pub fn tipo_section(
             if local {
                 params.seed = seed as f64;
                 params.randomize_seed = randomize;
-                action = TipoAction::Changed;
-            }
-            ui.add_space(6.0);
-
-            // 自然语言提示（全宽）
-            let mut local = false;
-            labeled_field(ui, &theme, "nlPrompt", None, |ui| {
-                if text_area(
-                    ui,
-                    &theme,
-                    &mut params.nl_prompt,
-                    "可选的画面自然语言描述（会一起参与扩写）",
-                    2,
-                    ui.available_width(),
-                )
-                .changed()
-                {
-                    local = true;
-                }
-            });
-            if local {
                 action = TipoAction::Changed;
             }
             ui.add_space(6.0);

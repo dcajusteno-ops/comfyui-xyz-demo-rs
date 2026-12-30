@@ -297,8 +297,8 @@ pub const TIPO_FIELD_HINTS: [TipoFieldHint; 15] = [
     },
     TipoFieldHint {
         key: "nlPrompt",
-        label: "自然语言提示",
-        hint: "可选的画面自然语言描述，会一起参与扩写；# 开头的行会被忽略",
+        label: "自然语言提示（nl_prompt）",
+        hint: "与正向提示词（tags）分开写的自然语言描述，可留空；会一起参与扩写，# 开头的行会被忽略",
     },
     TipoFieldHint {
         key: "banTags",

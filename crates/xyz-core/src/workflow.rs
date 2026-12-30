@@ -492,6 +492,27 @@ impl BaseGenerationParams {
         }
     }
 
+    /// 确保分块输入开启（TIPO 的 `tags` 来自分块拼接）：首次开启时用当前正向提示词初始化「提示词」块；
+    /// 若关闭期间正向提示词被外部改过，则按同步规则并入分块，避免覆盖外部修改。
+    pub fn ensure_prompt_blocks(&mut self) {
+        if self.blocks_enabled() {
+            return;
+        }
+        let positive = self.positive_prompt.clone();
+        let blocks = self
+            .prompt_blocks
+            .get_or_insert_with(|| PromptBlocks::from_prompt(&positive));
+        blocks.enabled = true;
+        if blocks.compose().is_empty() {
+            if !positive.trim().is_empty() {
+                blocks.sync_from_prompt(&positive);
+            }
+        } else if blocks.is_stale(&positive) {
+            blocks.sync_from_prompt(&positive);
+        }
+        self.positive_prompt = blocks.compose();
+    }
+
     /// 外部功能改写了 `positive_prompt` 后，把差异并入分块并让 `positive_prompt = compose()`。
     pub fn sync_prompt_blocks(&mut self) {
         let Some(blocks) = self.prompt_blocks.as_mut().filter(|blocks| blocks.enabled) else {
@@ -4387,5 +4408,35 @@ mod anima_tests {
         let value = serde_json::to_value(&parsed).unwrap();
         assert!(value.get("promptBlocks").is_none());
         assert!(value.get("tipo").is_none());
+    }
+
+    #[test]
+    fn ensure_prompt_blocks_seeds_from_prompt_and_keeps_external_edits() {
+        let mut base = BaseGenerationParams {
+            positive_prompt: "1girl, solo".to_owned(),
+            ..Default::default()
+        };
+        base.ensure_prompt_blocks();
+        assert!(base.blocks_enabled());
+        assert_eq!(base.positive_prompt, "1girl, solo");
+        let blocks = base.prompt_blocks.as_ref().unwrap();
+        assert_eq!(blocks.prompt, "1girl, solo");
+
+        // 关闭分块后外部改了正向提示词：再次开启时同步进分块而不是覆盖外部修改
+        base.prompt_blocks.as_mut().unwrap().enabled = false;
+        base.positive_prompt = "1girl, solo, sunset".to_owned();
+        base.ensure_prompt_blocks();
+        assert!(base.blocks_enabled());
+        assert_eq!(base.positive_prompt, "1girl, solo, sunset");
+        assert_eq!(
+            base.prompt_blocks.as_ref().unwrap().prompt,
+            "1girl, solo, sunset"
+        );
+
+        // 已开启时为空操作
+        base.prompt_blocks.as_mut().unwrap().quality = "masterpiece".to_owned();
+        base.positive_prompt = "1girl, solo, sunset, masterpiece".to_owned();
+        base.ensure_prompt_blocks();
+        assert_eq!(base.prompt_blocks.as_ref().unwrap().quality, "masterpiece");
     }
 }

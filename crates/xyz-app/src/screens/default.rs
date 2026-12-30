@@ -455,6 +455,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
             tipo_toggled = true;
             if !before_tipo && state.default_tab.params.tipo_enabled() {
                 state.default_tab.tipo_panel_open = true;
+                state.default_tab.params.ensure_prompt_blocks();
             }
         }
         if let Some(tipo) = state.default_tab.params.tipo.as_ref().filter(|t| t.enabled) {

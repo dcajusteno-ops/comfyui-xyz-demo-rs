@@ -35,6 +35,13 @@
 - **交付流程文档化**：`AGENTS.md` 新增「交付与提交流程」——每次完成重构后生成 release exe 到项目根目录并 commit + push 到 GitHub；`docs/RUST_REWRITE_CONTEXT.md` §0.6/§8 与 `docs/PORTING_ROADMAP.md` 同步。
 - 验证：截图对照（LoRA 卡片、Moss 滚动页、主题弹窗）；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 修复：TIPO 与提示词分块联动 + nl_prompt 上移（S3.16，用户反馈）
+
+- **开启 TIPO 自动启用 5 分块**：新增 `BaseGenerationParams::ensure_prompt_blocks`；默认生图 / 高清修复 / Anima 打开「TIPO 提示词优化」时自动开启「分块输入」（用当前正向提示词初始化「提示词」块；若关闭期间正向提示词被外部改过则同步合并，不覆盖修改），TIPO 的 `tags` 按 5 块拼接（画师串 → LoRA 触发词 → 提示词 → 要求词 → 质量词），与 `moss-image.json` 一致；`apply_ui_state` 加载旧数据时自动迁移，Moss `normalize` 同步保证。
+- **自然语言提示（nl_prompt）上移**：从面板底部移到「TIPO 模型」下方，展开 TIPO 面板即可看到，标签/说明明确「与正向提示词（tags）分开写的自然语言描述，可留空」。
+- 单测：`ensure_prompt_blocks_seeds_from_prompt_and_keeps_external_edits`、`apply_ui_state_enables_prompt_blocks_when_tipo_enabled`；截图 `.scratch/moss-shots/default-tipo-auto`。
+- 验证：fmt / clippy / test 全绿（xyz-app 182 passed / 20 ignored）；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。
