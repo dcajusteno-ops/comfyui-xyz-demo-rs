@@ -2096,7 +2096,8 @@ impl XyzApp {
                 texture,
                 active.wallpaper.fit,
                 active.wallpaper.dim,
-                self.state.theme.wallpaper_page(),
+                &self.state.theme,
+                self.state.wallpaper_tone,
             );
         }
 

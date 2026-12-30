@@ -1285,7 +1285,13 @@ fn wallpaper_tab(
             "调高让文字在花哨壁纸上更清楚（默认 35%；0 最透，但也最影响可读性）",
         );
         ui.add_space(6.0);
-        let mut alpha = wallpaper.surface_alpha;
+        let light_base = active.base == ThemeBase::Light;
+        let min_alpha = if light_base {
+            theme::WALLPAPER_LIGHT_MIN_ALPHA
+        } else {
+            0.3
+        };
+        let mut alpha = wallpaper.surface_alpha.max(min_alpha);
         ui.horizontal(|ui| {
             let (label_rect, _) = ui.allocate_exact_size(Vec2::new(116.0, 24.0), Sense::hover());
             ui.painter().text(
@@ -1296,13 +1302,21 @@ fn wallpaper_tab(
                 theme.text(),
             );
             let slider_w = (ui.available_width() - 2.0).clamp(80.0, 240.0);
-            if slider_f32(ui, &theme, &mut alpha, 0.3..=1.0, "", slider_w).changed() {
+            if slider_f32(ui, &theme, &mut alpha, min_alpha..=1.0, "", slider_w).changed() {
                 let value = (alpha * 50.0).round() / 50.0;
                 state.theme_panel_ensure_editable(&ctx);
                 state.theme_panel_patch_active(&ctx, |t| t.wallpaper.surface_alpha = value);
             }
         });
-        muted_label(ui, &theme, "越低壁纸越透出来；过低会影响可读性");
+        muted_label(
+            ui,
+            &theme,
+            if light_base {
+                "白昼模式为保证文字对比度（≥ 4.5:1），面板不透明度最低按 80% 渲染。"
+            } else {
+                "深色模式按设定值透出壁纸；壁纸偏亮时自动叠加压暗层，保证文字对比度 ≥ 4.5:1。"
+            },
+        );
         ui.add_space(6.0);
         let mut blur = wallpaper.blur;
         if checkbox(ui, &theme, &mut blur, "主面板毛玻璃（backdrop blur）").changed() {

@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use xyz_media::decode_image;
 use xyz_media::TextureCache;
 use xyz_platform::dwm::{self, Appearance};
-use xyz_ui::glass::WallpaperTexture;
+use xyz_ui::glass::{self, WallpaperTexture, WallpaperTone};
 use xyz_ui::theme::{self, CaptionMode, Rgba, ThemeDefinition, ThemeLibraryState};
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{ToastKind, ToastStack};
@@ -389,6 +389,7 @@ pub struct AppState {
     pub wallpaper_blur: bool,
     pub wallpaper_loading: bool,
     pub wallpaper_tint: Option<Rgba>,
+    pub wallpaper_tone: Option<WallpaperTone>,
     pub active_tab: TabId,
     pub sidebar_collapsed: bool,
     pub folded_groups: Vec<String>,
@@ -489,6 +490,7 @@ impl AppState {
             wallpaper_blur: false,
             wallpaper_loading: false,
             wallpaper_tint: None,
+            wallpaper_tone: None,
             active_tab: TabId::Default,
             sidebar_collapsed: false,
             folded_groups: Vec::new(),
@@ -3294,10 +3296,12 @@ impl AppState {
         if !same_source {
             self.wallpaper = None;
             self.wallpaper_tint = None;
+            self.wallpaper_tone = None;
         }
         if url.is_empty() {
             self.wallpaper = None;
             self.wallpaper_tint = None;
+            self.wallpaper_tone = None;
             self.wallpaper_loading = false;
             return;
         }
@@ -3324,6 +3328,7 @@ impl AppState {
             &self.theme_library,
             &active,
             self.wallpaper_tint,
+            self.wallpaper_tone,
         );
         if self.last_appearance.as_ref() == Some(&appearance) {
             return;
@@ -3383,6 +3388,7 @@ impl AppState {
                 match result {
                     Ok(image) => {
                         self.wallpaper_tint = Some(top_band_tint(&image));
+                        self.wallpaper_tone = Some(glass::wallpaper_tone(&image));
                         let texture =
                             WallpaperTexture::from_image(ctx, "xyz-wallpaper", image, blur);
                         self.wallpaper = Some(texture);
@@ -4135,6 +4141,7 @@ pub fn derive_appearance(
     library: &ThemeLibraryState,
     def: &ThemeDefinition,
     wallpaper_tint: Option<Rgba>,
+    wallpaper_tone: Option<WallpaperTone>,
 ) -> Appearance {
     if !library.window_chrome {
         return Appearance::default();
@@ -4153,7 +4160,7 @@ pub fn derive_appearance(
             let under = if mode == CaptionMode::Wallpaper && wallpaper_on {
                 wallpaper_tint
                     .map(|tint| {
-                        theme::composite_over(
+                        let dimmed = theme::composite_over(
                             Rgba {
                                 r: 0.0,
                                 g: 0.0,
@@ -4161,6 +4168,12 @@ pub fn derive_appearance(
                                 a: theme::clamp01(def.wallpaper.dim),
                             },
                             tint,
+                        );
+                        glass::apply_wallpaper_scrim(
+                            theme,
+                            def.wallpaper.dim,
+                            wallpaper_tone,
+                            dimmed,
                         )
                     })
                     .or_else(|| {
@@ -4254,14 +4267,14 @@ mod tests {
         let library = theme::create_default_library();
         let light = theme::builtin_light();
         let theme = Theme::from_definition(&light);
-        let app = derive_appearance(&theme, &library, &light, None);
+        let app = derive_appearance(&theme, &library, &light, None, None);
         assert!(!app.dark);
         assert_eq!(app.caption_color, "#fffffe");
         assert_eq!(app.border_color, "#e7e5e4");
 
         let dark = theme::builtin_dark();
         let theme = Theme::from_definition(&dark);
-        let app = derive_appearance(&theme, &library, &dark, None);
+        let app = derive_appearance(&theme, &library, &dark, None, None);
         assert!(app.dark);
         assert_eq!(app.caption_color, "#1c1917");
 
@@ -4278,7 +4291,7 @@ mod tests {
             b: 240.0,
             a: 1.0,
         };
-        let app = derive_appearance(&theme, &library, &custom, Some(tint));
+        let app = derive_appearance(&theme, &library, &custom, Some(tint), None);
         // 亮壁纸 + 压暗 0.35 → 中灰；深色顶栏半透明合成后仍偏暗
         assert!(app.caption_color.starts_with('#'));
     }
@@ -4289,7 +4302,7 @@ mod tests {
         library.window_chrome = false;
         let light = theme::builtin_light();
         let theme = Theme::from_definition(&light);
-        let app = derive_appearance(&theme, &library, &light, None);
+        let app = derive_appearance(&theme, &library, &light, None, None);
         assert_eq!(app, Appearance::default());
     }
 

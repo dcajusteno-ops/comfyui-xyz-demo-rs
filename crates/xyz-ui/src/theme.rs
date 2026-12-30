@@ -17,6 +17,10 @@ pub const BUILTIN_DARK_ID: &str = "builtin-dark";
 pub const DEFAULT_SURFACE_ALPHA: f32 = 0.72;
 pub const DEFAULT_WALLPAPER_DIM: f32 = 0.35;
 pub const WALLPAPER_GLASS_FACTOR: f32 = 0.5;
+pub const WALLPAPER_LIGHT_MIN_ALPHA: f32 = 0.80;
+pub const WALLPAPER_LIGHT_TEXT: &str = "#1c1917";
+pub const WALLPAPER_LIGHT_MUTED: &str = "#44403c";
+pub const WALLPAPER_DARK_MUTED: &str = "#d6d3d1";
 pub const WALLPAPER_ROUTE_PREFIX: &str = "/xyz/theme/wallpaper";
 pub const WALLPAPER_PAGE_VAR: &str = "wallpaper-page";
 pub const WALLPAPER_BASE_VAR: &str = "wallpaper-base";
@@ -482,7 +486,17 @@ pub fn derive_palette_vars(
     }
 
     if wallpaper_on {
-        let alpha = clamp01(theme.wallpaper.surface_alpha);
+        let user_alpha = clamp01(theme.wallpaper.surface_alpha);
+        let alpha = if theme.base == ThemeBase::Light {
+            user_alpha.max(WALLPAPER_LIGHT_MIN_ALPHA)
+        } else {
+            user_alpha
+        };
+        let glass_factor = if theme.base == ThemeBase::Light {
+            1.0
+        } else {
+            WALLPAPER_GLASS_FACTOR
+        };
         let page_solid = resolve_solid_color(
             out.get("surface-alt")
                 .map(String::as_str)
@@ -554,7 +568,7 @@ pub fn derive_palette_vars(
                 out.insert(
                     format!("{token}-glass"),
                     to_css_rgba(Rgba {
-                        a: c.a * alpha * WALLPAPER_GLASS_FACTOR,
+                        a: c.a * alpha * glass_factor,
                         ..c
                     }),
                 );
@@ -572,6 +586,19 @@ pub fn derive_palette_vars(
             theme.base,
         );
         out.insert("input-bg".to_owned(), input_bg);
+
+        match theme.base {
+            ThemeBase::Light => {
+                out.entry("text".to_owned())
+                    .or_insert_with(|| WALLPAPER_LIGHT_TEXT.to_owned());
+                out.entry("muted".to_owned())
+                    .or_insert_with(|| WALLPAPER_LIGHT_MUTED.to_owned());
+            }
+            ThemeBase::Dark => {
+                out.entry("muted".to_owned())
+                    .or_insert_with(|| WALLPAPER_DARK_MUTED.to_owned());
+            }
+        }
     }
 
     out
@@ -938,6 +965,48 @@ mod tests {
         assert!(vars.contains_key(WALLPAPER_PAGE_VAR));
         assert!(vars.contains_key(WALLPAPER_BASE_VAR));
         assert!(!vars.contains_key("accent-rgb"), "builtin palette is empty");
+    }
+
+    #[test]
+    fn derive_vars_wallpaper_raises_text_contrast_without_overriding_custom_palette() {
+        let mut light = builtin_light();
+        light.wallpaper = WallpaperConfig {
+            kind: WallpaperKind::File,
+            reference: Some(format!("{}.png", "c".repeat(64))),
+            ..WallpaperConfig::default()
+        };
+        let vars = derive_palette_vars(&light, true);
+        assert_eq!(
+            vars.get("text").map(String::as_str),
+            Some(WALLPAPER_LIGHT_TEXT)
+        );
+        assert_eq!(
+            vars.get("muted").map(String::as_str),
+            Some(WALLPAPER_LIGHT_MUTED)
+        );
+        assert_eq!(
+            vars.get("surface").map(String::as_str),
+            Some("rgba(255, 255, 255, 0.800)")
+        );
+        assert_eq!(
+            vars.get("surface-glass").map(String::as_str),
+            Some("rgba(255, 255, 255, 0.800)")
+        );
+
+        let mut dark = builtin_dark();
+        dark.wallpaper = light.wallpaper.clone();
+        let vars = derive_palette_vars(&dark, true);
+        assert_eq!(
+            vars.get("muted").map(String::as_str),
+            Some(WALLPAPER_DARK_MUTED)
+        );
+        assert!(!vars.contains_key("text"));
+
+        light.palette.insert("text".into(), "#112233".into());
+        light.palette.insert("muted".into(), "#223344".into());
+        let vars = derive_palette_vars(&light, true);
+        assert_eq!(vars.get("text").map(String::as_str), Some("#112233"));
+        assert_eq!(vars.get("muted").map(String::as_str), Some("#223344"));
     }
 
     #[test]

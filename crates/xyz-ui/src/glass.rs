@@ -9,7 +9,202 @@ use egui::{
 };
 
 use crate::theme::WallpaperFit;
-use crate::tokens::Theme;
+use crate::tokens::{Theme, ThemeBase};
+
+/// 壁纸亮度分位（sRGB 灰阶 0..255）：`dark` 为最暗 10% 分位，`bright` 为最亮 10% 分位。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WallpaperTone {
+    pub dark: f32,
+    pub bright: f32,
+}
+
+/// 壁纸可读性对比度目标（正文 / 次要文字）。
+pub const WALLPAPER_MIN_CONTRAST: f32 = 4.5;
+
+/// 统计壁纸亮度分位：用于按壁纸明暗自动叠加柔化层，保证浅 / 深色模式的文字对比度。
+pub fn wallpaper_tone(image: &ColorImage) -> WallpaperTone {
+    let [w, h] = image.resolution();
+    if w == 0 || h == 0 {
+        return WallpaperTone {
+            dark: 0.0,
+            bright: 255.0,
+        };
+    }
+    let total_pixels = w * h;
+    let step = (total_pixels / 16_384).max(1);
+    let mut hist = [0u32; 256];
+    let mut total = 0u32;
+    for (index, pixel) in image.pixels().iter().enumerate() {
+        if index % step != 0 {
+            continue;
+        }
+        let [r, g, b, _] = pixel.to_srgba_unmultiplied();
+        let luma = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32)
+            .round()
+            .clamp(0.0, 255.0) as usize;
+        hist[luma] += 1;
+        total += 1;
+    }
+    if total == 0 {
+        return WallpaperTone {
+            dark: 0.0,
+            bright: 255.0,
+        };
+    }
+    let percentile = |fraction: f32| -> f32 {
+        let target = ((total as f32) * fraction).ceil().max(1.0) as u32;
+        let mut acc = 0u32;
+        for (value, count) in hist.iter().enumerate() {
+            acc += *count;
+            if acc >= target {
+                return value as f32;
+            }
+        }
+        255.0
+    };
+    WallpaperTone {
+        dark: percentile(0.10),
+        bright: percentile(0.90),
+    }
+}
+
+fn srgb_to_linear(channel: f32) -> f32 {
+    let c = (channel / 255.0).clamp(0.0, 1.0);
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn luminance(rgb: (f32, f32, f32)) -> f32 {
+    0.2126 * srgb_to_linear(rgb.0) + 0.7152 * srgb_to_linear(rgb.1) + 0.0722 * srgb_to_linear(rgb.2)
+}
+
+fn contrast_ratio(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
+    let la = luminance(a);
+    let lb = luminance(b);
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+fn composite_srgb(fg: (f32, f32, f32), alpha: f32, bg: (f32, f32, f32)) -> (f32, f32, f32) {
+    (
+        fg.0 * alpha + bg.0 * (1.0 - alpha),
+        fg.1 * alpha + bg.1 * (1.0 - alpha),
+        fg.2 * alpha + bg.2 * (1.0 - alpha),
+    )
+}
+
+/// 在给定前景色下，各半透明表面要满足对比度所需的壁纸灰阶下限（浅色）或上限（深色）。
+fn required_backdrop_gray(theme: &Theme) -> Option<f32> {
+    let light = theme.base == ThemeBase::Light;
+    let foregrounds = [theme.text(), theme.muted()];
+    let surfaces = [
+        theme.surface(),
+        theme.surface_alt(),
+        theme.surface_hover(),
+        theme.surface_glass(),
+        theme.surface_alt_glass(),
+        theme.sidebar_bg(),
+        theme.topbar_bg(),
+    ];
+    let mut required: Option<f32> = None;
+    for fg in foregrounds {
+        let [fr, fg_g, fb, _] = fg.to_srgba_unmultiplied();
+        let fg_rgb = (fr as f32, fg_g as f32, fb as f32);
+        for surface in surfaces {
+            let [r, g, b, a] = surface.to_srgba_unmultiplied();
+            let alpha = a as f32 / 255.0;
+            if alpha >= 0.999 {
+                continue;
+            }
+            let raw = (r as f32, g as f32, b as f32);
+            let ratio_at = |gray: f32| {
+                let bg = (gray, gray, gray);
+                contrast_ratio(composite_srgb(raw, alpha, bg), fg_rgb)
+            };
+            if light {
+                if ratio_at(255.0) < WALLPAPER_MIN_CONTRAST {
+                    continue;
+                }
+                let (mut lo, mut hi) = (0.0_f32, 255.0_f32);
+                for _ in 0..24 {
+                    let mid = (lo + hi) * 0.5;
+                    if ratio_at(mid) >= WALLPAPER_MIN_CONTRAST {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                required = Some(required.map_or(hi, |value: f32| value.max(hi)));
+            } else {
+                if ratio_at(0.0) < WALLPAPER_MIN_CONTRAST {
+                    continue;
+                }
+                let (mut lo, mut hi) = (0.0_f32, 255.0_f32);
+                for _ in 0..24 {
+                    let mid = (lo + hi) * 0.5;
+                    if ratio_at(mid) >= WALLPAPER_MIN_CONTRAST {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                required = Some(required.map_or(lo, |value: f32| value.min(lo)));
+            }
+        }
+    }
+    required
+}
+
+/// 根据当前主题表面透明度与壁纸亮度分位，计算可读性柔化层（颜色 + 透明度）。
+/// 浅色模式用白色提亮偏暗壁纸，深色模式用黑色压暗偏亮壁纸；壁纸本身已满足对比度时返回 `None`。
+pub fn wallpaper_scrim(
+    theme: &Theme,
+    dim: f32,
+    tone: Option<WallpaperTone>,
+) -> Option<(Color32, f32)> {
+    let tone = tone?;
+    let dim = dim.clamp(0.0, 1.0);
+    let required = required_backdrop_gray(theme)?;
+    if theme.base == ThemeBase::Light {
+        let worst = (tone.dark * (1.0 - dim)).clamp(0.0, 255.0);
+        if worst >= required - 0.5 {
+            return None;
+        }
+        let alpha = ((required - worst) / (255.0 - worst).max(1.0)).clamp(0.0, 0.95);
+        (alpha > 0.005).then_some((Color32::WHITE, alpha))
+    } else {
+        let worst = (tone.bright * (1.0 - dim)).clamp(0.0, 255.0);
+        if worst <= required + 0.5 {
+            return None;
+        }
+        let alpha = ((worst - required) / worst.max(1.0)).clamp(0.0, 0.95);
+        (alpha > 0.005).then_some((Color32::BLACK, alpha))
+    }
+}
+
+/// 把壁纸柔化层叠加到已压暗的壁纸底色上（供 DWM 标题栏取色复用同一合成结果）。
+pub fn apply_wallpaper_scrim(
+    theme: &Theme,
+    dim: f32,
+    tone: Option<WallpaperTone>,
+    backdrop: crate::theme::Rgba,
+) -> crate::theme::Rgba {
+    let Some((color, alpha)) = wallpaper_scrim(theme, dim, tone) else {
+        return backdrop;
+    };
+    let [r, g, b, _] = color.to_srgba_unmultiplied();
+    crate::theme::composite_over(
+        crate::theme::Rgba {
+            r: r as f32,
+            g: g as f32,
+            b: b as f32,
+            a: alpha,
+        },
+        backdrop,
+    )
+}
 
 /// 壁纸纹理（已按内存上限降采样；`blur=true` 时已预模糊）。
 pub struct WallpaperTexture {
@@ -139,12 +334,13 @@ pub fn paint_wallpaper(
     texture: &WallpaperTexture,
     fit: WallpaperFit,
     dim: f32,
-    page: Color32,
+    theme: &Theme,
+    tone: Option<WallpaperTone>,
 ) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    painter.rect_filled(rect, CornerRadius::ZERO, page);
+    painter.rect_filled(rect, CornerRadius::ZERO, theme.wallpaper_page());
     let [iw, ih] = texture.size;
     if iw == 0 || ih == 0 {
         return;
@@ -193,6 +389,14 @@ pub fn paint_wallpaper(
             rect,
             CornerRadius::ZERO,
             Color32::from_black_alpha((dim * 255.0).round() as u8),
+        );
+    }
+    if let Some((color, alpha)) = wallpaper_scrim(theme, dim, tone) {
+        let [r, g, b, _] = color.to_srgba_unmultiplied();
+        painter.rect_filled(
+            rect,
+            CornerRadius::ZERO,
+            Color32::from_rgba_unmultiplied(r, g, b, (alpha * 255.0).round() as u8),
         );
     }
 }
@@ -257,6 +461,104 @@ mod tests {
         let capped = downsample_to_max(&img, 100);
         assert!(capped.resolution()[0] <= 100);
         assert_eq!(capped.resolution(), [100, 33]);
+    }
+
+    #[test]
+    fn wallpaper_tone_reports_dark_and_bright_percentiles() {
+        let mut pixels = Vec::new();
+        for _ in 0..50 {
+            pixels.push(Color32::from_rgb(10, 10, 10));
+            pixels.push(Color32::from_rgb(240, 240, 240));
+        }
+        let image = ColorImage::new([10, 10], pixels);
+        let tone = wallpaper_tone(&image);
+        assert!(tone.dark <= 15.0, "dark={}", tone.dark);
+        assert!(tone.bright >= 235.0, "bright={}", tone.bright);
+    }
+
+    fn wallpaper_theme(base: ThemeBase, alpha: f32) -> Theme {
+        let mut def = if base == ThemeBase::Light {
+            crate::theme::builtin_light()
+        } else {
+            crate::theme::builtin_dark()
+        };
+        def.wallpaper = crate::theme::WallpaperConfig {
+            kind: crate::theme::WallpaperKind::File,
+            reference: Some(format!("{}.png", "f".repeat(64))),
+            surface_alpha: alpha,
+            ..crate::theme::WallpaperConfig::default()
+        };
+        Theme::from_definition(&def)
+    }
+
+    fn worst_glass_contrast(theme: &Theme, tone: WallpaperTone, dim: f32) -> f32 {
+        let light = theme.base == ThemeBase::Light;
+        let base_gray = if light {
+            tone.dark * (1.0 - dim)
+        } else {
+            tone.bright * (1.0 - dim)
+        };
+        let mut backdrop = (base_gray, base_gray, base_gray);
+        if let Some((color, alpha)) = wallpaper_scrim(theme, dim, Some(tone)) {
+            let [r, g, b, _] = color.to_srgba_unmultiplied();
+            backdrop = composite_srgb((r as f32, g as f32, b as f32), alpha, backdrop);
+        }
+        let [r, g, b, a] = theme.surface_glass().to_srgba_unmultiplied();
+        let surface = composite_srgb((r as f32, g as f32, b as f32), a as f32 / 255.0, backdrop);
+        let [mr, mg, mb, _] = theme.muted().to_srgba_unmultiplied();
+        contrast_ratio(surface, (mr as f32, mg as f32, mb as f32))
+    }
+
+    #[test]
+    fn light_wallpaper_floor_keeps_text_readable_over_dark_wallpaper() {
+        let theme = wallpaper_theme(ThemeBase::Light, 0.46);
+        let tone = WallpaperTone {
+            dark: 20.0,
+            bright: 120.0,
+        };
+        assert!(wallpaper_scrim(&theme, 0.05, Some(tone)).is_none());
+        assert!(worst_glass_contrast(&theme, tone, 0.05) >= 4.5);
+        let black = WallpaperTone {
+            dark: 0.0,
+            bright: 0.0,
+        };
+        assert!(worst_glass_contrast(&theme, black, 1.0) >= 4.5);
+    }
+
+    #[test]
+    fn scrim_skips_when_wallpaper_already_matches_base() {
+        let light = wallpaper_theme(ThemeBase::Light, 0.72);
+        assert!(wallpaper_scrim(
+            &light,
+            0.35,
+            Some(WallpaperTone {
+                dark: 200.0,
+                bright: 250.0
+            })
+        )
+        .is_none());
+        let dark = wallpaper_theme(ThemeBase::Dark, 0.72);
+        assert!(wallpaper_scrim(
+            &dark,
+            0.35,
+            Some(WallpaperTone {
+                dark: 10.0,
+                bright: 70.0
+            })
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn scrim_darkens_bright_wallpaper_for_dark_base() {
+        let theme = wallpaper_theme(ThemeBase::Dark, 0.46);
+        let tone = WallpaperTone {
+            dark: 180.0,
+            bright: 255.0,
+        };
+        let scrim = wallpaper_scrim(&theme, 0.0, Some(tone)).expect("bright wallpaper needs scrim");
+        assert_eq!(scrim.0, Color32::BLACK);
+        assert!(worst_glass_contrast(&theme, tone, 0.0) >= 4.5);
     }
 
     #[test]

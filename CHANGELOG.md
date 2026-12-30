@@ -86,6 +86,15 @@
 - 单测 `palette_layout_fits_without_overflow`、`theme_modal_width_clamps_to_viewport`；截图 `.scratch/moss-shots/theme-palette-layout`（1600×1000）、`theme-min-1100`、`theme-narrow-800`、`theme-narrow-361`、`theme-palette-wp-wide|narrow`、`theme-palette-base-wide|narrow`。
 - 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 修复：白昼模式 + 壁纸文字看不清（S3.23，用户反馈）
+
+- **根因**：壁纸模式把表面令牌按 `surfaceAlpha` 半透明化（用户主题 0.46、压暗 0.05），而浅色主题正文 / 次要文字仍是深色 `#44403c` / `#78716c`，白 46% 叠在深色壁纸上合成深灰底，深色文字对比度不足 2:1；`#78716c` 即使在默认 72% 白底上也只有约 3.7:1，`surface-glass` 再乘 0.5 更透明。
+- **浅色壁纸模式可读性**：表面透明度取 `max(surfaceAlpha, 0.80)`、玻璃面板系数改为 1.0（与面板同底）；未自定义的正文 / 次要文字加深为 `#1c1917` / `#44403c`（深色基底次要文字提亮为 `#d6d3d1`），任意壁纸下各半透明表面文字对比度 ≥ 4.5:1；用户 palette 显式覆盖保持不变。
+- **自适应柔化层**：新增 `xyz_ui::glass::wallpaper_tone`（壁纸亮度 p10 / p90 分位）与 `wallpaper_scrim`（按实际表面透明度、前景色与 4.5:1 目标计算白 / 黑柔化层，已达标时不叠加）；`paint_wallpaper` 在压暗层后叠加，`derive_appearance` 复用同一合成结果计算 DWM 标题栏取色，避免标题栏文字与真实底色不一致。
+- **壁纸面板**：浅色基底「面板不透明度」按可读下限 80% 显示与滑动，并补充白昼下限 / 深色自动压暗提示。
+- 单测 `derive_vars_wallpaper_raises_text_contrast_without_overriding_custom_palette`、`wallpaper_tone_reports_dark_and_bright_percentiles`、`light_wallpaper_floor_keeps_text_readable_over_dark_wallpaper`、`scrim_skips_when_wallpaper_already_matches_base`、`scrim_darkens_bright_wallpaper_for_dark_base`；截图 `.scratch/moss-shots/light-wallpaper`、`light-wallpaper-bright`、`theme-wallpaper-contrast`。
+- 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。
