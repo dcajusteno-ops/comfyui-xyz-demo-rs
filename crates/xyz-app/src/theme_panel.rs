@@ -279,7 +279,7 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool {
             let active = theme::get_active_theme(&library).clone();
             let editable = theme::is_theme_editable(&active);
             let dirty = is_dirty(&library, state.theme_panel.snapshot.as_ref());
-            let body_h = (ctx.content_rect().height() - 230.0).clamp(220.0, 470.0);
+            let body_h = (ctx.content_rect().height() - 230.0).clamp(220.0, 580.0);
 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -1045,7 +1045,7 @@ fn wallpaper_tab(
         ui.add_space(6.0);
         let mut dim = wallpaper.dim;
         ui.horizontal(|ui| {
-            let (label_rect, _) = ui.allocate_exact_size(Vec2::new(84.0, 24.0), Sense::hover());
+            let (label_rect, _) = ui.allocate_exact_size(Vec2::new(116.0, 24.0), Sense::hover());
             ui.painter().text(
                 egui::pos2(label_rect.left(), label_rect.center().y),
                 Align2::LEFT_CENTER,
@@ -1067,7 +1067,7 @@ fn wallpaper_tab(
         ui.add_space(6.0);
         let mut alpha = wallpaper.surface_alpha;
         ui.horizontal(|ui| {
-            let (label_rect, _) = ui.allocate_exact_size(Vec2::new(84.0, 24.0), Sense::hover());
+            let (label_rect, _) = ui.allocate_exact_size(Vec2::new(116.0, 24.0), Sense::hover());
             ui.painter().text(
                 egui::pos2(label_rect.left(), label_rect.center().y),
                 Align2::LEFT_CENTER,

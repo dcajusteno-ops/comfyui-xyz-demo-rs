@@ -167,6 +167,7 @@ pub enum AppEvent {
     Vram(Option<VramInfo>),
     Wallpaper {
         url: String,
+        blur: bool,
         result: Result<ColorImage, String>,
     },
     Toast(ToastKind, String, String),
@@ -385,6 +386,7 @@ pub struct AppState {
     pub theme: Arc<Theme>,
     pub wallpaper: Option<WallpaperTexture>,
     pub wallpaper_url: String,
+    pub wallpaper_blur: bool,
     pub wallpaper_loading: bool,
     pub wallpaper_tint: Option<Rgba>,
     pub active_tab: TabId,
@@ -484,6 +486,7 @@ impl AppState {
             theme,
             wallpaper: None,
             wallpaper_url: String::new(),
+            wallpaper_blur: false,
             wallpaper_loading: false,
             wallpaper_tint: None,
             active_tab: TabId::Default,
@@ -3277,19 +3280,28 @@ impl AppState {
     pub fn load_wallpaper(&mut self, ctx: &Context) {
         let active = theme::get_active_theme(&self.theme_library).clone();
         let url = theme::wallpaper_url(&active.wallpaper);
-        if url == self.wallpaper_url && (self.wallpaper.is_some() || self.wallpaper_loading) {
+        let blur = active.wallpaper.blur;
+        if url == self.wallpaper_url
+            && blur == self.wallpaper_blur
+            && (self.wallpaper.is_some() || self.wallpaper_loading)
+        {
             return;
         }
+        let same_source = url == self.wallpaper_url;
         self.wallpaper_url = url.clone();
-        self.wallpaper = None;
-        self.wallpaper_tint = None;
+        self.wallpaper_blur = blur;
+        if !same_source {
+            self.wallpaper = None;
+            self.wallpaper_tint = None;
+        }
         if url.is_empty() {
+            self.wallpaper = None;
+            self.wallpaper_tint = None;
             self.wallpaper_loading = false;
             return;
         }
         self.wallpaper_loading = true;
         let api = self.api.clone();
-        let blur = active.wallpaper.blur;
         spawn_task(ctx, &self.tx, move || {
             let bytes = if url.starts_with("http://") || url.starts_with("https://") {
                 api.get_external_bytes(&url)
@@ -3297,9 +3309,8 @@ impl AppState {
                 api.get_bytes(&url)
             };
             let result = bytes.and_then(|bytes| decode_image(&bytes));
-            AppEvent::Wallpaper { url, result }
+            AppEvent::Wallpaper { url, blur, result }
         });
-        let _ = blur;
     }
 
     pub fn sync_window_appearance(&mut self) {
@@ -3363,15 +3374,14 @@ impl AppState {
             AppEvent::UiStateSaved(Ok(_)) => {}
             AppEvent::Connection(info) => self.connection = info,
             AppEvent::Vram(info) => self.vram = info,
-            AppEvent::Wallpaper { url, result } => {
-                if url != self.wallpaper_url {
+            AppEvent::Wallpaper { url, blur, result } => {
+                if url != self.wallpaper_url || blur != self.wallpaper_blur {
                     return;
                 }
                 self.wallpaper_loading = false;
                 match result {
                     Ok(image) => {
                         self.wallpaper_tint = Some(top_band_tint(&image));
-                        let blur = theme::get_active_theme(&self.theme_library).wallpaper.blur;
                         let texture =
                             WallpaperTexture::from_image(ctx, "xyz-wallpaper", image, blur);
                         self.wallpaper = Some(texture);
@@ -4380,6 +4390,115 @@ mod notes_tests {
         assert_eq!(state.notes.revision, 6);
         assert!(!state.notes.dirty);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+}
+
+#[cfg(test)]
+mod wallpaper_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::routing::get;
+    use axum::Router;
+
+    fn wait_wallpaper_loaded(state: &mut AppState, ctx: &egui::Context) -> bool {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            while let Ok(event) = state.rx.try_recv() {
+                state.handle_event(ctx, event, 10.0);
+            }
+            if state.wallpaper.is_some() && !state.wallpaper_loading {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[test]
+    fn toggling_blur_reloads_wallpaper_texture() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let listener = runtime.block_on(async {
+            tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap()
+        });
+        let port = listener.local_addr().unwrap().port();
+        let mut png = Vec::new();
+        let img = image::RgbaImage::from_fn(64, 40, |x, y| {
+            image::Rgba([(x * 4) as u8, (y * 6) as u8, ((x + y) * 3) as u8, 255])
+        });
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let png = Arc::new(png);
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_route = hits.clone();
+        let png_route = png.clone();
+        let router = Router::new().route(
+            "/xyz/theme/wallpaper/{*rest}",
+            get(move || {
+                let hits = hits_route.clone();
+                let png = png_route.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    png.as_ref().clone()
+                }
+            }),
+        );
+        runtime.spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+
+        let api = LocalApi::new(format!("http://127.0.0.1:{port}"));
+        let mut state = AppState::new(api, runtime.handle().clone(), false);
+        let ctx = egui::Context::default();
+        let mut library = state.theme_library.clone();
+        let mut custom = theme::duplicate_theme(
+            &theme::builtin_dark(),
+            "测试壁纸",
+            theme::new_theme_id(1),
+            1,
+        );
+        custom.wallpaper = theme::WallpaperConfig {
+            kind: theme::WallpaperKind::File,
+            reference: Some(format!("{}.png", "a".repeat(64))),
+            blur: false,
+            ..theme::WallpaperConfig::default()
+        };
+        let custom_id = custom.id.clone();
+        library.themes.push(custom);
+        library.active_theme_id = custom_id;
+        state.set_theme_library(&ctx, library, false);
+        assert!(wait_wallpaper_loaded(&mut state, &ctx), "首屏壁纸未加载");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert!(!state.wallpaper_blur);
+
+        // 勾选「主面板毛玻璃」：同一张壁纸也要按 blur=true 重新生成纹理（回归「毛玻璃没有生效」）
+        state.theme_panel_patch_active(&ctx, |t| t.wallpaper.blur = true);
+        assert!(
+            wait_wallpaper_loaded(&mut state, &ctx),
+            "切换毛玻璃后壁纸未重载"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        assert!(state.wallpaper_blur);
+
+        // 参数未变时重复调用不重复下载
+        state.load_wallpaper(&ctx);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+        // 关闭毛玻璃：再次重载回清晰纹理
+        state.theme_panel_patch_active(&ctx, |t| t.wallpaper.blur = false);
+        assert!(
+            wait_wallpaper_loaded(&mut state, &ctx),
+            "关闭毛玻璃后壁纸未重载"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+        assert!(!state.wallpaper_blur);
     }
 }
 

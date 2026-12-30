@@ -340,6 +340,8 @@ comfyui-xyz-demo-rs/
 
 | S3.17 | 2026-12-30 | 本地壁纸上传失败修复（用户反馈「背景图片功能无法使用」，截图报 `request or response body error for url (http://127.0.0.1:9123/xyz/theme/wallpaper)`）（**完成**）：根因是 axum 0.8 `Multipart` 提取器走 `with_limited_body`，默认 2MB `DefaultBodyLimit`，而壁纸业务上限 20MB；>2MB 文件被截断成 400「multipart 解析失败」并提前断连。① `crates/xyz-server/src/app.rs` 仅对 `/xyz/theme/wallpaper`、`/xyz/theme/wallpaper/`、`/xyz/theme/wallpaper/{*rest}` 挂 `DefaultBodyLimit::disable()`（`ThemeStore::read_field_limited` 仍按字段限制 20MB，超限 413）；② `theme_panel.rs` 文件选择器移除服务端白名单不支持的 `bmp`；③ 回归测试：`theme_upload_accepts_images_larger_than_default_body_limit`（3MB）、`theme_upload_over_real_http_accepts_large_wallpaper`（真实 TCP + reqwest multipart 3MB，直接覆盖用户报错路径）；④ `real_submit_wallpaper_local` 改为 1.2k×1.2k 噪点 PNG（5.76MB）并适配已有可编辑主题；差异见 PORT_DIFF P2-181 | fmt/clippy/test 全绿；`real_submit_wallpaper_local` 5.76MB 上传/应用/移除通过；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
 
+| S3.18 | 2026-12-30 | 壁纸设置 UI 重叠 + 主面板毛玻璃不生效（用户反馈「壁纸设置这边 UI 显示有问题」「磨砂毛玻璃没有生效」）（**完成**）：① `theme_panel.rs` 壁纸 tab「压暗 / 面板不透明度」标签预留宽度 84→116，修复「面板不透明度 72%」文字与滑块重叠；主题弹窗 `body_h` 上限 470→580，壁纸页全部控件（含毛玻璃勾选框）完整显示；② 毛玻璃不生效根因：`load_wallpaper` 按 URL 去重，`wallpaper.blur` 变化不重建纹理（且 `let _ = blur` 丢弃）；新增 `AppState.wallpaper_blur` 参与去重与 `AppEvent::Wallpaper { url, blur, result }` 校验，同源仅切换 blur 时保留旧纹理待新纹理替换；③ 单测 `toggling_blur_reloads_wallpaper_texture`（假 HTTP 服务，验证开关 blur 各重载一次、参数不变不重复下载）；④ 截图钩子 `XYZ_SHOTS_THEME_TAB=wallpaper`，截图 `.scratch/moss-shots/theme-wp-blur-on|off` 对照确认毛玻璃生效与布局修复；差异见 PORT_DIFF P2-182 | fmt/clippy/test 全绿；截图对照；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
+
 ---
 
 ## 7. 关键路径与命令

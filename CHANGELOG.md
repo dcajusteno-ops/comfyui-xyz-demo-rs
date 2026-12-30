@@ -49,6 +49,13 @@
 - **回归测试**：`theme_upload_accepts_images_larger_than_default_body_limit`、`theme_upload_over_real_http_accepts_large_wallpaper`（真实 TCP + reqwest multipart 3MB）；`real_submit_wallpaper_local` 改为 1.2k×1.2k 噪点 PNG（5.76MB），上传 / 应用 / 移除通过。
 - 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 修复：壁纸设置 UI 重叠 + 主面板毛玻璃不生效（S3.18，用户反馈）
+
+- **标签与滑块重叠**：壁纸 tab 的「压暗 % / 面板不透明度 %」标签预留宽度由 84 调到 116，数值文字不再被滑块轨道 / 圆点盖住；主题弹窗内容高度上限 470→580，壁纸页全部控件（包括底部「主面板毛玻璃」勾选框）完整显示，不再被滚动裁切。
+- **毛玻璃不生效**：根因是 `load_wallpaper` 只按壁纸 URL 去重，`wallpaper.blur` 改变后不会重建纹理；现新增 `wallpaper_blur` 状态参与去重与加载事件校验，勾选 / 取消「主面板毛玻璃」会按新 blur 重新生成壁纸纹理（同源切换时保留旧纹理直到新纹理就绪，不闪屏）。
+- 新增单测 `toggling_blur_reloads_wallpaper_texture`；截图钩子 `XYZ_SHOTS_THEME_TAB=wallpaper`；截图 `.scratch/moss-shots/theme-wp-blur-on|off` 对照确认毛玻璃生效。
+- 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

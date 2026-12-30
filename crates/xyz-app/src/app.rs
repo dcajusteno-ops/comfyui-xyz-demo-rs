@@ -218,6 +218,13 @@ impl XyzApp {
         match std::env::var("XYZ_SHOTS_MODAL").as_deref() {
             Ok("theme") => {
                 self.state.theme_panel_open();
+                if let Ok(tab) = std::env::var("XYZ_SHOTS_THEME_TAB") {
+                    self.state.theme_panel.tab = match tab.as_str() {
+                        "wallpaper" => crate::theme_panel::ThemeTab::Wallpaper,
+                        "base" => crate::theme_panel::ThemeTab::Base,
+                        _ => crate::theme_panel::ThemeTab::Palette,
+                    };
+                }
                 self.modal = Some(ModalKind::ThemePanel);
             }
             Ok("launcher") => {
