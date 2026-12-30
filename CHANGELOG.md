@@ -104,6 +104,15 @@
 - **节点探测**：新增 `resolutionSelectorAvailable`（`ResolutionSelector` 缺失时提示行显示警告）。
 - **验证**：真实 ComfyUI 0.50.0 静默提交 `real_submit_resolution_selector_sizes` 六项输出尺寸与派生值一致（默认 512×512、高修 448×592、多人 512×512、Anima 文生图 512×512、Anima 图生图 448×592、Moss 512×512）；截图对照 5 页签 × 1600×1000 / 1100×700 深/浅色；fmt / clippy / test 全绿；release exe 重建；E2E 54/54 全绿。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-188。
 
+### 新增：ResolutionSelector 覆盖数据集 / 造型台 / NoobAI / XYZ（S3.25）
+
+- **数据集**：Anima / SDXL 默认宽高比 1:1、1.0 MP、倍数 16；表单行 1 改为 ResolutionSelector（宽高比 / 百万像素 / 倍数 + 输出尺寸提示），批量移到采样器行；旧宽高数据自动迁移（如 832×1216→816×1216），提交时缺节点回退旧宽高路径。
+- **造型台**：移除 14 项固定尺寸预设，画幅快捷 pills 改为 5 档比例（9:16 / 3:4 / 1:1 / 16:9 / 4:3，悬停显示对应宽高）；弹窗新增两行 ResolutionSelector 字段（宽高比 / 百万像素 / 倍数 / 翻转宽高），窄窗口 2/3 列自适应修复裁切；默认参数与旧数据迁移、4096 边长钳制。
+- **NoobAI**：生图设置新增可选 `resolution`，默认尺寸改为 816×1216（2:3 / 0.95 MP / 16）；工作流在 `resolution` 存在时插入 `ResolutionSelector` 节点，缺节点自动回退旧字面量；生图设置弹窗改用共享 ResolutionSelector 字段。
+- **XYZ**：新增「宽高比」「百万像素」两条尺寸轴（写入 `resolution` 并同步宽高），旧「宽度 / 高度」轴继续兼容（清空 `resolution` 回退字面量）；多人画布随分辨率同步并钳制最长边 2048。
+- **统一回退与窄屏标签**：所有主生成入口在 ComfyUI 缺 `ResolutionSelector` 节点时自动回退旧宽高路径；共享分辨率控件在窄列显示精简标签（`1:1` / 中文短标签），宽列显示「短标签 · W×H」。
+- **验证**：真实 ComfyUI 0.50.0 静默提交数据集（Anima/SDXL 各 3 张 448×592）、造型台 448×592、XYZ 新轴 3:4@0.25→448×592 与 1:1@0.25→512×512、旧宽高轴 512×768 全部通过；既有 12 项真实提交与 NoobAI 真实测试（3:4@0.25MP→448×592）全通过；截图对照 dataset / wardrobe / noobai / xyz × 1600×1000 / 1100×700 深/浅色；fmt / clippy / test 全绿；release exe 重建；E2E 54/54 全绿。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-189。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

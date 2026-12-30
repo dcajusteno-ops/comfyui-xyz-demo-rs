@@ -7,8 +7,10 @@ use serde_json::{json, Map, Value};
 use xyz_core::noobai::dataset::Dataset;
 use xyz_core::noobai::engine::Engine;
 use xyz_core::noobai::state::{
-    load_state, normalize_generation_settings, save_state, GenerationSettings, LoraRef, State,
+    load_state, normalize_generation_settings, parse_generation_patch, save_state,
+    GenerationSettings, LoraRef, State,
 };
+use xyz_core::resolution::{ResolutionParams, RATIO_PHOTO_V, RATIO_STANDARD_V};
 
 fn dataset() -> Arc<Dataset> {
     static DS: OnceLock<Arc<Dataset>> = OnceLock::new();
@@ -594,7 +596,11 @@ fn normalize_generation_settings_matches_go() {
         loras,
         ..GenerationSettings::zero()
     });
-    assert_eq!((settings.width, settings.height), (256, 2048));
+    let resolution = settings.resolution.as_ref().unwrap();
+    assert_eq!((settings.width, settings.height), resolution.size());
+    assert!(settings.width.min(settings.height) >= 256);
+    assert!(settings.width.max(settings.height) <= 2048);
+    assert_eq!(resolution.multiple % 8, 0);
     assert_eq!((settings.steps, settings.cfg), (28, 0.0));
     assert_eq!(settings.sampler, "euler_ancestral");
     assert_eq!(settings.scheduler, "normal");
@@ -605,6 +611,37 @@ fn normalize_generation_settings_matches_go() {
         (settings.loras[0].strength, settings.loras[0].clip_strength),
         (2.0, -2.0)
     );
+}
+
+#[test]
+fn generation_settings_resolution_patch_and_migration() {
+    let settings = parse_generation_patch(
+        br#"{"resolution":{"aspectRatio":"3:4","megapixels":0.5,"multiple":12}}"#,
+    )
+    .unwrap();
+    let resolution = settings.resolution.as_ref().unwrap();
+    assert_eq!(resolution.aspect_ratio, RATIO_STANDARD_V);
+    assert_eq!(resolution.megapixels, 0.5);
+    assert_eq!(resolution.multiple, 16);
+    assert_eq!((settings.width, settings.height), resolution.size());
+    assert_eq!((settings.width, settings.height), (624, 832));
+
+    let legacy = parse_generation_patch(br#"{"width":832,"height":1216}"#).unwrap();
+    let resolution = legacy.resolution.as_ref().unwrap();
+    assert_eq!(resolution.aspect_ratio, RATIO_PHOTO_V);
+    assert_eq!(resolution.megapixels, 0.95);
+    assert_eq!(resolution.multiple, 16);
+    assert_eq!((legacy.width, legacy.height), (816, 1216));
+
+    let huge = normalize_generation_settings(GenerationSettings {
+        resolution: Some(ResolutionParams::new("2:3 (Portrait Photo)", 16.0, 16)),
+        ..GenerationSettings::zero()
+    });
+    let resolution = huge.resolution.as_ref().unwrap();
+    assert!(huge.width.max(huge.height) <= 2048);
+    assert!(huge.width.min(huge.height) >= 256);
+    assert_eq!(resolution.multiple % 8, 0);
+    assert_eq!((huge.width, huge.height), resolution.size());
 }
 
 #[test]

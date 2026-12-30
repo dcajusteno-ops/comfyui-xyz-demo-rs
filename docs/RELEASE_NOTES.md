@@ -104,6 +104,13 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - 旧宽高数据自动迁移到最近组合（如 832×1216→816×1216、1024×1344→1024×1360），参数保留 `width`/`height` 兼容旧接口与预设；多人画布尺寸随 ResolutionSelector 自动派生。
 - 真实 ComfyUI 验证默认 / 高修 / 多人 / Anima 文生图与图生图 / Moss 六种出图尺寸全部等于派生值；截图对照 1600×1000 与 1100×700 深/浅色。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-188。
 
+## ResolutionSelector 覆盖数据集 / 造型台 / NoobAI / XYZ（S3.25）
+
+- 数据集 / 造型台 / NoobAI / XYZ 也改用「宽高比 + 百万像素 + 倍数」由 ComfyUI `ResolutionSelector` 派生尺寸；旧 `width`/`height` 数据读入自动迁移（如 832×1216→816×1216），参数保留 `width`/`height` 兼容旧接口；NoobAI 默认 816×1216（2:3 / 0.95 MP / 16）。
+- 数据集表单、造型台弹窗、NoobAI 生图设置弹窗均改用共享分辨率控件；造型台画幅快捷改为 5 档比例；窄列显示精简标签；修复造型台弹窗窄屏裁切。
+- XYZ 新增「宽高比 / 百万像素」尺寸轴（写 `resolution` 并同步宽高），旧宽度/高度轴仍可用；多人画布随分辨率同步并钳制最长边 2048。
+- ComfyUI 缺 `ResolutionSelector` 节点时主应用全部生成入口（含 NoobAI 服务）自动回退旧宽高路径；真实 ComfyUI 验证数据集 / 造型台 / XYZ / NoobAI 全部通过，截图对照 1600×1000 与 1100×700 深/浅色。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-189。
+
 ## 白昼模式 + 壁纸文字对比度修复（S3.23）
 
 - 修复白昼模式开启壁纸后侧栏 / 顶栏 / 表单文字看不清：浅色壁纸模式表面不透明度下限提高到 80%、玻璃面板与面板同底，正文 / 次要文字改为更深的高对比色（`#1c1917` / `#44403c`），任意壁纸下文字对比度 ≥ 4.5:1。

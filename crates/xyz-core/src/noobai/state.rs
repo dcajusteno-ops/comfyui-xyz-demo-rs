@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::gojson::{escape_html_json, go_float};
+use crate::resolution::{ResolutionParams, MAX_MULTIPLE, MIN_MULTIPLE};
 
 use super::dataset::level_num_key;
 use super::util::as_string;
@@ -451,6 +452,8 @@ pub struct GenerationSettings {
     pub checkpoint: String,
     pub width: i64,
     pub height: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<ResolutionParams>,
     pub steps: i64,
     #[serde(serialize_with = "go_float::serialize")]
     pub cfg: f64,
@@ -473,8 +476,9 @@ impl Default for GenerationSettings {
     fn default() -> Self {
         Self {
             checkpoint: String::new(),
-            width: 832,
+            width: 816,
             height: 1216,
+            resolution: Some(ResolutionParams::new("2:3 (Portrait Photo)", 0.95, 16)),
             steps: 28,
             cfg: 5.5,
             sampler: "euler_ancestral".to_owned(),
@@ -498,6 +502,7 @@ impl GenerationSettings {
             checkpoint: String::new(),
             width: 0,
             height: 0,
+            resolution: None,
             steps: 0,
             cfg: 0.0,
             sampler: String::new(),
@@ -523,6 +528,8 @@ struct GenerationPatch {
     width: Option<i64>,
     #[serde(default)]
     height: Option<i64>,
+    #[serde(default)]
+    resolution: Option<ResolutionParams>,
     #[serde(default)]
     steps: Option<i64>,
     #[serde(default)]
@@ -563,6 +570,12 @@ impl GenerationPatch {
         set!(checkpoint);
         set!(width);
         set!(height);
+        let has_size_patch = self.width.is_some() || self.height.is_some();
+        if let Some(resolution) = self.resolution {
+            base.resolution = Some(resolution);
+        } else if has_size_patch {
+            base.resolution = None;
+        }
         set!(steps);
         set!(cfg);
         set!(sampler);
@@ -584,24 +597,50 @@ fn clamp_int(value: i64, low: i64, high: i64) -> i64 {
     value.clamp(low, high)
 }
 
+/// 倍数吸附到 8 的倍数（8,16,…128）：NoobAI 旧管线按 8 对齐，避免 12/20 等非 8 倍数偏差。
+pub fn snap_noobai_multiple(multiple: i64) -> i64 {
+    let snapped = ((multiple.max(0) + 4) / 8) * 8;
+    snapped.clamp(MIN_MULTIPLE, MAX_MULTIPLE)
+}
+
+/// 归一化 NoobAI 分辨率：8 倍数 + 最短边 ≥256 / 最长边 ≤2048。
+pub fn normalize_noobai_resolution(resolution: &ResolutionParams) -> ResolutionParams {
+    let mut next = resolution.normalized();
+    next.multiple = snap_noobai_multiple(next.multiple);
+    next.clamped_to_side_range(256, 2048)
+}
+
 pub fn normalize_generation_settings(mut settings: GenerationSettings) -> GenerationSettings {
     let defaults = GenerationSettings::default();
     settings.checkpoint = settings.checkpoint.trim().to_owned();
 
-    if settings.width <= 0 {
-        settings.width = defaults.width;
-    }
-    settings.width = clamp_int(settings.width, 256, 2048) / 8 * 8;
-    if settings.width < 256 {
-        settings.width = 256;
-    }
-    if settings.height <= 0 {
-        settings.height = defaults.height;
-    }
-    settings.height = clamp_int(settings.height, 256, 2048) / 8 * 8;
-    if settings.height < 256 {
-        settings.height = 256;
-    }
+    let resolution = match settings.resolution.take() {
+        Some(resolution) => normalize_noobai_resolution(&resolution),
+        None => {
+            if settings.width <= 0 {
+                settings.width = defaults.width;
+            }
+            settings.width = clamp_int(settings.width, 256, 2048) / 8 * 8;
+            if settings.width < 256 {
+                settings.width = 256;
+            }
+            if settings.height <= 0 {
+                settings.height = defaults.height;
+            }
+            settings.height = clamp_int(settings.height, 256, 2048) / 8 * 8;
+            if settings.height < 256 {
+                settings.height = 256;
+            }
+            normalize_noobai_resolution(&ResolutionParams::from_legacy_size(
+                settings.width,
+                settings.height,
+            ))
+        }
+    };
+    let (width, height) = resolution.size();
+    settings.width = width;
+    settings.height = height;
+    settings.resolution = Some(resolution);
 
     if settings.steps <= 0 {
         settings.steps = defaults.steps;

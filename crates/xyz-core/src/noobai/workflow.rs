@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 use crate::exampleimages::query_escape;
 use crate::gojson::go_number_value;
 
-use super::state::{GenImage, GenerationSettings};
+use super::state::{normalize_noobai_resolution, GenImage, GenerationSettings};
 
 pub const GEN_CLIENT_ID: &str = "comfy-studio-noobai";
 
@@ -112,8 +112,30 @@ pub fn build_noobai_workflow(
     let latent_id = node_id.to_string();
     node_id += 1;
     let mut inputs = Map::new();
-    inputs.insert("width".to_owned(), Value::from(settings.width));
-    inputs.insert("height".to_owned(), Value::from(settings.height));
+    if let Some(resolution) = settings
+        .resolution
+        .as_ref()
+        .map(normalize_noobai_resolution)
+    {
+        let resolution_id = node_id.to_string();
+        node_id += 1;
+        let mut resolution_inputs = Map::new();
+        resolution_inputs.insert(
+            "aspect_ratio".to_owned(),
+            Value::String(resolution.aspect_ratio.clone()),
+        );
+        resolution_inputs.insert("megapixels".to_owned(), Value::from(resolution.megapixels));
+        resolution_inputs.insert("multiple".to_owned(), Value::from(resolution.multiple));
+        nodes.insert(
+            resolution_id.clone(),
+            node("ResolutionSelector", resolution_inputs),
+        );
+        inputs.insert("width".to_owned(), link(&resolution_id, 0));
+        inputs.insert("height".to_owned(), link(&resolution_id, 1));
+    } else {
+        inputs.insert("width".to_owned(), Value::from(settings.width));
+        inputs.insert("height".to_owned(), Value::from(settings.height));
+    }
     inputs.insert("batch_size".to_owned(), Value::from(1));
     nodes.insert(latent_id.clone(), node("EmptyLatentImage", inputs));
 
@@ -387,6 +409,7 @@ mod tests {
     fn build_workflow_without_lora() {
         let settings = GenerationSettings {
             checkpoint: "demo.safetensors".to_owned(),
+            resolution: None,
             ..Default::default()
         };
         let wf = build_noobai_workflow(&settings, "1girl, solo", "lowres, bad", 1234);
@@ -417,9 +440,33 @@ mod tests {
     }
 
     #[test]
+    fn build_workflow_resolution_selector() {
+        use super::super::state::normalize_generation_settings;
+        use crate::resolution::{ResolutionParams, RATIO_PHOTO_V};
+        let settings = normalize_generation_settings(GenerationSettings {
+            checkpoint: "demo.safetensors".to_owned(),
+            resolution: Some(ResolutionParams::new(RATIO_PHOTO_V, 0.95, 16)),
+            ..Default::default()
+        });
+        let wf = build_noobai_workflow(&settings, "p", "n", 1);
+        assert_eq!(wf.len(), 8);
+        let selectors = nodes_of(&wf, "ResolutionSelector");
+        assert_eq!(selectors.len(), 1);
+        assert_eq!(selectors[0].inputs["aspect_ratio"], "2:3 (Portrait Photo)");
+        assert_eq!(selectors[0].inputs["megapixels"], serde_json::json!(0.95));
+        assert_eq!(selectors[0].inputs["multiple"], 16);
+        let latent = nodes_of(&wf, "EmptyLatentImage");
+        assert_eq!(latent.len(), 1);
+        assert_eq!(latent[0].inputs["width"], serde_json::json!(["5", 0]));
+        assert_eq!(latent[0].inputs["height"], serde_json::json!(["5", 1]));
+        assert_eq!(latent[0].inputs["batch_size"], 1);
+    }
+
+    #[test]
     fn build_workflow_lora_chain() {
         let settings = GenerationSettings {
             checkpoint: "demo.safetensors".to_owned(),
+            resolution: None,
             loras: vec![
                 super::super::state::LoraRef {
                     name: "a.safetensors".to_owned(),
@@ -458,6 +505,7 @@ mod tests {
     fn build_workflow_hires() {
         let settings = GenerationSettings {
             checkpoint: "demo.safetensors".to_owned(),
+            resolution: None,
             hires_enabled: true,
             ..Default::default()
         };

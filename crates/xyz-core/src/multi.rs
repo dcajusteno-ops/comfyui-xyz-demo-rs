@@ -649,8 +649,18 @@ pub fn round_canvas_mask(mask: &MultiCharacterMask) -> MultiCharacterMask {
 
 impl MultiGenerationParams {
     /// 同步 ResolutionSelector 参数，并把派生尺寸写入多人画布宽高。
+    /// `MultiCharacterEditorNode` 画布上限 2048，超出时降低百万像素直到最长边不超限。
     pub fn ensure_resolution(&mut self) {
         self.base.ensure_resolution();
+        self.sync_resolution_canvas();
+    }
+
+    /// 仅同步已有 ResolutionSelector 参数与多人画布（不把旧字面量宽高迁移成 resolution）。
+    pub fn sync_resolution_canvas(&mut self) {
+        if let Some(resolution) = self.base.resolution.clone() {
+            self.base.resolution = Some(resolution.clamped_to_max_side(2048));
+            self.base.sync_resolution_size();
+        }
         let (width, height) = self.base.resolved_size();
         self.canvas_width = width;
         self.canvas_height = height;
@@ -660,6 +670,26 @@ impl MultiGenerationParams {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ensure_resolution_clamps_canvas_to_2048() {
+        let mut params = MultiGenerationParams::default();
+        params.base.resolution = Some(crate::resolution::ResolutionParams::new(
+            crate::resolution::RATIO_ULTRAWIDE_H,
+            2.0,
+            16,
+        ));
+        params.base.sync_resolution_size();
+        params.ensure_resolution();
+        let resolution = params.base.resolution.as_ref().unwrap();
+        assert!(resolution.megapixels < 2.0);
+        assert!(params.canvas_width.max(params.canvas_height) <= 2048);
+        assert_eq!(
+            (params.canvas_width, params.canvas_height),
+            resolution.size()
+        );
+        assert_eq!((params.base.width, params.base.height), resolution.size());
+    }
 
     #[test]
     fn template_matches_ts_config() {

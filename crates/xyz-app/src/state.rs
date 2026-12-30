@@ -820,7 +820,9 @@ impl AppState {
             return;
         }
         let mut params = self.default_tab.params.clone();
-        params.ensure_resolution();
+        if !self.default_tab.options.resolution_selector_available {
+            params.clear_resolution_keep_size();
+        }
         params.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_default_prompt(&params, &self.wildcards);
         let meta = crate::screens::default::default_job_meta(&params);
@@ -907,7 +909,9 @@ impl AppState {
             return;
         }
         let mut params = self.moss_tab.params.clone();
-        params.base.ensure_resolution();
+        if !self.default_tab.options.resolution_selector_available {
+            params.base.clear_resolution_keep_size();
+        }
         let show_text = self.default_tab.options.show_text_available;
         let prompt = xyz_core::workflow::build_moss_prompt(&params, &self.wildcards, show_text);
         let meta = crate::screens::moss::moss_job_meta(&params);
@@ -1011,7 +1015,9 @@ impl AppState {
         }
         let mut params = self.anima_tab.params.clone();
         anima_screen::normalize_model_stack(&mut params.model_stack, &self.default_tab.options);
-        params.base.ensure_resolution();
+        if !self.default_tab.options.resolution_selector_available {
+            params.base.clear_resolution_keep_size();
+        }
         params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_anima_prompt(
             &params,
@@ -1044,7 +1050,14 @@ impl AppState {
             return;
         }
         let mut params = self.multi_tab.params.clone();
-        params.ensure_resolution();
+        if self.default_tab.options.resolution_selector_available {
+            params.sync_resolution_canvas();
+        } else {
+            let (width, height) = params.base.resolved_size();
+            params.base.clear_resolution_keep_size();
+            params.canvas_width = width;
+            params.canvas_height = height;
+        }
         let prompt = xyz_core::workflow::build_multi_prompt(&params, &self.wildcards);
         let meta = multi_screen::multi_job_meta(&params);
         self.progress = ProgressState {
@@ -1073,7 +1086,14 @@ impl AppState {
             return;
         }
         let mut params = self.multi_tab.params.clone();
-        params.ensure_resolution();
+        if self.default_tab.options.resolution_selector_available {
+            params.sync_resolution_canvas();
+        } else {
+            let (width, height) = params.base.resolved_size();
+            params.base.clear_resolution_keep_size();
+            params.canvas_width = width;
+            params.canvas_height = height;
+        }
         params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_multi_prompt(&params, &self.wildcards);
         let meta = multi_screen::multi_job_meta(&params);
@@ -1103,7 +1123,9 @@ impl AppState {
             return;
         }
         let mut params = self.highres_tab.params.clone();
-        params.base.ensure_resolution();
+        if !self.default_tab.options.resolution_selector_available {
+            params.base.clear_resolution_keep_size();
+        }
         params.base.draw_text = self.normalized_draw_text();
         let prompt = xyz_core::workflow::build_highres_prompt(&params, &self.wildcards);
         let meta = highres_screen::highres_job_meta(&params);
@@ -1132,7 +1154,9 @@ impl AppState {
             return;
         }
         let mut params = self.highres_tab.params.clone();
-        params.base.ensure_resolution();
+        if !self.default_tab.options.resolution_selector_available {
+            params.base.clear_resolution_keep_size();
+        }
         let prompt = xyz_core::workflow::build_highres_prompt(&params, &self.wildcards);
         let meta = highres_screen::highres_job_meta(&params);
         self.progress = ProgressState {
@@ -2246,6 +2270,7 @@ impl AppState {
         let target = self.xyz_tab.target.clone();
         if target == "multi" {
             let mut next = xyz_core::xyz::apply_special_xyz_patch(&self.multi_tab.params, combo);
+            next.sync_resolution_canvas();
             let prompt_append = combo
                 .patch
                 .get("positivePrompt")

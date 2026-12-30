@@ -4,12 +4,18 @@ use egui::{
     Align, Align2, Color32, Context, CornerRadius, Id, Layout, Order, Rect, Sense, Stroke, Ui, Vec2,
 };
 use serde_json::{json, Value};
+use xyz_core::noobai::state::normalize_noobai_resolution;
+use xyz_core::resolution::ResolutionParams;
+use xyz_core::workflow::BaseGenerationParams;
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, ellipsize, modal, modal_actions, rounded_image, rounded_rect,
-    select, text_input, text_width, ButtonKind, ButtonSize, ToastKind, UiCtx,
+    button, button_sized, button_sized_w, checkbox, ellipsize, field, modal, modal_actions,
+    rounded_image, rounded_rect, select, text_input, text_width, ButtonKind, ButtonSize, ToastKind,
+    UiCtx,
 };
+
+use crate::screens::resolution_selector;
 
 use super::{
     level_label, option_level, option_tags, option_zh, spawn_gen_loras, spawn_post, AppState,
@@ -150,6 +156,26 @@ fn set_draft(draft: &mut Value, key: &str, value: Value) {
     if let Some(map) = draft.as_object_mut() {
         map.insert(key.to_owned(), value);
     }
+}
+
+fn draft_resolution_base(draft: &Value) -> BaseGenerationParams {
+    let resolution = draft
+        .get("resolution")
+        .and_then(|value| serde_json::from_value::<ResolutionParams>(value.clone()).ok());
+    let width = d_i64(draft, "width", 832);
+    let height = d_i64(draft, "height", 1216);
+    let mut base = BaseGenerationParams {
+        width,
+        height,
+        resolution,
+        ..BaseGenerationParams::default()
+    };
+    base.ensure_resolution();
+    if let Some(resolution) = base.resolution.clone() {
+        base.resolution = Some(normalize_noobai_resolution(&resolution));
+        base.sync_resolution_size();
+    }
+    base
 }
 
 fn draft_loras(draft: &Value) -> Vec<Value> {
@@ -716,6 +742,7 @@ pub fn gen_settings_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, n
         .get("comfy")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let resolution_available = state.default_tab.options.resolution_selector_available;
     let options_error = state.noobai.gen_options_error.clone();
     let mut save = false;
     let mut cancel = false;
@@ -789,70 +816,76 @@ pub fn gen_settings_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, n
                                 .color(theme.warning()),
                             );
                         }
+                        let mut base = draft_resolution_base(&draft);
+                        let initial_base = base.clone();
+                        let gap = 10.0;
+                        let col_w = ((ui.available_width() - gap) / 2.0).max(140.0);
                         ui.horizontal(|ui| {
-                            let mut width = d_i64(&draft, "width", 832);
-                            let mut height = d_i64(&draft, "height", 1216);
-                            ui.label(
-                                egui::RichText::new("宽度")
-                                    .font(fonts::regular(12.0))
-                                    .color(theme.muted()),
+                            ui.spacing_mut().item_spacing.x = gap;
+                            resolution_selector::aspect_ratio_field(
+                                ui,
+                                &theme,
+                                &mut base,
+                                "noobai-ratio",
+                                col_w,
                             );
-                            if ui
-                                .add(
-                                    egui::DragValue::new(&mut width)
-                                        .range(256..=2048)
-                                        .speed(8.0),
-                                )
-                                .changed()
-                            {
-                                set_draft(&mut draft, "width", json!(width));
-                            }
-                            ui.label(
-                                egui::RichText::new("高度")
-                                    .font(fonts::regular(12.0))
-                                    .color(theme.muted()),
-                            );
-                            if ui
-                                .add(
-                                    egui::DragValue::new(&mut height)
-                                        .range(256..=2048)
-                                        .speed(8.0),
-                                )
-                                .changed()
-                            {
-                                set_draft(&mut draft, "height", json!(height));
-                            }
+                            resolution_selector::megapixels_field(ui, &theme, &mut base, col_w);
                         });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                            for (label, w, h) in [
-                                ("竖版 2:3", 832, 1216),
-                                ("方图", 1024, 1024),
-                                ("横版 3:2", 1216, 832),
-                                ("高清竖版", 1024, 1536),
-                            ] {
-                                let active = d_i64(&draft, "width", 832) == w
-                                    && d_i64(&draft, "height", 1216) == h;
-                                if button_sized(
+                        let mut flip = false;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            resolution_selector::multiple_field(
+                                ui,
+                                &theme,
+                                &mut base,
+                                "noobai-multiple",
+                                col_w,
+                            );
+                            field(ui, &theme, "宽高", |ui| {
+                                if button_sized_w(
                                     ui,
                                     cx,
-                                    if active {
-                                        ButtonKind::Primary
-                                    } else {
-                                        ButtonKind::Secondary
-                                    },
-                                    ButtonSize::Sm,
-                                    label,
-                                    None,
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Md,
+                                    "翻转宽高",
+                                    Some("RefreshCw"),
                                     true,
+                                    col_w,
                                 )
                                 .clicked()
                                 {
-                                    set_draft(&mut draft, "width", json!(w));
-                                    set_draft(&mut draft, "height", json!(h));
+                                    flip = true;
+                                }
+                            });
+                        });
+                        if flip {
+                            resolution_selector::flip_resolution(&mut base);
+                        }
+                        if let Some(resolution) = base.resolution.clone() {
+                            let normalized = normalize_noobai_resolution(&resolution);
+                            if normalized != resolution {
+                                base.resolution = Some(normalized);
+                                base.sync_resolution_size();
+                            }
+                        }
+                        resolution_selector::resolution_hint(
+                            ui,
+                            &theme,
+                            &base,
+                            resolution_available,
+                        );
+                        if base.width != initial_base.width
+                            || base.height != initial_base.height
+                            || base.resolution != initial_base.resolution
+                        {
+                            set_draft(&mut draft, "width", json!(base.width));
+                            set_draft(&mut draft, "height", json!(base.height));
+                            if let Some(resolution) = base.resolution.as_ref() {
+                                if let Ok(value) = serde_json::to_value(resolution) {
+                                    set_draft(&mut draft, "resolution", value);
                                 }
                             }
-                        });
+                        }
                     });
                     // 采样
                     gen_card(ui, &theme, "采样", |ui| {

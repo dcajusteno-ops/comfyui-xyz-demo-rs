@@ -5,8 +5,8 @@
 
 use egui::Ui;
 use xyz_core::resolution::{
-    compute_size, ratio_label_zh, size_table, ASPECT_RATIOS, MAX_MEGAPIXELS, MAX_MULTIPLE,
-    MIN_MEGAPIXELS, MIN_MULTIPLE,
+    canonical_aspect_ratio, compute_size, ratio_label_zh, size_table, ASPECT_RATIOS,
+    MAX_MEGAPIXELS, MAX_MULTIPLE, MIN_MEGAPIXELS, MIN_MULTIPLE,
 };
 use xyz_core::workflow::BaseGenerationParams;
 use xyz_ui::fonts;
@@ -38,9 +38,19 @@ pub fn aspect_ratio_field(
         let labels: Vec<String> = ASPECT_RATIOS
             .iter()
             .map(|(label, _, _)| {
-                let (w, h) = compute_size(label, resolution.megapixels, resolution.multiple)
-                    .unwrap_or((0, 0));
-                format!("{} · {w}×{h}", ratio_label_zh(label))
+                if width < 120.0 {
+                    ratio_label_zh(label)
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .to_owned()
+                } else if width < 150.0 {
+                    ratio_label_zh(label).to_owned()
+                } else {
+                    let (w, h) = compute_size(label, resolution.megapixels, resolution.multiple)
+                        .unwrap_or((0, 0));
+                    format!("{} · {w}×{h}", ratio_label_zh(label))
+                }
             })
             .collect();
         let opts: Vec<(String, &str)> = ASPECT_RATIOS
@@ -112,7 +122,7 @@ pub fn multiple_field(
         let labels: Vec<String> = values
             .iter()
             .map(|m| {
-                if *m == 16 {
+                if *m == 16 && width >= 140.0 {
                     "16（默认）".to_owned()
                 } else {
                     m.to_string()
@@ -144,7 +154,7 @@ pub fn resolution_hint(ui: &mut Ui, theme: &Theme, base: &BaseGenerationParams, 
     if !available {
         ui.label(
             egui::RichText::new(
-                "本机 ComfyUI 缺少 ResolutionSelector 节点，生成会失败（请更新 ComfyUI 后重启）",
+                "本机 ComfyUI 缺少 ResolutionSelector 节点，提交时会按当前尺寸回退旧宽高路径（建议更新 ComfyUI 后重启）",
             )
             .font(fonts::regular(12.0))
             .color(theme.warning()),
@@ -174,6 +184,22 @@ pub fn resolution_hint(ui: &mut Ui, theme: &Theme, base: &BaseGenerationParams, 
     .on_hover_text(format!(
         "由 ComfyUI ResolutionSelector 节点计算（8 档比例，倍数 8–128 步进 4）\n当前百万像素下的各比例尺寸：\n{table}"
     ));
+}
+
+/// 直接设置宽高比（保留当前百万像素与倍数；画幅快捷按钮用）。
+pub fn set_aspect_ratio(base: &mut BaseGenerationParams, aspect_ratio: &str) -> bool {
+    ensure(base);
+    let normalized = canonical_aspect_ratio(aspect_ratio);
+    let Some(resolution) = base.resolution.as_mut() else {
+        return false;
+    };
+    if resolution.aspect_ratio == normalized {
+        return false;
+    }
+    resolution.aspect_ratio = normalized;
+    resolution.normalize();
+    base.sync_resolution_size();
+    true
 }
 
 /// 宽高互换（同步派生尺寸；1:1 / 21:9 无对应竖版时保持原样并返回 false）。

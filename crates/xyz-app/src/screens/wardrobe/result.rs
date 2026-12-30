@@ -7,6 +7,7 @@ use xyz_core::anima::{
     anima_preset_labels, anima_stage_preset, match_anima_preset, AnimaStageToggles,
     ANIMA_STAGE_META,
 };
+use xyz_core::resolution::{canonical_aspect_ratio, compute_size};
 use xyz_core::wardrobe::skin_moisture::{
     skin_moisture_all_tags, skin_moisture_ban_set, skin_moisture_group_options,
     skin_moisture_items, skin_moisture_only_tags_from_set,
@@ -15,11 +16,12 @@ use xyz_core::workflow::LoraSelection;
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, divider, field, modal, modal_actions, muted_label,
-    number_input, pill, rounded_image, rounded_rect, select, text_area, text_input, ButtonKind,
-    ButtonSize, UiCtx,
+    button, button_sized, button_sized_w, checkbox, divider, field, modal, modal_actions,
+    muted_label, number_input, pill, rounded_image, rounded_rect, select, text_area, text_input,
+    ButtonKind, ButtonSize, UiCtx,
 };
 
+use crate::screens::resolution_selector;
 use crate::screens::wardrobe::persist::{
     build_wardrobe_prompt, count_tags, parse_triggers, to_apply_text, wardrobe_trigger_words,
     WARDROBE_CONTINUOUS_MAX, WARDROBE_DRY_SKIN_GROUPS,
@@ -30,38 +32,7 @@ use crate::tabs::TabId;
 
 type DryPatch = Box<dyn FnOnce(&mut crate::screens::wardrobe::persist::WardrobeDrySkinState)>;
 
-const FRAME_RATIOS: [(&str, i64, i64); 5] = [
-    ("9:16", 720, 1280),
-    ("3:4", 864, 1152),
-    ("1:1", 1024, 1024),
-    ("16:9", 1280, 720),
-    ("4:3", 1152, 864),
-];
-
-const RESOLUTION_PRESETS: [(&str, i64, i64); 14] = [
-    ("512x768", 512, 768),
-    ("768x1024", 768, 1024),
-    ("832x1216", 832, 1216),
-    ("1024x1024", 1024, 1024),
-    ("1024x1344 (最推荐)", 1024, 1344),
-    ("1344x1024 (最推荐-翻转)", 1344, 1024),
-    ("1024x1280 (很好)", 1024, 1280),
-    ("1280x1024 (很好-翻转)", 1280, 1024),
-    ("960x1280 (推荐)", 960, 1280),
-    ("1280x960 (推荐-翻转)", 1280, 960),
-    ("1024x1216 (安全)", 1024, 1216),
-    ("1216x1024 (安全-翻转)", 1216, 1024),
-    ("1024x1536", 1024, 1536),
-    ("1536x1024", 1536, 1024),
-];
-
-fn find_resolution_preset(width: i64, height: i64) -> String {
-    RESOLUTION_PRESETS
-        .iter()
-        .find(|(_, w, h)| *w == width && *h == height)
-        .map(|(label, _, _)| (*label).to_owned())
-        .unwrap_or_else(|| "custom".to_owned())
-}
+const FRAME_RATIOS: [&str; 5] = ["9:16", "3:4", "1:1", "16:9", "4:3"];
 
 pub fn result_panel(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
@@ -1029,7 +1000,9 @@ pub fn generation_settings_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppS
                     // 模型栈
                     section_head(ui, &theme, "模型栈", "UNet / CLIP / VAE");
                     let gap = 10.0;
-                    let col_w = ((ui.available_width() - gap) / 2.0).max(140.0);
+                    let full_w = ui.available_width();
+                    let half_w = ((full_w - gap) / 2.0).max(140.0);
+                    let col_w = ((full_w - gap * 2.0) / 3.0).max(120.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         field(ui, &theme, "UNet 模型", |ui| {
@@ -1039,7 +1012,7 @@ pub fn generation_settings_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppS
                                 "wd-unet",
                                 &mut params.model_stack.unet_name,
                                 &options.unets,
-                                col_w,
+                                half_w,
                             ) {
                                 changed = true;
                             }
@@ -1051,7 +1024,7 @@ pub fn generation_settings_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppS
                                 "wd-clip",
                                 &mut params.model_stack.clip_name,
                                 &options.clips,
-                                col_w,
+                                half_w,
                             ) {
                                 changed = true;
                             }
@@ -1066,7 +1039,7 @@ pub fn generation_settings_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppS
                                 "wd-clip-type",
                                 &mut params.model_stack.clip_type,
                                 &options.clip_types,
-                                col_w,
+                                half_w,
                             ) {
                                 changed = true;
                             }
@@ -1078,7 +1051,7 @@ pub fn generation_settings_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppS
                                 "wd-vae",
                                 &mut params.model_stack.vae_name,
                                 &options.vaes,
-                                col_w,
+                                half_w,
                             ) {
                                 changed = true;
                             }
@@ -1087,67 +1060,89 @@ pub fn generation_settings_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppS
                     ui.add_space(6.0);
                     // 尺寸与采样
                     section_head(ui, &theme, "尺寸与采样", "画幅 / 分辨率 / 步数 / CFG / seed");
+                    if params.base.ensure_resolution() {
+                        changed = true;
+                    }
+                    let current_resolution = params.base.resolution.as_ref().map(|r| r.normalized());
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                         muted_label(ui, &theme, "画幅");
-                        for (label, w, h) in FRAME_RATIOS {
-                            let on = params.base.width == w && params.base.height == h;
+                        for label in FRAME_RATIOS {
+                            let ratio = canonical_aspect_ratio(label);
+                            let on = current_resolution
+                                .as_ref()
+                                .is_some_and(|r| r.aspect_ratio == ratio);
+                            let (w, h) = current_resolution
+                                .as_ref()
+                                .and_then(|r| compute_size(&ratio, r.megapixels, r.multiple))
+                                .unwrap_or((0, 0));
                             if pill(ui, &theme, label, on)
                                 .on_hover_text(format!("{label} · {w}×{h}"))
                                 .clicked()
+                                && resolution_selector::set_aspect_ratio(&mut params.base, label)
                             {
-                                params.base.width = w;
-                                params.base.height = h;
                                 changed = true;
                             }
                         }
                     });
-                    let mut preset_label =
-                        find_resolution_preset(params.base.width, params.base.height);
-                    let mut preset_opts: Vec<(String, String)> = RESOLUTION_PRESETS
-                        .iter()
-                        .map(|(label, _, _)| ((*label).to_owned(), (*label).to_owned()))
-                        .collect();
-                    preset_opts.push(("custom".to_owned(), "自定义".to_owned()));
-                    let pairs: Vec<(String, &str)> = preset_opts
-                        .iter()
-                        .map(|(v, l)| (v.clone(), l.as_str()))
-                        .collect();
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
-                        field(ui, &theme, "宽高预设", |ui| {
-                            if select(
+                        if resolution_selector::aspect_ratio_field(
+                            ui,
+                            &theme,
+                            &mut params.base,
+                            "wd-ratio",
+                            half_w,
+                        ) {
+                            changed = true;
+                        }
+                        if resolution_selector::megapixels_field(
+                            ui,
+                            &theme,
+                            &mut params.base,
+                            half_w,
+                        ) {
+                            changed = true;
+                        }
+                    });
+                    let mut flip = false;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        if resolution_selector::multiple_field(
+                            ui,
+                            &theme,
+                            &mut params.base,
+                            "wd-multiple",
+                            half_w,
+                        ) {
+                            changed = true;
+                        }
+                        field(ui, &theme, "宽高", |ui| {
+                            if button_sized_w(
                                 ui,
-                                &theme,
-                                "wd-res-preset",
-                                &mut preset_label,
-                                &pairs,
-                                col_w,
-                            ) {
-                                if let Some((_, w, h)) =
-                                    RESOLUTION_PRESETS.iter().find(|(l, _, _)| *l == preset_label)
-                                {
-                                    params.base.width = *w;
-                                    params.base.height = *h;
-                                    changed = true;
-                                }
-                            }
-                        });
-                        field(ui, &theme, "宽", |ui| {
-                            if number_input(ui, &theme, &mut params.base.width, 16..=4096, col_w)
-                                .changed()
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Md,
+                                "翻转宽高",
+                                Some("RefreshCw"),
+                                true,
+                                half_w,
+                            )
+                            .clicked()
                             {
-                                changed = true;
-                            }
-                        });
-                        field(ui, &theme, "高", |ui| {
-                            if number_input(ui, &theme, &mut params.base.height, 16..=4096, col_w)
-                                .changed()
-                            {
-                                changed = true;
+                                flip = true;
                             }
                         });
                     });
+                    if flip && resolution_selector::flip_resolution(&mut params.base) {
+                        changed = true;
+                    }
+                    resolution_selector::resolution_hint(
+                        ui,
+                        &theme,
+                        &params.base,
+                        options.resolution_selector_available,
+                    );
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         field(ui, &theme, "Steps", |ui| {

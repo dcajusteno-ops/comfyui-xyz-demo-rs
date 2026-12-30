@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::anima::{AnimaGenerationParams, ANIMA_STAGE_META};
 use crate::multi::MultiGenerationParams;
+use crate::resolution::ResolutionParams;
 use crate::workflow::{
     build_anima_prompt, build_default_prompt, build_highres_prompt, build_multi_prompt, AnimaCaps,
     BaseGenerationParams, ComfyPrompt, HighresParams,
@@ -90,12 +91,13 @@ fn round_axis_number(value: f64) -> f64 {
     (value * 100000.0).round() / 100000.0
 }
 
-const NUMERIC_FIELDS: [&str; 24] = [
+const NUMERIC_FIELDS: [&str; 25] = [
     "seed",
     "steps",
     "cfg",
     "width",
     "height",
+    "resolutionMegapixels",
     "denoise",
     "animaHiresPrePercent",
     "animaHiresPostPercent",
@@ -138,6 +140,9 @@ pub fn is_boolean_field(field: &str) -> bool {
 pub fn axis_value_placeholder(field: &str) -> Option<&'static str> {
     if is_library_model_field(field) {
         return Some("模型名{1..4}、模型名*、1..6 或文件名");
+    }
+    if field == "resolutionAspect" {
+        return Some("2:3 (Portrait Photo), 3:4 (Portrait Standard)");
     }
     if is_numeric_field(field) {
         return Some("0.3, 0.5, 0.4..1.0 或 0.4..1.0..0.2");
@@ -400,7 +405,7 @@ pub struct XyzLoraRef {
     pub display_name: Option<String>,
 }
 
-const NESTED_PATCH_KEYS: [&str; 4] = ["stages", "hires", "refine", "img2img"];
+const NESTED_PATCH_KEYS: [&str; 5] = ["stages", "hires", "refine", "img2img", "resolution"];
 
 const TRUTHY_AXIS_VALUES: [&str; 6] = ["true", "1", "on", "yes", "开", "是"];
 
@@ -509,6 +514,16 @@ fn field_patch(field: &str, value: &XyzValue) -> Map<String, Value> {
         "animaRefineSteps" => return nested("refine", "steps", parse_value(field, value)),
         "animaRefineCfg" => return nested("refine", "cfg", parse_value(field, value)),
         "animaRefineDenoise" => return nested("refine", "denoise", parse_value(field, value)),
+        "resolutionAspect" => {
+            return nested(
+                "resolution",
+                "aspectRatio",
+                Value::String(value.as_string()),
+            )
+        }
+        "resolutionMegapixels" => {
+            return nested("resolution", "megapixels", parse_value(field, value))
+        }
         "drawTextText" => {
             let mut inner = Map::new();
             inner.insert("text".to_owned(), Value::String(value.as_string()));
@@ -559,6 +574,17 @@ fn merge_nested(target: &mut Map<String, Value>, key: &str, value: &Value) {
 fn merge_patch(patch: &Map<String, Value>, fp: &Map<String, Value>) -> Map<String, Value> {
     let mut next = patch.clone();
     for (key, value) in fp {
+        if NESTED_PATCH_KEYS.contains(&key.as_str()) {
+            if let (Some(Value::Object(current)), Value::Object(incoming)) = (next.get(key), value)
+            {
+                let mut merged = current.clone();
+                for (k, v) in incoming {
+                    merged.insert(k.clone(), v.clone());
+                }
+                next.insert(key.clone(), Value::Object(merged));
+                continue;
+            }
+        }
         next.insert(key.clone(), value.clone());
     }
     if let (Some(Value::Array(a)), Some(Value::Array(b))) = (patch.get("loras"), fp.get("loras")) {
@@ -724,9 +750,48 @@ pub fn apply_xyz_patch(params: &Value, patch: &Map<String, Value>) -> Value {
         };
         next.insert("drawText".to_owned(), merged);
     }
+    if (flat.contains_key("width") || flat.contains_key("height"))
+        && !nested.contains_key("resolution")
+    {
+        next.remove("resolution");
+    }
     for (key, value) in &nested {
-        if params.get(key).is_some_and(Value::is_object) {
+        if key == "resolution" {
+            let existing = match params.get("resolution") {
+                Some(Value::Object(current)) => Some(current.clone()),
+                _ => params
+                    .get("width")
+                    .and_then(Value::as_i64)
+                    .zip(params.get("height").and_then(Value::as_i64))
+                    .and_then(|(width, height)| {
+                        serde_json::to_value(ResolutionParams::from_legacy_size(width, height))
+                            .ok()
+                            .and_then(|value| value.as_object().cloned())
+                    }),
+            };
+            let merged = match (existing, value) {
+                (Some(mut current), Value::Object(incoming)) => {
+                    for (k, v) in incoming {
+                        current.insert(k.clone(), v.clone());
+                    }
+                    Value::Object(current)
+                }
+                _ => value.clone(),
+            };
+            next.insert(key.clone(), merged);
+        } else if params.get(key).is_some_and(Value::is_object) {
             merge_nested(&mut next, key, value);
+        }
+    }
+    if let Some(resolution_value) = next.get("resolution").cloned() {
+        if let Ok(mut resolution) = serde_json::from_value::<ResolutionParams>(resolution_value) {
+            resolution.normalize();
+            let (width, height) = resolution.size();
+            next.insert("width".to_owned(), Value::from(width));
+            next.insert("height".to_owned(), Value::from(height));
+            if let Ok(value) = serde_json::to_value(&resolution) {
+                next.insert("resolution".to_owned(), value);
+            }
         }
     }
     Value::Object(next)
@@ -903,6 +968,8 @@ pub fn field_label(field: &str, loras: &[XyzLoraRef]) -> String {
         "cfg" => "CFG",
         "width" => "宽",
         "height" => "高",
+        "resolutionAspect" => "宽高比",
+        "resolutionMegapixels" => "百万像素",
         "samplerName" => "采样器",
         "scheduler" => "调度器",
         "denoise" => "重绘",
@@ -952,6 +1019,8 @@ pub fn xyz_fields(target: &str, loras_count: usize) -> Vec<String> {
         "cfg",
         "width",
         "height",
+        "resolutionAspect",
+        "resolutionMegapixels",
         "samplerName",
         "scheduler",
         "denoise",
@@ -1056,8 +1125,12 @@ pub fn xyz_presets(
         XyzPreset {
             label: "尺寸".to_owned(),
             axes: vec![
-                XyzAxis::new(true, "width", "768,1024"),
-                XyzAxis::new(true, "height", "1024,1536"),
+                XyzAxis::new(
+                    true,
+                    "resolutionAspect",
+                    "1:1 (Square),3:4 (Portrait Standard)",
+                ),
+                XyzAxis::new(true, "resolutionMegapixels", "1,1.5"),
                 XyzAxis::new(false, "seed", "1,2"),
             ],
         },
@@ -1189,13 +1262,13 @@ pub fn build_xyz_prompt(
         return build_anima_prompt(&patched, &wildcards, caps);
     }
     if target == "multi" {
-        let patched = apply_special_xyz_patch(multi_params, combo);
+        let mut patched = apply_special_xyz_patch(multi_params, combo);
+        patched.sync_resolution_canvas();
         let prompt_append = combo
             .patch
             .get("positivePrompt")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let mut patched = patched;
         if !prompt_append.is_empty() {
             let joined: Vec<&str> = [multi_params.global_prompt.as_str(), prompt_append]
                 .into_iter()
@@ -1521,8 +1594,97 @@ mod tests {
     }
 
     #[test]
+    fn resolution_axes_patch_and_sync_size() {
+        let mut params = base_params();
+        params.resolution = Some(ResolutionParams::new("2:3 (Portrait Photo)", 0.95, 16));
+        params.sync_resolution_size();
+        let combos = build_xyz_combinations(
+            &[
+                XyzAxis::new(true, "resolutionAspect", "3:4 (Portrait Standard)"),
+                XyzAxis::new(true, "resolutionMegapixels", "0.5,1"),
+            ],
+            &[],
+            None,
+            &[],
+        );
+        assert_eq!(combos.len(), 2);
+        assert_eq!(
+            Value::Object(combos[0].patch.clone()),
+            json!({
+                "resolution": {
+                    "aspectRatio": "3:4 (Portrait Standard)",
+                    "megapixels": 0.5
+                }
+            })
+        );
+        let patched = apply_special_xyz_patch(&params, &combos[0]);
+        let res = patched.resolution.as_ref().unwrap();
+        assert_eq!(res.aspect_ratio, "3:4 (Portrait Standard)");
+        assert_eq!(res.megapixels, 0.5);
+        assert_eq!(res.multiple, 16);
+        assert_eq!((patched.width, patched.height), (624, 832));
+        assert_eq!((patched.width, patched.height), res.size());
+        let patched = apply_special_xyz_patch(&params, &combos[1]);
+        let res = patched.resolution.as_ref().unwrap();
+        assert_eq!(res.megapixels, 1.0);
+        assert_eq!((patched.width, patched.height), (880, 1184));
+
+        let aspect_only = build_xyz_combinations(
+            &[XyzAxis::new(true, "resolutionAspect", "3:4")],
+            &[],
+            None,
+            &[],
+        );
+        let patched = apply_special_xyz_patch(&params, &aspect_only[0]);
+        let res = patched.resolution.as_ref().unwrap();
+        assert_eq!(res.aspect_ratio, "3:4 (Portrait Standard)");
+        assert_eq!(res.megapixels, 0.95);
+        assert_eq!((patched.width, patched.height), res.size());
+
+        let prompt = build_xyz_prompt(
+            &aspect_only[0],
+            "default",
+            &params,
+            &MultiGenerationParams::default(),
+            &HighresParams::default(),
+            &AnimaGenerationParams::default(),
+            AnimaCaps::default(),
+        );
+        let selector = prompt
+            .values()
+            .find(|node| node.class_type == "ResolutionSelector")
+            .expect("resolution selector");
+        assert_eq!(
+            selector.inputs["aspect_ratio"],
+            json!("3:4 (Portrait Standard)")
+        );
+        assert_eq!(selector.inputs["megapixels"], json!(0.95));
+        assert_eq!(selector.inputs["multiple"], json!(16));
+
+        let legacy = build_xyz_combinations(
+            &[
+                XyzAxis::new(true, "width", "768"),
+                XyzAxis::new(true, "height", "1024"),
+            ],
+            &[],
+            None,
+            &[],
+        );
+        let patched = apply_special_xyz_patch(&params, &legacy[0]);
+        assert!(patched.resolution.is_none());
+        assert_eq!((patched.width, patched.height), (768, 1024));
+
+        let derived = apply_special_xyz_patch(&base_params(), &aspect_only[0]);
+        let res = derived.resolution.as_ref().unwrap();
+        assert_eq!(res.aspect_ratio, "3:4 (Portrait Standard)");
+        assert_eq!((derived.width, derived.height), res.size());
+    }
+
+    #[test]
     fn uses_chinese_labels_for_ui_previews() {
         assert_eq!(field_label("width", &[]), "宽");
+        assert_eq!(field_label("resolutionAspect", &[]), "宽高比");
+        assert_eq!(field_label("resolutionMegapixels", &[]), "百万像素");
         assert_eq!(field_label("loraStrength_0", &[]), "LoRA 1 强度");
         assert_eq!(field_label("positiveAppend", &[]), "正向追加");
         assert_eq!(
@@ -1849,7 +2011,12 @@ mod tests {
         assert_eq!(anima_presets[8].axes[0].field, "loraName_0");
         assert_eq!(anima_presets[4].axes[0].values, "euler");
 
+        assert_eq!(presets[3].axes[0].field, "resolutionAspect");
+        assert_eq!(presets[3].axes[1].field, "resolutionMegapixels");
+
         let fields = xyz_fields("anima", 1);
+        assert!(fields.contains(&"resolutionAspect".to_owned()));
+        assert!(fields.contains(&"resolutionMegapixels".to_owned()));
         assert!(fields.contains(&"loraName_0".to_owned()));
         assert!(fields.contains(&"loraStrength_0".to_owned()));
         assert!(fields.contains(&"animaStage_handDetailer".to_owned()));

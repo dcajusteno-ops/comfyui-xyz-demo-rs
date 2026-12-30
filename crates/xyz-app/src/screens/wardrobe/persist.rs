@@ -416,6 +416,7 @@ pub fn default_wardrobe_generation_params(anima: &AnimaGenerationParams) -> Anim
     params.base.prompt_blocks = None;
     params.base.tipo = None;
     params.base.filename_prefix = WARDROBE_OUTPUT_PREFIX.to_owned();
+    params.base.ensure_resolution();
     params
 }
 
@@ -1569,6 +1570,18 @@ pub fn normalize_wardrobe_generation_with(
     params.model_stack.vae_name = vae;
     params.base.width = clamp_int(num("width"), 16.0, 4096.0, params.base.width);
     params.base.height = clamp_int(num("height"), 16.0, 4096.0, params.base.height);
+    let has_raw_resolution = stored
+        .and_then(|value| value.get("params"))
+        .and_then(|params| params.get("resolution"))
+        .is_some_and(Value::is_object);
+    if !has_raw_resolution {
+        params.base.resolution = None;
+    }
+    params.base.ensure_resolution();
+    if let Some(resolution) = params.base.resolution.clone() {
+        params.base.resolution = Some(resolution.clamped_to_max_side(4096));
+    }
+    params.base.sync_resolution_size();
     params.base.steps = clamp_int(num("steps"), 1.0, 150.0, params.base.steps);
     params.base.cfg = clamp_number(num("cfg"), 0.0, 30.0, params.base.cfg);
     params.base.seed = clamp_int(num("seed"), 0.0, 2_147_483_647.0, params.base.seed as i64) as f64;
@@ -2018,7 +2031,12 @@ mod tests {
             normalize_wardrobe_generation_with(Some(&stored), &WardrobeGenerationState::default());
         assert_eq!(state.params.base.positive_prompt, "");
         assert_eq!(state.params.base.negative_prompt, "bad hands");
-        assert_eq!(state.params.base.width, 4096);
+        let resolution = state.params.base.resolution.as_ref().unwrap();
+        assert_eq!(
+            (state.params.base.width, state.params.base.height),
+            resolution.size()
+        );
+        assert!(state.params.base.width.max(state.params.base.height) <= 4096);
         assert_eq!(state.params.base.steps, 1);
         assert_eq!(state.params.base.cfg, 30.0);
         assert_eq!(state.params.base.batch_size, 1);
@@ -2031,6 +2049,39 @@ mod tests {
         assert!(!state.auto_trigger);
         assert_eq!(state.manual_triggers, vec!["m"]);
         assert_eq!(state.continuous_count, 20);
+    }
+
+    #[test]
+    fn normalize_generation_migrates_and_clamps_resolution() {
+        let defaults = WardrobeGenerationState::default();
+        let default_res = defaults.params.base.resolution.as_ref().unwrap();
+        assert_eq!(
+            (defaults.params.base.width, defaults.params.base.height),
+            default_res.size()
+        );
+        assert_eq!(
+            (defaults.params.base.width, defaults.params.base.height),
+            (1024, 1536)
+        );
+
+        let stored = json!({"params": {"width": 832, "height": 1216}});
+        let state = normalize_wardrobe_generation_with(Some(&stored), &defaults);
+        let res = state.params.base.resolution.as_ref().unwrap();
+        assert_eq!(res.aspect_ratio, xyz_core::resolution::RATIO_PHOTO_V);
+        assert_eq!(
+            (state.params.base.width, state.params.base.height),
+            (816, 1216)
+        );
+
+        let stored = json!({"params": {"resolution": {"aspectRatio": "2:3 (Portrait Photo)", "megapixels": 16.0, "multiple": 16}}});
+        let state = normalize_wardrobe_generation_with(Some(&stored), &defaults);
+        let res = state.params.base.resolution.as_ref().unwrap();
+        assert!(res.megapixels < 16.0);
+        assert!(state.params.base.width.max(state.params.base.height) <= 4096);
+        assert_eq!(
+            (state.params.base.width, state.params.base.height),
+            res.size()
+        );
     }
 
     #[test]

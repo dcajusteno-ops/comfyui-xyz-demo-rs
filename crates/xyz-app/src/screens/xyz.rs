@@ -180,7 +180,8 @@ pub fn xyz_job_meta(
         let patched = xyz_core::xyz::apply_special_xyz_patch(anima_params, combo);
         crate::screens::anima::anima_job_meta(&patched)
     } else if target == "multi" {
-        let patched = xyz_core::xyz::apply_special_xyz_patch(multi_params, combo);
+        let mut patched = xyz_core::xyz::apply_special_xyz_patch(multi_params, combo);
+        patched.sync_resolution_canvas();
         crate::screens::multi::multi_job_meta(&patched)
     } else if target == "highres" {
         let patched = xyz_core::xyz::apply_special_xyz_patch(highres_params, combo);

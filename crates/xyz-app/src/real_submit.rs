@@ -1350,6 +1350,228 @@ fn real_submit_default_tipo() {
     );
 }
 
+fn assert_dataset_preview_dimensions(harness: &Harness, label: &str, want: (usize, usize)) {
+    let items: Vec<_> = harness
+        .state
+        .dataset_tab
+        .run
+        .items
+        .iter()
+        .filter(|item| item.status == xyz_core::dataset::DatasetItemStatus::Success)
+        .collect();
+    assert_eq!(items.len(), 3, "{label} 成功条目数不对");
+    for item in items {
+        assert!(
+            !item.files.is_empty(),
+            "{label} 条目 {} 没有文件",
+            item.index
+        );
+        for file in &item.files {
+            let mut path = format!(
+                "/comfy/api/view?filename={}&type={}",
+                xyz_core::exampleimages::query_escape(&file.filename),
+                xyz_core::exampleimages::query_escape(file.kind.as_deref().unwrap_or("output"))
+            );
+            if let Some(subfolder) = file.subfolder.as_deref().filter(|s| !s.is_empty()) {
+                path.push_str(&format!(
+                    "&subfolder={}",
+                    xyz_core::exampleimages::query_escape(subfolder)
+                ));
+            }
+            let (width, height) = harness
+                .verify_image(&path)
+                .unwrap_or_else(|err| panic!("{label} 输出图不可读 {path}: {err}"));
+            assert_eq!((width, height), want, "{label} 输出尺寸");
+            eprintln!(
+                "[{label}] #{} {} -> {width}x{height}",
+                item.index, file.filename
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+fn real_submit_s3_25_resolution_entries() {
+    let mut harness = Harness::new();
+    let options = harness.state.default_tab.options.checkpoints.clone();
+
+    // 数据集 Anima：3:4 / 0.25MP / 16 -> 448x592
+    {
+        let cfg = &mut harness.state.dataset_tab.params;
+        cfg.mode = "anima".to_owned();
+        cfg.reference.enabled = false;
+        cfg.anima.stages = xyz_core::dataset::dataset_anima_stages();
+        cfg.anima.base.steps = 6;
+        assert_eq!(
+            set_resolution(&mut cfg.anima.base, "3:4 (Portrait Standard)", 0.25, 16),
+            (448, 592)
+        );
+        assert_eq!(
+            set_resolution(&mut cfg.sdxl.base, "3:4 (Portrait Standard)", 0.25, 16),
+            (448, 592)
+        );
+        cfg.sdxl.base.steps = 6;
+        ensure_checkpoint(&mut cfg.sdxl.base.checkpoint, &options);
+        cfg.sdxl.enable_upscale = false;
+        cfg.sdxl.enable_segs_detailer = false;
+        cfg.sdxl.enable_hand_detailer = false;
+        cfg.sdxl.enable_face_detailer = false;
+        cfg.sdxl.enable_eyes_detailer = false;
+        cfg.sdxl.enable_nsfw_detailer = false;
+        harness.state.dataset_tab.run = xyz_core::dataset::DatasetRunState::default();
+    }
+    harness
+        .state
+        .dataset_start(&harness.ctx, DatasetStartMode::Preview);
+    let ok = harness.pump(Duration::from_secs(900), |state| {
+        !state.dataset_tab.queue.active && !state.progress.running
+    });
+    assert!(
+        ok && harness.state.dataset_tab.queue.failed == 0,
+        "数据集 Anima 超时或失败：done={} failed={} toasts={:?}",
+        harness.state.dataset_tab.queue.done,
+        harness.state.dataset_tab.queue.failed,
+        harness.toast_messages()
+    );
+    assert_dataset_preview_dimensions(&harness, "数据集 Anima", (448, 592));
+
+    // 数据集 SDXL：3:4 / 0.25MP / 16 -> 448x592
+    {
+        let cfg = &mut harness.state.dataset_tab.params;
+        cfg.mode = "sdxl".to_owned();
+        harness.state.dataset_tab.run = xyz_core::dataset::DatasetRunState::default();
+    }
+    harness
+        .state
+        .dataset_start(&harness.ctx, DatasetStartMode::Preview);
+    let ok = harness.pump(Duration::from_secs(900), |state| {
+        !state.dataset_tab.queue.active && !state.progress.running
+    });
+    assert!(
+        ok && harness.state.dataset_tab.queue.failed == 0,
+        "数据集 SDXL 超时或失败：done={} failed={} toasts={:?}",
+        harness.state.dataset_tab.queue.done,
+        harness.state.dataset_tab.queue.failed,
+        harness.toast_messages()
+    );
+    assert_dataset_preview_dimensions(&harness, "数据集 SDXL", (448, 592));
+
+    // 造型台：3:4 / 0.25MP / 16 -> 448x592
+    prepare_wardrobe(&mut harness);
+    {
+        let g = &mut harness.state.wardrobe.generation;
+        g.params.base.steps = 6;
+        assert_eq!(
+            set_resolution(&mut g.params.base, "3:4 (Portrait Standard)", 0.25, 16),
+            (448, 592)
+        );
+    }
+    let before = harness.state.results.len();
+    let now = harness.now();
+    harness.state.wardrobe_generate(&harness.ctx, now);
+    assert!(
+        harness.state.wardrobe.generating,
+        "造型台未启动：toasts={:?}",
+        harness.toast_titles()
+    );
+    let ok = harness.pump(Duration::from_secs(300), |state| {
+        !state.wardrobe.generating && !state.wardrobe.loop_running && !state.progress.running
+    });
+    assert!(
+        ok && harness.state.results.len() > before,
+        "造型台超时或失败：toasts={:?}",
+        harness.toast_messages()
+    );
+    let result = harness.state.results[0].clone();
+    assert_result_images(&harness, &result, "造型台分辨率");
+    let (w, h) = harness
+        .verify_image(&result.images[0].path)
+        .expect("读取造型台输出");
+    assert_eq!((w, h), (448, 592), "造型台输出尺寸");
+    eprintln!("[造型台分辨率] {w}x{h}");
+
+    // XYZ 新尺寸轴：3:4@0.25MP -> 448x592，1:1@0.25MP -> 512x512
+    {
+        let params = &mut harness.state.default_tab.params;
+        params.positive_prompt = TEST_PROMPT.to_owned();
+        params.steps = 6;
+        assert_eq!(
+            set_resolution(params, "3:4 (Portrait Standard)", 0.25, 16),
+            (448, 592)
+        );
+        harness.state.xyz_tab.target = "default".to_owned();
+        harness.state.xyz_tab.axes = vec![
+            xyz_core::xyz::XyzAxis::new(
+                true,
+                "resolutionAspect",
+                "3:4 (Portrait Standard),1:1 (Square)",
+            ),
+            xyz_core::xyz::XyzAxis::new(true, "resolutionMegapixels", "0.25"),
+        ];
+        harness.state.xyz_tab.excluded.clear();
+    }
+    harness.state.start_xyz_queue(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(600), |state| {
+        !state.xyz_queue.active && !state.progress.running
+    });
+    assert!(
+        ok,
+        "XYZ 分辨率轴超时：done={} total={} label={} toasts={:?}",
+        harness.state.xyz_queue.done,
+        harness.state.xyz_queue.total,
+        harness.state.progress.label,
+        harness.toast_messages()
+    );
+    assert_eq!(harness.state.xyz_tab.results.len(), 2);
+    for (index, want) in [(0usize, (448usize, 592usize)), (1, (512, 512))] {
+        let item = &harness.state.xyz_tab.results[index];
+        assert_eq!(
+            item.status,
+            XyzStatus::Success,
+            "XYZ 分辨率组合失败：{item:?}"
+        );
+        let result = item.result.as_ref().expect("XYZ 结果缺失");
+        assert_result_images(&harness, result, "XYZ 分辨率轴");
+        let (w, h) = harness
+            .verify_image(&result.images[0].path)
+            .expect("读取 XYZ 输出");
+        assert_eq!((w, h), want, "XYZ 分辨率轴输出尺寸（{}）", item.label);
+        eprintln!("[XYZ 分辨率轴] {} -> {w}x{h}", item.label);
+    }
+
+    // XYZ 旧宽高轴：回退字面量 512x768（不插入 ResolutionSelector）
+    harness.state.xyz_tab.axes = vec![
+        xyz_core::xyz::XyzAxis::new(true, "width", "512"),
+        xyz_core::xyz::XyzAxis::new(true, "height", "768"),
+    ];
+    harness.state.start_xyz_queue(&harness.ctx);
+    let ok = harness.pump(Duration::from_secs(600), |state| {
+        !state.xyz_queue.active && !state.progress.running
+    });
+    assert!(
+        ok,
+        "XYZ 旧宽高轴超时：done={} total={} toasts={:?}",
+        harness.state.xyz_queue.done,
+        harness.state.xyz_queue.total,
+        harness.toast_messages()
+    );
+    assert_eq!(harness.state.xyz_tab.results.len(), 1);
+    let item = &harness.state.xyz_tab.results[0];
+    assert_eq!(
+        item.status,
+        XyzStatus::Success,
+        "XYZ 旧宽高轴失败：{item:?}"
+    );
+    let result = item.result.as_ref().expect("XYZ 旧宽高结果缺失");
+    assert_result_images(&harness, result, "XYZ 旧宽高轴");
+    let (w, h) = harness
+        .verify_image(&result.images[0].path)
+        .expect("读取 XYZ 旧宽高输出");
+    assert_eq!((w, h), (512, 768), "XYZ 旧宽高轴输出尺寸");
+    eprintln!("[XYZ 旧宽高轴] {} -> {w}x{h}", item.label);
+}
+
 fn set_resolution(
     base: &mut xyz_core::workflow::BaseGenerationParams,
     ratio: &str,

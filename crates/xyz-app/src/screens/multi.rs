@@ -400,9 +400,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         resolution_changed = true;
     }
     if resolution_changed {
-        let (width, height) = state.multi_tab.params.base.resolved_size();
-        state.multi_tab.params.canvas_width = width;
-        state.multi_tab.params.canvas_height = height;
+        state.multi_tab.params.ensure_resolution();
         changed = true;
     }
     if batch != state.multi_tab.params.base.batch_size {

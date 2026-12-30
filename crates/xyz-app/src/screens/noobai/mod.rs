@@ -1246,6 +1246,11 @@ pub fn handle_event(
                         state.noobai.gen_job = Some(job);
                     }
                     state.noobai.gen_loaded = true;
+                    if std::env::var("XYZ_SHOTS_NOOBAI_MODAL").as_deref() == Ok("settings")
+                        && !state.noobai.gen_settings_open
+                    {
+                        modals::open_gen_settings(state);
+                    }
                 }
                 Err(err) => {
                     state.noobai.gen_options_error = err;

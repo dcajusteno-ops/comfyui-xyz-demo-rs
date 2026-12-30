@@ -10,6 +10,7 @@ use serde_json::{json, Map, Value};
 
 use crate::anima::{AnimaGenerationParams, AnimaStageToggles};
 use crate::anima_library::{shuffle_in_place, Rng};
+use crate::resolution::{ResolutionParams, RATIO_SQUARE};
 use crate::sheet::{
     dedupe_key, is_weighted_tag, sheet_anima_stages, sheet_default_negative, sheet_default_style,
     sheet_sdxl_fix_enabled, split_prompt_tags,
@@ -345,6 +346,8 @@ pub fn default_dataset_params(
     anima_params.base.negative_prompt = dataset_default_negative("anima").to_owned();
     anima_params.base.width = DATASET_DEFAULT_WIDTH;
     anima_params.base.height = DATASET_DEFAULT_HEIGHT;
+    anima_params.base.resolution = Some(ResolutionParams::new(RATIO_SQUARE, 1.0, 16));
+    anima_params.base.sync_resolution_size();
     anima_params.base.batch_size = 1;
     anima_params.base.filename_prefix = "Datasets/dataset".to_owned();
     anima_params.base.loras.clear();
@@ -360,6 +363,8 @@ pub fn default_dataset_params(
     sdxl.base.negative_prompt = dataset_default_negative("sdxl").to_owned();
     sdxl.base.width = DATASET_DEFAULT_WIDTH;
     sdxl.base.height = DATASET_DEFAULT_HEIGHT;
+    sdxl.base.resolution = Some(ResolutionParams::new(RATIO_SQUARE, 1.0, 16));
+    sdxl.base.sync_resolution_size();
     sdxl.base.batch_size = 1;
     sdxl.base.seed = sdxl_base.seed;
     sdxl.base.randomize_seed = sdxl_base.randomize_seed;
@@ -585,6 +590,24 @@ pub fn normalize_dataset_params(value: &Value, defaults: &DatasetConfig) -> Data
             "caption".to_owned()
         },
     };
+    let has_raw_resolution = |mode: &str| -> bool {
+        let Some(section) = value.get(mode) else {
+            return false;
+        };
+        section.get("resolution").is_some_and(Value::is_object)
+            || section
+                .get("base")
+                .and_then(|base| base.get("resolution"))
+                .is_some_and(Value::is_object)
+    };
+    if !has_raw_resolution("anima") {
+        config.anima.base.resolution = None;
+    }
+    if !has_raw_resolution("sdxl") {
+        config.sdxl.base.resolution = None;
+    }
+    config.anima.base.ensure_resolution();
+    config.sdxl.base.ensure_resolution();
     config
 }
 
@@ -2430,6 +2453,10 @@ mod tests {
         assert_eq!(cfg.caption.save_txt_mode, "caption");
         assert_eq!(cfg.anima.base.width, 1024);
         assert_eq!(cfg.anima.base.height, 1024);
+        let anima_res = cfg.anima.base.resolution.as_ref().unwrap();
+        assert_eq!(anima_res.aspect_ratio, RATIO_SQUARE);
+        assert_eq!(anima_res.megapixels, 1.0);
+        assert_eq!(anima_res.multiple, 16);
         assert_eq!(cfg.anima.base.filename_prefix, "Datasets/dataset");
         assert_eq!(
             cfg.anima.base.negative_prompt,
@@ -2441,6 +2468,10 @@ mod tests {
         assert!(!cfg.anima.stages.refine_pass);
         assert!(cfg.anima.base.loras.is_empty());
         assert_eq!(cfg.sdxl.base.width, 1024);
+        assert_eq!(cfg.sdxl.base.height, 1024);
+        let sdxl_res = cfg.sdxl.base.resolution.as_ref().unwrap();
+        assert_eq!(sdxl_res.aspect_ratio, RATIO_SQUARE);
+        assert_eq!(sdxl_res.megapixels, 1.0);
         assert_eq!(
             cfg.sdxl.base.negative_prompt,
             dataset_default_negative("sdxl")
@@ -2493,6 +2524,39 @@ mod tests {
         assert_eq!(expression.per_item, 0);
         // 未提供的轴用默认
         assert_eq!(cfg.axis(DatasetAxisKey::Scene).unwrap().pool.len(), 138);
+    }
+
+    #[test]
+    fn normalize_migrates_legacy_size_to_resolution() {
+        let defaults = config();
+        let stored = json!({
+            "anima": {"width": 832, "height": 1216},
+            "sdxl": {"width": 1024, "height": 1536}
+        });
+        let cfg = normalize_dataset_params(&stored, &defaults);
+        let anima_res = cfg.anima.base.resolution.as_ref().unwrap();
+        assert_eq!(anima_res.aspect_ratio, crate::resolution::RATIO_PHOTO_V);
+        assert_eq!(
+            (cfg.anima.base.width, cfg.anima.base.height),
+            anima_res.size()
+        );
+        assert_eq!((cfg.anima.base.width, cfg.anima.base.height), (816, 1216));
+        let sdxl_res = cfg.sdxl.base.resolution.as_ref().unwrap();
+        assert_eq!(sdxl_res.aspect_ratio, crate::resolution::RATIO_PHOTO_V);
+        assert_eq!((cfg.sdxl.base.width, cfg.sdxl.base.height), sdxl_res.size());
+        assert_eq!((cfg.sdxl.base.width, cfg.sdxl.base.height), (1024, 1536));
+
+        let stored_with_res = json!({
+            "anima": {
+                "width": 1, "height": 1,
+                "resolution": {"aspectRatio": "3:4", "megapixels": 0.5, "multiple": 16}
+            }
+        });
+        let cfg = normalize_dataset_params(&stored_with_res, &defaults);
+        let anima_res = cfg.anima.base.resolution.as_ref().unwrap();
+        assert_eq!(anima_res.aspect_ratio, crate::resolution::RATIO_STANDARD_V);
+        assert_eq!(anima_res.megapixels, 0.5);
+        assert_eq!((cfg.anima.base.width, cfg.anima.base.height), (624, 832));
     }
 
     #[test]

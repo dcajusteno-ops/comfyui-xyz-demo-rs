@@ -499,6 +499,10 @@ impl NoobaiServer {
             self.fail_gen_job("未配置 ComfyUI 地址");
             return;
         };
+        let mut settings = settings;
+        if settings.resolution.is_some() && comfy.object_info("ResolutionSelector").await.is_err() {
+            settings.resolution = None;
+        }
         let mut expected_steps = settings.steps;
         if settings.hires_enabled {
             expected_steps += settings.hires_steps;

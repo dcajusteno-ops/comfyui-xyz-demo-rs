@@ -122,6 +122,8 @@ struct MockComfy {
     prompt_counter: Arc<AtomicUsize>,
     interrupts: Arc<AtomicUsize>,
     slow: Arc<AtomicBool>,
+    missing_resolution_selector: Arc<AtomicBool>,
+    last_prompt: Arc<Mutex<Option<Value>>>,
     fixtures_root: Arc<PathBuf>,
 }
 
@@ -157,6 +159,10 @@ async fn start_mock_comfy(mock: MockComfy) -> String {
                     }}}
                 }))
             }),
+        )
+        .route(
+            "/object_info/ResolutionSelector",
+            get(mock_resolution_selector),
         )
         .route("/api/lm/loras/list", get(mock_lora_list))
         .route("/api/lm/previews", get(mock_preview))
@@ -246,7 +252,18 @@ async fn mock_preview(Query(query): Query<HashMap<String, String>>) -> impl Into
     )
 }
 
-async fn mock_prompt(State(mock): State<MockComfy>) -> Json<Value> {
+async fn mock_resolution_selector(State(mock): State<MockComfy>) -> impl IntoResponse {
+    if mock.missing_resolution_selector.load(Ordering::SeqCst) {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"})));
+    }
+    (
+        StatusCode::OK,
+        Json(json!({"ResolutionSelector": {"input": {"required": {}}}})),
+    )
+}
+
+async fn mock_prompt(State(mock): State<MockComfy>, Json(body): Json<Value>) -> Json<Value> {
+    *mock.last_prompt.lock().unwrap() = Some(body);
     let n = mock.prompt_counter.fetch_add(1, Ordering::SeqCst) + 1;
     Json(json!({"prompt_id": format!("p-{n}")}))
 }
@@ -762,7 +779,7 @@ async fn gen_flow_with_mock_comfy() {
     let (_, _, bytes) = send(&app, Method::GET, "/api/gen/options", None).await;
     let raw = String::from_utf8(bytes).unwrap();
     assert!(
-        raw.starts_with(r#"{"can_open_images":true,"checkpoints":["demoA.safetensors","demoB.safetensors"],"comfy":true,"loras":["SDXL/styleA.safetensors","AnimaLora/cs/fengyao.safetensors"],"ok":true,"samplers":["euler_ancestral","euler"],"schedulers":["normal","karras"],"settings":{"checkpoint":"","width":832,"#),
+        raw.starts_with(r#"{"can_open_images":true,"checkpoints":["demoA.safetensors","demoB.safetensors"],"comfy":true,"loras":["SDXL/styleA.safetensors","AnimaLora/cs/fengyao.safetensors"],"ok":true,"samplers":["euler_ancestral","euler"],"schedulers":["normal","karras"],"settings":{"checkpoint":"","width":816,"height":1216,"resolution":{"aspectRatio":"2:3 (Portrait Photo)","megapixels":0.95,"multiple":16},"#),
         "{raw}"
     );
     let options: Value = serde_json::from_str(&raw).unwrap();
@@ -853,7 +870,7 @@ async fn gen_flow_with_mock_comfy() {
     let (_, _, bytes) = send(&app, Method::GET, "/api/gen/settings", None).await;
     let raw = String::from_utf8(bytes).unwrap();
     assert!(
-        raw.starts_with(r#"{"ok":true,"settings":{"checkpoint":"","width":832,"height":1216,"steps":28,"cfg":5.5,"sampler":"euler_ancestral","scheduler":"normal","seed":-1,"hires_enabled":false,"hires_scale":1.5,"hires_steps":12,"hires_denoise":0.5,"hires_sampler":"","negative_extra":"","repeat":1,"loras":[]}}"#),
+        raw.starts_with(r#"{"ok":true,"settings":{"checkpoint":"","width":816,"height":1216,"resolution":{"aspectRatio":"2:3 (Portrait Photo)","megapixels":0.95,"multiple":16},"steps":28,"cfg":5.5,"sampler":"euler_ancestral","scheduler":"normal","seed":-1,"hires_enabled":false,"hires_scale":1.5,"hires_steps":12,"hires_denoise":0.5,"hires_sampler":"","negative_extra":"","repeat":1,"loras":[]}}"#),
         "{raw}"
     );
     let res = post_json(
@@ -865,8 +882,11 @@ async fn gen_flow_with_mock_comfy() {
     assert_eq!(res["ok"], true);
     let s = &res["settings"];
     assert_eq!(s["checkpoint"], "demoB.safetensors");
-    assert_eq!(s["width"], 256);
-    assert_eq!(s["height"], 2048);
+    assert_eq!(s["resolution"]["aspectRatio"], "9:16 (Portrait Widescreen)");
+    assert_eq!(s["resolution"]["megapixels"], 2.2);
+    assert_eq!(s["resolution"]["multiple"], 16);
+    assert_eq!(s["width"], 1136);
+    assert_eq!(s["height"], 2032);
     assert_eq!(s["steps"], 28);
     assert_eq!(s["cfg"], 0);
     assert_eq!(s["sampler"], "euler_ancestral");
@@ -889,7 +909,13 @@ async fn gen_flow_with_mock_comfy() {
     let res = post_json(&app, "/api/gen/settings", "null").await;
     assert_eq!(res["ok"], true);
     assert_eq!(res["settings"]["checkpoint"], "");
-    assert_eq!(res["settings"]["width"], 832);
+    assert_eq!(
+        res["settings"]["resolution"]["aspectRatio"],
+        "2:3 (Portrait Photo)"
+    );
+    assert_eq!(res["settings"]["resolution"]["megapixels"], 0.95);
+    assert_eq!(res["settings"]["resolution"]["multiple"], 16);
+    assert_eq!(res["settings"]["width"], 816);
     assert_eq!(res["settings"]["height"], 1216);
     assert_eq!(res["settings"]["steps"], 28);
     assert_eq!(res["settings"]["cfg"], 0);
@@ -898,6 +924,17 @@ async fn gen_flow_with_mock_comfy() {
     assert_eq!(res["settings"]["hires_denoise"], 0.5);
     assert_eq!(res["settings"]["repeat"], 1);
     assert_eq!(res["settings"]["loras"], json!([]));
+
+    let res = post_json(
+        &app,
+        "/api/gen/settings",
+        r#"{"resolution":{"aspectRatio":"1:1 (Square)","megapixels":1.0,"multiple":16}}"#,
+    )
+    .await;
+    assert_eq!(res["ok"], true);
+    assert_eq!(res["settings"]["resolution"]["aspectRatio"], "1:1 (Square)");
+    assert_eq!(res["settings"]["width"], 1024);
+    assert_eq!(res["settings"]["height"], 1024);
 
     let res = post_json(&app, "/api/gen/settings", "{bad").await;
     assert_eq!(res["ok"], false);
@@ -913,6 +950,12 @@ async fn gen_flow_with_mock_comfy() {
     .await;
     assert_eq!(res["ok"], true);
     assert_eq!(res["settings"]["seed"], 1234);
+    assert_eq!(
+        res["settings"]["resolution"]["aspectRatio"],
+        "2:3 (Portrait Photo)"
+    );
+    assert_eq!(res["settings"]["width"], 816);
+    assert_eq!(res["settings"]["height"], 1216);
 
     // gen job idle
     let job = get_json(&app, "/api/gen/job").await;
@@ -977,6 +1020,12 @@ async fn gen_flow_with_mock_comfy() {
     assert_eq!(images[1]["seed"], 777);
     assert_eq!(images[1]["prompt_id"], "p-2");
     assert_eq!(mock.prompt_counter.load(Ordering::SeqCst), 2);
+    let last_prompt = mock.last_prompt.lock().unwrap().clone().unwrap();
+    assert!(last_prompt["prompt"]
+        .as_object()
+        .unwrap()
+        .values()
+        .any(|node| node["class_type"] == "ResolutionSelector"));
 
     // 覆盖值不写回设置
     let settings = get_json(&app, "/api/gen/settings").await;
@@ -1193,4 +1242,114 @@ async fn gen_running_interrupt_and_unavailable() {
     let res = post_json(&app, "/api/gen/open-images", "{}").await;
     assert_eq!(res["ok"], false);
     assert_eq!(res["error"], "图片管理服务未启动");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gen_falls_back_when_resolution_selector_missing() {
+    let root = tmp_root("resolution-fallback");
+    let mock = MockComfy::default();
+    mock.missing_resolution_selector
+        .store(true, Ordering::SeqCst);
+    let comfy = start_mock_comfy(mock.clone()).await;
+    let srv = server(&root, &comfy, "", None);
+    let app = noobai_router(srv);
+    let res = post_json(&app, "/api/gen/start", r#"{"repeat":1,"seed":5}"#).await;
+    assert_eq!(res["ok"], true);
+    let done = wait_job_done(&app).await;
+    assert_eq!(done["job"]["status"], "done");
+    let last_prompt = mock.last_prompt.lock().unwrap().clone().unwrap();
+    let prompt = last_prompt["prompt"].as_object().unwrap();
+    assert!(prompt
+        .values()
+        .all(|node| node["class_type"] != "ResolutionSelector"));
+    let latent = prompt
+        .values()
+        .find(|node| node["class_type"] == "EmptyLatentImage")
+        .unwrap();
+    assert_eq!(latent["inputs"]["width"], 816);
+    assert_eq!(latent["inputs"]["height"], 1216);
+}
+
+fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+    let height = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+    Some((width, height))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "真实提交：需要 ComfyUI 在 127.0.0.1:8188 运行"]
+async fn real_gen_resolution_selector() {
+    let root = tmp_root("real-gen");
+    let comfy_url = std::env::var("COMFYUI_URL")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:8188".to_owned());
+    let srv = server(&root, &comfy_url, "http://127.0.0.1:5999/", None);
+    let app = noobai_router(srv);
+    let options = get_json(&app, "/api/gen/options").await;
+    assert_eq!(options["comfy"], true, "ComfyUI 未连接：{options}");
+    let checkpoints: Vec<String> = options["checkpoints"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    let checkpoint = checkpoints
+        .iter()
+        .find(|name| {
+            let lower = name.to_lowercase();
+            lower.contains("illustrious") || lower.contains("noob")
+        })
+        .or_else(|| checkpoints.first())
+        .cloned()
+        .expect("没有可用 checkpoint");
+    let body = json!({
+        "checkpoint": checkpoint,
+        "resolution": {
+            "aspectRatio": "3:4 (Portrait Standard)",
+            "megapixels": 0.25,
+            "multiple": 16
+        },
+        "steps": 6,
+        "cfg": 5.5,
+        "sampler": "euler_ancestral",
+        "scheduler": "normal",
+        "seed": 123,
+        "hires_enabled": false,
+        "negative_extra": "",
+        "repeat": 1,
+        "loras": []
+    });
+    let res = post_json(&app, "/api/gen/settings", &body.to_string()).await;
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["settings"]["width"], 448);
+    assert_eq!(res["settings"]["height"], 592);
+    let start = post_json(&app, "/api/gen/start", "{}").await;
+    assert_eq!(start["ok"], true, "{start}");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(900);
+    let done = loop {
+        let job = get_json(&app, "/api/gen/job").await;
+        let status = job["job"]["status"].as_str().unwrap_or("");
+        if status != "running" {
+            break job;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            panic!("NoobAI 真实生成超时：{job}");
+        }
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+    };
+    assert_eq!(done["job"]["status"], "done", "{done}");
+    let images = done["job"]["images"].as_array().expect("images");
+    assert!(!images.is_empty(), "NoobAI 没有输出图：{done}");
+    let url = images[0]["url"].as_str().expect("image url");
+    let (status, headers, bytes) = send(&app, Method::GET, url, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(header(&headers, "content-type"), "image/png");
+    let (w, h) = png_dimensions(&bytes).expect("解析 PNG 尺寸失败");
+    assert_eq!((w, h), (448, 592), "NoobAI 输出尺寸");
+    eprintln!("[NoobAI 分辨率] {} -> {w}x{h}", images[0]["filename"]);
 }

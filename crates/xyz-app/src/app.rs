@@ -1893,7 +1893,11 @@ impl XyzApp {
                     && (self.state.pending_images.is_empty() || config.frames >= 240)
             }
             TabId::Dataset => self.state.dataset_ready(),
-            TabId::Noobai => self.state.noobai.data_loaded,
+            TabId::Noobai => {
+                self.state.noobai.data_loaded
+                    && (std::env::var("XYZ_SHOTS_NOOBAI_MODAL").as_deref() != Ok("settings")
+                        || (self.state.noobai.gen_loaded && self.state.noobai.gen_settings_open))
+            }
             _ => true,
         } && !(self.state.simple_lora.target.is_some()
             && (!self.state.lora_tab.loaded_once || self.state.lora_tab.loading))

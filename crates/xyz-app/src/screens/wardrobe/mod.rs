@@ -1318,6 +1318,9 @@ impl AppState {
             &mut params.model_stack,
             &self.default_tab.options,
         );
+        if !self.default_tab.options.resolution_selector_available {
+            params.base.clear_resolution_keep_size();
+        }
         let workflow = xyz_core::workflow::build_anima_prompt(
             &params,
             &BTreeMap::new(),

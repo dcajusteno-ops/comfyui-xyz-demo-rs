@@ -31,6 +31,7 @@ use crate::api::LocalApi;
 use crate::generation::{self, GenEvent, JobMeta, JobResult};
 use crate::screens::anima::{f64_slider, grid_row, select_list, select_or_input};
 use crate::screens::notes::now_ms;
+use crate::screens::resolution_selector;
 use crate::state::{AppEvent, AppState, BatchProgress, ProgressState};
 
 pub const DATASET_PARAMS_KEY: &str = "comfyui_dataset_params";
@@ -558,6 +559,10 @@ impl AppState {
             &mut config.sdxl.base.checkpoint,
             &self.default_tab.options.checkpoints,
         );
+        if !self.default_tab.options.resolution_selector_available {
+            config.anima.base.clear_resolution_keep_size();
+            config.sdxl.base.clear_resolution_keep_size();
+        }
         let prompt = build_dataset_prompt(&config, &item, self.default_tab.options.anima_caps);
         let (width, height, steps) = if config.mode == "anima" {
             (
@@ -1928,6 +1933,7 @@ fn model_card(
                     theme,
                     &mut state.dataset_tab.params.anima.base,
                     &options,
+                    "dataset-anima",
                 ) {
                     changed = true;
                 }
@@ -1949,7 +1955,13 @@ fn model_card(
                         });
                     }
                 });
-                if base_rows(ui, theme, &mut state.dataset_tab.params.sdxl.base, &options) {
+                if base_rows(
+                    ui,
+                    theme,
+                    &mut state.dataset_tab.params.sdxl.base,
+                    &options,
+                    "dataset-sdxl",
+                ) {
                     changed = true;
                 }
                 ui.add_space(6.0);
@@ -1971,35 +1983,33 @@ fn base_rows(
     theme: &Theme,
     base: &mut BaseGenerationParams,
     options: &crate::generation::Options,
+    id_prefix: &str,
 ) -> bool {
     let mut changed = false;
     let gap = 10.0;
     let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(90.0);
     let samplers = options.samplers.clone();
     let schedulers = options.schedulers.clone();
+    let ratio_id = format!("{id_prefix}-ratio");
+    let multiple_id = format!("{id_prefix}-multiple");
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
         0 => {
-            field(ui, theme, "宽", |ui| {
-                if number_input(ui, theme, &mut base.width, 64..=8192, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::aspect_ratio_field(ui, theme, base, &ratio_id, w) {
+                changed = true;
+            }
         }
         1 => {
-            field(ui, theme, "高", |ui| {
-                if number_input(ui, theme, &mut base.height, 64..=8192, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::megapixels_field(ui, theme, base, w) {
+                changed = true;
+            }
         }
         _ => {
-            field(ui, theme, "批量", |ui| {
-                if number_input(ui, theme, &mut base.batch_size, 1..=64, w).changed() {
-                    changed = true;
-                }
-            });
+            if resolution_selector::multiple_field(ui, theme, base, &multiple_id, w) {
+                changed = true;
+            }
         }
     });
+    resolution_selector::resolution_hint(ui, theme, base, options.resolution_selector_available);
     let mut seed = base.seed as i64;
     let mut randomize = base.randomize_seed;
     grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
@@ -2089,7 +2099,13 @@ fn base_rows(
                 }
             });
         }
-        _ => {}
+        _ => {
+            field(ui, theme, "批量", |ui| {
+                if number_input(ui, theme, &mut base.batch_size, 1..=64, w).changed() {
+                    changed = true;
+                }
+            });
+        }
     });
     ui.add_space(6.0);
     field(ui, theme, "反向提示词", |ui| {
