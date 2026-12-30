@@ -485,22 +485,33 @@ pub fn lora_chips(
         {
             let visuals = child.visuals_mut();
             visuals.override_text_color = Some(theme.accent());
-            visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
-            visuals.widgets.hovered.bg_fill = Color32::TRANSPARENT;
-            visuals.widgets.active.bg_fill = Color32::TRANSPARENT;
-            visuals.widgets.inactive.bg_stroke = Stroke::NONE;
-            visuals.widgets.hovered.bg_stroke = Stroke::NONE;
-            visuals.widgets.active.bg_stroke = Stroke::NONE;
+            for widget in [
+                &mut visuals.widgets.noninteractive,
+                &mut visuals.widgets.inactive,
+                &mut visuals.widgets.hovered,
+                &mut visuals.widgets.active,
+                &mut visuals.widgets.open,
+            ] {
+                widget.bg_fill = Color32::TRANSPARENT;
+                widget.weak_bg_fill = Color32::TRANSPARENT;
+                widget.bg_stroke = Stroke::NONE;
+            }
             visuals.extreme_bg_color = theme.surface_alt();
             visuals.selection.bg_fill = theme.accent_soft();
         }
+        // DragValue 默认按钮尺寸取 interact_size (32×32) + button_padding (12×6)，会撑出 48×22 数值框并盖住卡片边框；
+        // 这里收紧到数值框内部尺寸（44×20），并去掉自带背景（数值框底色由上方 rounded_rect 绘制）。
+        child.spacing_mut().interact_size = Vec2::new(44.0, 20.0);
+        child.spacing_mut().button_padding = Vec2::ZERO;
+        child.spacing_mut().item_spacing = Vec2::ZERO;
         let mut num = lora.strength;
         let num_resp = child.add(
             egui::DragValue::new(&mut num)
                 .range(-10.0..=10.0)
                 .speed(0.05)
                 .fixed_decimals(2)
-                .update_while_editing(false),
+                .update_while_editing(false)
+                .min_size(Vec2::new(44.0, 20.0)),
         );
         if num_resp.changed() && (num - lora.strength).abs() > 1e-9 {
             lora.strength = num;

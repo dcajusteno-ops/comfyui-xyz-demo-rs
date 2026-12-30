@@ -181,7 +181,7 @@
 
 - **不写 C 盘**：所有文件（含临时文件、测量副本、截图、日志）写项目内；临时目录用 `.scratch/`（已 gitignore）或 `target/`。
 - 不改源项目代码与 `data/`；源项目只允许改 `docs/` 下文档。
-- 不 commit / push，除非用户明确要求。
+- 每次完成重构 / 切片后必须生成 release exe 到项目根目录（`scripts/build-exe.ps1 -SkipDistSync` → `ComfyUI-XYZ-Web.exe`）并 commit + push 到 GitHub（`origin/main`）；用户 2026-12-30 明确要求。
 - 真实 ComfyUI output / 用户数据只读；测量、演示、测试用项目内 `.scratch/` 副本。
 - 渲染后端保持 glow；关闭 `system_font_fallback`；字体 mmap。
 - 每切片完成：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`，并更新本文件 §6 切片进度日志。
@@ -334,6 +334,8 @@ comfyui-xyz-demo-rs/
 
 | S3.14 | 2026-12-30 | 断开连接遮罩 UI 修复（用户反馈「断开的UI怎么是这样的」）（**完成**）：根因 `app.rs::connection_overlay` 无卡片背景、半透明黑底直接绘制文字图标导致透出表单/对比度低；重构对齐 TS `.connection-overlay` / `.overlay-content`：`rgba(7,10,16,0.85)` 全屏遮罩拦截交互、居中 500px 深色卡片（`#101722`、描边、圆角 16、40px 内边距、阴影）、48px 强调色 RefreshCw 图标、24px 白标题、14px 副标题、左对齐 3 条说明（API 地址强调色加粗、行高 25px）、42px 高居中按钮行（重新连接 / 外部工具 / 修改 API 地址）、错误详情深色圆角框 + 红色等宽 12px 文案；卡片 `Order::Foreground` 位于模态弹窗之下（离线时外部工具弹窗正常显示）；新增截图钩子 `XYZ_SHOTS_OFFLINE=1`；截图对照 1600×1000 + 1100×700 深/浅色 6 张（`.scratch/moss-shots/offline`）；差异见 PORT_DIFF P2-177 | fmt/clippy/test 全绿（xyz-app 181 passed / 20 ignored）；截图对照；release 重建 105.7 MB；E2E 54/54 | ✅ 完成 |
 
+| S3.15 | 2026-12-30 | LoRA 权重框溢出修复 + 隐藏滚动条 + 交付流程文档化（用户反馈）（**完成**）：① `lora_chips.rs` 权重数值框根因：egui `DragValue` 默认 `Button` 尺寸取 `interact_size (32×32)` + `button_padding (12×6)`，且用 `weak_bg_fill` 画自带背景，撑出 48×22 数值框盖住卡片边框并溢出卡片底部；修复：子 Ui 设 `interact_size (44×20)` / `button_padding 0` / `item_spacing 0`，`DragValue::min_size(44×20)`，所有 widget 状态 `bg_fill`/`weak_bg_fill` 透明 + `bg_stroke` 无（底色由自绘 `rounded_rect` 负责）；截图 `.scratch/moss-shots/lora-weight` 确认 1.00/0.75 数值框完整落在卡片内；② 隐藏滚动条：`xyz-ui::tokens::Theme::apply` 全局设置 `style.spacing.scroll`（floating、`bar_width`/`floating_width`/`floating_allocated_width`/内外边距全 0、handle/background 各状态透明度全 0），保留滚轮与触屏拖拽滚动、不占宽度；截图 moss-tipo / theme-scroll 确认无滚动条；③ 用户 2026-12-30 要求写入文档：`AGENTS.md` 新增「交付与提交流程」+ 更新约束条目，`RUST_REWRITE_CONTEXT.md` §0.6/§8 同步，`PORTING_ROADMAP.md` 约束行同步；差异见 PORT_DIFF P2-178/P2-179 | fmt/clippy/test 全绿（xyz-app 181 passed / 20 ignored）；截图对照；release 重建 105.7 MB；E2E 54/54 全绿 | ✅ 完成 |
+
 ---
 
 ## 7. 关键路径与命令
@@ -371,7 +373,7 @@ cargo test --workspace
 
 - **不写 C 盘 / 用户目录**：所有文件写项目内；临时目录 `.scratch/`（已 gitignore）或 `target/`。
 - 不改源项目代码与 `data/`；源项目只允许改 `docs/` 下文档。
-- 不 commit / push，除非用户明确要求。
+- 每次完成重构 / 切片后必须生成 release exe 到项目根目录（`scripts/build-exe.ps1 -SkipDistSync` → `ComfyUI-XYZ-Web.exe`）并 commit + push 到 GitHub（`origin/main`）；用户 2026-12-30 明确要求。
 - 真实 ComfyUI output / 用户数据只读；测试用 `.scratch/` 副本。
 - 渲染后端保持 glow；关闭 `system_font_fallback`；字体 mmap。
 - 模态框/弹层需全屏 interaction blocker；`egui::Area` 默认 `fade_in(true)` 会导致截图半透明，截图时用 `.fade_in(false)`（沿用 `comfy-manager-rs` 经验）。

@@ -98,6 +98,13 @@ powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 - **验证**：真实 ComfyUI 提交 `real_submit_moss`（1024×1360 + ShowText 文本）、`real_submit_default_tipo`（832×1216）通过；fmt / clippy / test 全绿（xyz-app 181 passed / 20 ignored）；截图对照（`.scratch/moss-shots`）并修复分块 / TIPO 在高修、Anima、默认生图的宽度与列布局；release exe 重建（105.7 MB）；E2E 54/54 全绿；Moss 页签内存实测（Moss 页签 22.8 MB WS / 79.0 MB Private（带分块 + TIPO 数据 16.2 / 77.1；对照默认生图 26.7 / 77.5））。
 - 差异见 `docs/PORT_DIFF_AND_TODO.md` P2-173..P2-176。
 
+## LoRA 权重框修复 + 隐藏滚动条 + 交付流程（S3.15）
+
+- **LoRA 权重数值框**：修复 `DragValue` 默认按钮尺寸与自带背景撑出卡片、盖住边框的问题，数值框（1.00 / 0.75）完整落在卡片内。
+- **隐藏滚动条**：全局隐藏滚动条（不绘制、不占宽度），保留滚轮 / 触屏拖拽滚动。
+- **交付流程**：`AGENTS.md` 明确「每次完成重构后生成 exe 到项目根目录 + commit + push 到 GitHub」，交接文档同步。
+- 验证：截图对照；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。差异见 `docs/PORT_DIFF_AND_TODO.md` P2-178/P2-179。
+
 ## 断开连接遮罩 UI 修复（S3.14）
 
 - **问题**：连接断开时遮罩只在半透明黑底上直接画文字和图标，没有卡片背景，文字透出下方表单、对比度低，图标压住表单内容。
@@ -112,6 +119,6 @@ Go 版 exe 与 `data/` 原样保留在源项目 `F:\demo\comfyui-xyz-demo\`：
 
 ## 已知差异
 
-见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-177）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
+见 `docs/PORT_DIFF_AND_TODO.md`（P2-1..P2-179）。均为视觉/交互近似（原生控件替代 Web 控件、无拖放上传、不内嵌视频/iframe、系统通知改为应用内 toast 等），不影响功能与数据契约。
 
 > 2026-12-28 补丁（S3.4 + S3.5 + S3.6）：补齐任务队列面板、文字特效页签「多人/高清/Anima」按钮、转盘四目标应用、默认生图「送到高修」、Anima 注入文字特效、Ctrl+Enter/Ctrl+S 全局快捷键，以及全部生成页签的标签块与 lint 徽标（P2-101）；实机验证真实 ComfyUI 生成/中断/数据集队列与中文输入；修复 150% DPI 窗口尺寸换算与堆叠布局输出面板裁切。

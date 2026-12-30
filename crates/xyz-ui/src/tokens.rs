@@ -310,6 +310,22 @@ impl Theme {
             style.spacing.button_padding = egui::vec2(12.0, 6.0);
             style.spacing.interact_size = egui::vec2(32.0, 32.0);
             style.spacing.window_margin = egui::Margin::same(16);
+            // 隐藏滚动条（用户 2026-12-30 要求）：保留滚轮 / 拖拽滚动，不绘制滑块也不占宽度。
+            style.spacing.scroll = egui::style::ScrollStyle {
+                floating: true,
+                bar_width: 0.0,
+                floating_width: 0.0,
+                floating_allocated_width: 0.0,
+                bar_inner_margin: 0.0,
+                bar_outer_margin: 0.0,
+                dormant_background_opacity: 0.0,
+                active_background_opacity: 0.0,
+                interact_background_opacity: 0.0,
+                dormant_handle_opacity: 0.0,
+                active_handle_opacity: 0.0,
+                interact_handle_opacity: 0.0,
+                ..Default::default()
+            };
             style
                 .text_styles
                 .insert(egui::TextStyle::Body, fonts::regular(13.0));

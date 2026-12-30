@@ -28,6 +28,13 @@
 - 重构对齐原项目 `.connection-overlay` / `.overlay-content`：全屏遮罩 `rgba(7, 10, 16, 0.85)` 并拦截底层交互；居中 500px 深色卡片（`#101722`、描边、圆角 16、40px 内边距、大阴影）；48px 强调色图标、24px 白色标题、14px 副标题、左对齐 3 条说明（API 地址强调色加粗）、42px 高居中按钮行（重新连接 / 外部工具 / 修改 API 地址）、错误详情深色圆角框 + 红色等宽文案；卡片位于模态弹窗之下，离线时「外部工具」弹窗仍可正常显示。
 - 新增截图钩子 `XYZ_SHOTS_OFFLINE=1`；截图对照 1600×1000 与 1100×700 深/浅色 6 张（`.scratch/moss-shots/offline`）；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 修复：LoRA 权重数值框溢出 + 隐藏滚动条 + 交付流程（S3.15）
+
+- **LoRA 权重数值框**：根因是 egui `DragValue` 默认按钮尺寸（`interact_size 32×32` + `button_padding 12×6`）与自带 `weak_bg_fill` 背景，撑出 48×22 数值框并盖住卡片边框；现收紧子 Ui 尺寸为 44×20、去掉自带背景，数值框完整落在卡片内。
+- **隐藏滚动条**：全局设置 `ScrollStyle` 宽度与透明度为 0，滚动条不再显示也不占宽度；滚轮 / 触屏拖拽滚动保留。
+- **交付流程文档化**：`AGENTS.md` 新增「交付与提交流程」——每次完成重构后生成 release exe 到项目根目录并 commit + push 到 GitHub；`docs/RUST_REWRITE_CONTEXT.md` §0.6/§8 与 `docs/PORTING_ROADMAP.md` 同步。
+- 验证：截图对照（LoRA 卡片、Moss 滚动页、主题弹窗）；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。

@@ -91,7 +91,7 @@
 | 磁盘 | 项目内 `target/` 预留 ≥ 5 GB | 所有构建产物在项目内 |
 | 网络 | crates.io（或镜像） | 首次拉依赖需要；离线时用 `--offline` 仅骨架可过 |
 
-**约束**：所有产物写项目内；临时文件用 `.scratch/`（gitignore）或 `target/`；不写 C 盘 / 用户目录；不改源项目代码与 `data/`；不 commit/push 除非用户明确要求。
+**约束**：所有产物写项目内；临时文件用 `.scratch/`（gitignore）或 `target/`；不写 C 盘 / 用户目录；不改源项目代码与 `data/`；每次完成重构后生成 release exe 到项目根目录（`scripts/build-exe.ps1 -SkipDistSync`）并 commit + push 到 GitHub（用户 2026-12-30 要求）。
 
 ---
 
