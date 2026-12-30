@@ -24,7 +24,7 @@ use crate::state::AppState;
 
 pub const MAX_WALLPAPER_BYTES: u64 = 20 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ThemeTab {
     Palette,
     Wallpaper,
@@ -34,6 +34,7 @@ pub enum ThemeTab {
 pub struct ThemePanelState {
     pub snapshot: Option<ThemeLibraryState>,
     pub tab: ThemeTab,
+    pub scroll_reset: bool,
     pub advanced_open: bool,
     pub editing_id: Option<String>,
     pub rename_draft: String,
@@ -48,6 +49,7 @@ impl Default for ThemePanelState {
         Self {
             snapshot: None,
             tab: ThemeTab::Palette,
+            scroll_reset: true,
             advanced_open: false,
             editing_id: None,
             rename_draft: String::new(),
@@ -63,6 +65,7 @@ impl ThemePanelState {
     pub fn open(&mut self, library: &ThemeLibraryState) {
         self.snapshot = Some(library.clone());
         self.tab = ThemeTab::Palette;
+        self.scroll_reset = true;
         self.advanced_open = false;
         self.editing_id = None;
         self.rename_draft.clear();
@@ -273,18 +276,18 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) -> bool {
         cx,
         Id::unique("theme-panel-modal"),
         "主题",
-        880.0,
+        1080.0,
         |ui, cx: &mut UiCtx| {
             let library = state.theme_library.clone();
             let active = theme::get_active_theme(&library).clone();
             let editable = theme::is_theme_editable(&active);
             let dirty = is_dirty(&library, state.theme_panel.snapshot.as_ref());
-            let body_h = (ctx.content_rect().height() - 230.0).clamp(220.0, 580.0);
+            let body_h = (ctx.content_rect().height() - 230.0).clamp(220.0, 700.0);
 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.allocate_ui_with_layout(
-                    Vec2::new(236.0, body_h),
+                    Vec2::new(264.0, body_h),
                     Layout::top_down(Align::LEFT),
                     |ui| library_column(ui, cx, state, &library, &active, body_h),
                 );
@@ -350,7 +353,7 @@ fn library_column(
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
-            ui.set_width(212.0);
+            ui.set_width(240.0);
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(format!("主题库 · {}", library.themes.len()))
@@ -618,6 +621,7 @@ fn editor_column(
                 ];
                 if xyz_ui::widgets::segmented(ui, &theme, &mut tab, &options) {
                     state.theme_panel.tab = tab;
+                    state.theme_panel.scroll_reset = true;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let mut name = active.name.clone();
@@ -650,15 +654,19 @@ fn editor_column(
             });
             ui.add_space(6.0);
             let scroll_h = (body_h - 16.0 - 42.0 - 4.0).max(120.0);
-            ScrollArea::vertical()
-                .id_salt("theme-editor-body")
+            let mut area = ScrollArea::vertical()
+                .id_salt(("theme-editor-body", state.theme_panel.tab))
                 .max_height(scroll_h)
-                .auto_shrink([false, false])
-                .show(ui, |ui| match state.theme_panel.tab {
-                    ThemeTab::Palette => palette_tab(ui, cx, state, active, editable),
-                    ThemeTab::Wallpaper => wallpaper_tab(ui, cx, state, active, editable),
-                    ThemeTab::Base => base_tab(ui, cx, state, library, active, editable),
-                });
+                .auto_shrink([false, false]);
+            if state.theme_panel.scroll_reset {
+                area = area.vertical_scroll_offset(0.0);
+                state.theme_panel.scroll_reset = false;
+            }
+            area.show(ui, |ui| match state.theme_panel.tab {
+                ThemeTab::Palette => palette_tab(ui, cx, state, active, editable),
+                ThemeTab::Wallpaper => wallpaper_tab(ui, cx, state, active, editable),
+                ThemeTab::Base => base_tab(ui, cx, state, library, active, editable),
+            });
         });
 }
 
@@ -671,13 +679,14 @@ fn palette_tab(
 ) {
     let theme = cx.theme.clone();
     let ctx = ui.ctx().clone();
+    ui.spacing_mut().item_spacing.y = 4.0;
     if !editable {
         muted_label(
             ui,
             &theme,
             "这套主题不可就地修改（内置 / 预置）。点上方「复制并编辑」，或在左侧列表里用「复制」生成一份可编辑副本。",
         );
-        ui.add_space(6.0);
+        ui.add_space(4.0);
     }
     let overridden = active.palette.len();
     ui.horizontal(|ui| {
@@ -707,11 +716,11 @@ fn palette_tab(
             state.theme_panel_patch_active(&ctx, |t| t.palette.clear());
         }
     });
-    ui.add_space(4.0);
+    ui.add_space(2.0);
     for group in PALETTE_GROUPS {
         palette_group(ui, cx, state, active, editable, group);
     }
-    ui.add_space(6.0);
+    ui.add_space(4.0);
     let toggle_label = if state.theme_panel.advanced_open {
         "收起高级（中性阶 / 装饰 / 局部组件）"
     } else {
@@ -755,9 +764,8 @@ fn palette_group(
     ui.label(
         egui::RichText::new(group.label)
             .font(fonts::bold(12.0))
-            .color(theme.muted()),
+            .color(theme.text()),
     );
-    ui.add_space(2.0);
     let avail = ui.available_width();
     let gap = 14.0;
     let cols = if avail >= 560.0 { 2 } else { 1 };
@@ -767,13 +775,13 @@ fn palette_group(
             ui.spacing_mut().item_spacing.x = gap;
             for item in chunk {
                 ui.allocate_ui_with_layout(
-                    Vec2::new(col_w, 36.0),
+                    Vec2::new(col_w, 32.0),
                     Layout::left_to_right(Align::Center),
                     |ui| palette_row(ui, cx, state, &theme, &ctx, active, editable, item),
                 );
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(2.0);
     }
 }
 
@@ -797,7 +805,7 @@ fn palette_row(
     } else {
         item.label.to_owned()
     };
-    let label_w = 92.0;
+    let label_w = 104.0;
     let (label_rect, _) = ui.allocate_exact_size(Vec2::new(label_w, 28.0), Sense::hover());
     ui.painter().text(
         egui::pos2(label_rect.left(), label_rect.center().y),

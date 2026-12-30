@@ -346,6 +346,8 @@ comfyui-xyz-demo-rs/
 
 | S3.20 | 2026-12-30 | 响应速度优化（用户反馈「响应有点慢」）（**完成**）：① `cap_texture_size` 移到后台解码线程（`ensure_image` / `ensure_watermarked_image`），避免大图加载卡 UI；② `TEXTURE_MAX_EDGE` 2560→2048；③ 新增 `xyz_core::lora_manager::example_display_url`：Civitai 示例图 `original=true` → `width=2048`（4577×5460 原图 30MB→1.75MB，下载/解码快一个数量级；单测 `example_display_url_rewrites_civitai_original`）；④ 示例图预加载边距 240→600，占位显示「加载中… / 加载失败」；⑤ `LoraDetailState.metadata/local_files/examples` 改 `Arc`，示例列表在加载/拉取事件时缓存（去掉每帧 `build_lora_examples` 与 metadata 克隆）；⑥ 新增 `XYZ_FRAME_LOG=1` 帧耗时钩子；debug 详情阶段帧耗时 189.7→89.1ms，release 帧耗时 3–5ms；差异见 PORT_DIFF P2-184 | fmt/clippy/test 全绿；截图对照；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
 
+| S3.21 | 2026-12-30 | 主题面板 UI 布局优化（用户反馈「UI布局优化」，截图显示配色页顶部被裁切）：① 弹窗 880→1080 宽（对齐原 `.theme-modal`），左栏 236→264；② 内容高度上限 580→700，1600×1000 下配色页全部字段与「高级」按钮完整显示；③ 配色页紧凑化（`item_spacing.y=4`、行高 32、分组间距收紧、标签宽 104、分组标题正文色加粗）；④ 修复滚动位置串用：`ScrollArea` id 按 tab 区分，新增 `ThemePanelState.scroll_reset` 在打开 / 切页签时回到顶部；截图 `.scratch/moss-shots/theme-palette-layout`（1600×1000 与 1366×768）；差异见 PORT_DIFF P2-185 | fmt/clippy/test 全绿；截图对照；release 重建 105.7 MB；E2E 54/54 全绿；已 commit + push | ✅ 完成 |
+
 ---
 
 ## 7. 关键路径与命令

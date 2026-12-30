@@ -71,6 +71,13 @@
 - 新增 `XYZ_FRAME_LOG=1` 帧耗时日志钩子（每 30 帧输出 avg/max）；debug 详情阶段帧耗时 189.7→89.1 ms，release 帧耗时 3–5 ms。
 - 验证：fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
 
+### 优化：主题面板布局（S3.21，用户反馈「UI布局优化」）
+
+- **弹窗加宽加高**：主题弹窗 880→1080 宽（对齐原版 1080px），左侧主题库 236→264，内容高度上限 580→700；1600×1000 下配色页全部字段（包括「高级」按钮）完整显示，不再被裁切。
+- **配色页排版收紧**：行距 8→4、行高 36→32、分组间距收紧、标签宽 92→104、分组标题改为正文色加粗，双列对齐更清晰。
+- **修复滚动位置串用**：切页签 / 重新打开面板时滚动位置沿用上一页导致顶部被裁掉一截（如截图中的首行截断）；`ScrollArea` id 按页签区分，并在打开面板 / 切换页签时回到顶部。
+- 验证：截图对照 `.scratch/moss-shots/theme-palette-layout`（1600×1000、1366×768）；fmt / clippy / test 全绿；release exe 重建 105.7 MB；E2E 54/54 全绿。
+
 ### 验证（S3.13）
 
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 全绿（xyz-app 181 passed / 20 ignored，其余 crate 0 failed）。
