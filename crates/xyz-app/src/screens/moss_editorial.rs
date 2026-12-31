@@ -5589,7 +5589,7 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/moss_layout_presets.json");
         let presets = load_layout_presets(&path);
-        assert!(presets.len() >= 90);
+        assert!(presets.len() >= 122);
         let kiss = presets
             .iter()
             .find(|p| p.label == "双人亲吻近景")
@@ -5607,9 +5607,9 @@ mod tests {
     fn nsfw_layout_presets_cover_male_female_and_female_female() {
         let chars = preset_test_chars();
         let presets = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON);
-        assert!(presets.len() >= 90);
+        assert!(presets.len() >= 122);
         let nsfw: Vec<&LayoutPreset> = presets.iter().filter(|p| p.nsfw).collect();
-        assert!(nsfw.len() >= 83);
+        assert!(nsfw.len() >= 115);
         let male_female = nsfw
             .iter()
             .filter(|p| {
@@ -5623,8 +5623,8 @@ mod tests {
                 p.chars.len() >= 2 && p.chars.iter().all(|c| c.caption.contains("成年女性角色"))
             })
             .count();
-        assert!(male_female >= 40);
-        assert!(female_female >= 43);
+        assert!(male_female >= 56);
+        assert!(female_female >= 59);
         let toy_presets = nsfw
             .iter()
             .filter(|p| p.label.contains("假阳具") || p.label.contains("双头"))
