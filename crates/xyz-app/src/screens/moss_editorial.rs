@@ -152,6 +152,8 @@ pub struct MossEditorialState {
     pub modal_open: bool,
     pub modal_tab: MossEditorialTab,
     pub pose_picker_open: bool,
+    pub prompt_editor_open: bool,
+    pub prompt_editor_draft: String,
     pub build_due_key: String,
     pub build_due_at: f64,
     pub preview_due_key: String,
@@ -2358,8 +2360,9 @@ pub fn action_control_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, ch
 pub fn show_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     if state.moss_tab.editorial.pose_picker_open {
         pose_picker_modal(ctx, cx, state, now);
-    }
-    if state.moss_tab.editorial.modal_open && !state.moss_tab.editorial.pose_picker_open {
+    } else if state.moss_tab.editorial.prompt_editor_open {
+        prompt_override_modal(ctx, cx, state, now);
+    } else if state.moss_tab.editorial.modal_open {
         scene_modal(ctx, cx, state, now);
     }
 }
@@ -2381,6 +2384,8 @@ struct EditorialActions {
     reload_layout: bool,
     refresh_build: bool,
     layout_changed: bool,
+    open_prompt_editor: Option<String>,
+    send_to_moss_prompt: Option<String>,
     start_generation: bool,
     close: bool,
 }
@@ -5926,6 +5931,7 @@ fn preview_column(
                                     .color(theme.text()),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
                                 if button_sized(
                                     ui,
                                     cx,
@@ -5938,6 +5944,22 @@ fn preview_column(
                                 .clicked()
                                 {
                                     actions.refresh_build = true;
+                                }
+                                if button_sized(
+                                    ui,
+                                    cx,
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Sm,
+                                    "载入编辑",
+                                    None,
+                                    !preview_text.is_empty(),
+                                )
+                                .on_hover_text(
+                                    "将当前装配的提示词载入大框覆盖编辑器，自由修改后再生成",
+                                )
+                                .clicked()
+                                {
+                                    actions.open_prompt_editor = Some(preview_text.clone());
                                 }
                             });
                         });
@@ -6006,17 +6028,70 @@ fn preview_column(
                 {
                     actions.changed = true;
                 }
-                ui.label(
-                    RichText::new("覆盖提示词（留空 = 使用插件装配）")
-                        .font(fonts::regular(10.5))
-                        .color(theme.muted()),
-                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("覆盖提示词（留空 = 插件装配）")
+                            .font(fonts::regular(10.5))
+                            .color(if ed.override_prompt.trim().is_empty() {
+                                theme.muted()
+                            } else {
+                                theme.accent()
+                            }),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Secondary,
+                            ButtonSize::Sm,
+                            "精修",
+                            None,
+                            true,
+                        )
+                        .on_hover_text("打开大框提示词编辑器")
+                        .clicked()
+                        {
+                            let seed = if ed.override_prompt.trim().is_empty() {
+                                preview_text.clone()
+                            } else {
+                                ed.override_prompt.clone()
+                            };
+                            actions.open_prompt_editor = Some(seed);
+                        }
+                        if !ed.override_prompt.trim().is_empty()
+                            && button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "清空",
+                                None,
+                                true,
+                            )
+                            .on_hover_text("清空覆盖提示词，恢复插件自动装配")
+                            .clicked()
+                        {
+                            ed.override_prompt.clear();
+                            actions.changed = true;
+                        }
+                    });
+                });
+                if !ed.override_prompt.trim().is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "已启用自定义覆盖：生成时直接使用下方文本，跳过插件随机与装配",
+                        )
+                        .font(fonts::regular(10.0))
+                        .color(theme.accent()),
+                    );
+                }
                 if text_area(
                     ui,
                     theme,
                     &mut ed.override_prompt,
-                    "覆盖提示词会跳过插件装配与随机抽取",
-                    2,
+                    "点「载入编辑」可把预览文本放进来自由修改",
+                    3,
                     inner_w - 4.0,
                 )
                 .changed()
@@ -6025,34 +6100,52 @@ fn preview_column(
                 }
             });
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
             if button_sized(
                 ui,
                 cx,
                 ButtonKind::Secondary,
                 ButtonSize::Sm,
-                "随机场景",
+                "随机",
                 None,
                 true,
             )
+            .on_hover_text("随机切换场景母题")
             .clicked()
             {
                 actions.random_motif = true;
             }
-            let copy_resp = button_sized(
+            if button_sized(
                 ui,
                 cx,
                 ButtonKind::Secondary,
                 ButtonSize::Sm,
-                "复制提示词",
+                "复制",
                 None,
                 !preview_text.is_empty(),
             )
-            .on_hover_text("复制当前装配的完整提示词");
-            if copy_resp.clicked() {
+            .on_hover_text("复制当前完整提示词")
+            .clicked()
+            {
                 ui.ctx().copy_text(preview_text.clone());
                 state.moss_tab.editorial.status = "已复制提示词".to_owned();
+            }
+            if button_sized(
+                ui,
+                cx,
+                ButtonKind::Secondary,
+                ButtonSize::Sm,
+                "发送到 Moss 提示词",
+                None,
+                !preview_text.is_empty(),
+            )
+            .on_hover_text(
+                "将提示词写入 Moss 主页面正向输入框并关闭场景换装，方便用标签/权重/TIPO 自由调整",
+            )
+            .clicked()
+            {
+                actions.send_to_moss_prompt = Some(preview_text.clone());
             }
         });
     });
@@ -6450,6 +6543,22 @@ fn scene_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     if actions.ensure_depth_lora {
         state.ensure_moss_depth_lora(ctx, true);
     }
+    if let Some(seed_text) = actions.open_prompt_editor {
+        state.moss_tab.editorial.prompt_editor_draft = seed_text;
+        state.moss_tab.editorial.prompt_editor_open = true;
+    }
+    if let Some(text) = actions.send_to_moss_prompt {
+        state.moss_tab.params.base.set_positive_edit_text(text);
+        state.moss_tab.params.editorial.enabled = false;
+        state.moss_tab.editorial.modal_open = false;
+        state.persist_moss_params();
+        state.push_toast(
+            ToastKind::Success,
+            "已发送到 Moss 提示词",
+            "已写入 Moss 正向提示词并关闭场景换装，可自由编辑或微调".to_owned(),
+            now,
+        );
+    }
     if closed {
         state.moss_tab.editorial.modal_open = false;
         if start_generation {
@@ -6457,6 +6566,153 @@ fn scene_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
         }
     }
     let _ = now;
+}
+
+fn prompt_override_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
+    let theme = cx.theme.clone();
+    let mut draft = state.moss_tab.editorial.prompt_editor_draft.clone();
+    let build_text = state.moss_tab.editorial.build.text.clone();
+    let modal_w = (ctx.content_rect().width() - 64.0).clamp(540.0, 920.0);
+    let mut footer_action: Option<u8> = None;
+    let (outcome, _) = modal(
+        ctx,
+        cx,
+        Id::unique("mossed-prompt-override-modal"),
+        "MOSS 提示词精修（覆盖提示词）",
+        modal_w,
+        |ui, cx| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(
+                    RichText::new(format!("{} 字符", draft.chars().count()))
+                        .font(fonts::regular(11.5))
+                        .color(theme.muted()),
+                );
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    "从当前预览重新载入",
+                    None,
+                    !build_text.is_empty(),
+                )
+                .clicked()
+                {
+                    draft = apply_preview_overrides(
+                        &build_text,
+                        "",
+                        &state.moss_tab.params.editorial.trigger_input,
+                    );
+                }
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    "清空覆盖",
+                    None,
+                    !draft.is_empty(),
+                )
+                .clicked()
+                {
+                    draft.clear();
+                }
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    "复制",
+                    None,
+                    !draft.is_empty(),
+                )
+                .clicked()
+                {
+                    ui.ctx().copy_text(draft.clone());
+                }
+            });
+            ui.add_space(6.0);
+            muted_label(
+                ui,
+                &theme,
+                "保存后将写入「覆盖提示词」，生成时直接使用此处内容（跳过插件随机与自动装配）；留空则恢复自动装配。",
+            );
+            ui.add_space(6.0);
+            let editor_w = (ui.available_width() - 4.0).max(300.0);
+            let editor_h = (ctx.content_rect().height() - 280.0).clamp(220.0, 520.0);
+            ScrollArea::vertical()
+                .id_salt("mossed-override-editor-scroll")
+                .max_height(editor_h)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut draft)
+                            .font(fonts::mono(12.0))
+                            .text_color(theme.text())
+                            .desired_width(editor_w)
+                            .desired_rows(18)
+                            .hint_text("在此自由编辑 MOSS 画框 JSON 或自然语言提示词…"),
+                    );
+                });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    "发送到 Moss 提示词（关闭换装）",
+                    None,
+                    !draft.trim().is_empty(),
+                )
+                .clicked()
+                {
+                    footer_action = Some(2);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if button(ui, cx, ButtonKind::Primary, "应用覆盖", None, true).clicked() {
+                        footer_action = Some(1);
+                    }
+                    if button(ui, cx, ButtonKind::Secondary, "取消", None, true).clicked() {
+                        footer_action = Some(0);
+                    }
+                });
+            });
+        },
+    );
+    state.moss_tab.editorial.prompt_editor_draft = draft.clone();
+    if footer_action == Some(1) {
+        state.moss_tab.params.editorial.override_prompt = draft;
+        state.moss_tab.editorial.prompt_editor_open = false;
+        state.moss_tab.editorial.status = if state
+            .moss_tab
+            .params
+            .editorial
+            .override_prompt
+            .trim()
+            .is_empty()
+        {
+            "已清空覆盖提示词，恢复插件装配".to_owned()
+        } else {
+            "已应用自定义覆盖提示词".to_owned()
+        };
+        state.persist_moss_params();
+    } else if footer_action == Some(2) {
+        state.moss_tab.params.base.set_positive_edit_text(draft);
+        state.moss_tab.params.editorial.enabled = false;
+        state.moss_tab.editorial.prompt_editor_open = false;
+        state.moss_tab.editorial.modal_open = false;
+        state.persist_moss_params();
+        state.push_toast(
+            ToastKind::Success,
+            "已发送到 Moss 提示词",
+            "已写入 Moss 正向提示词并关闭场景换装，可自由编辑或微调".to_owned(),
+            now,
+        );
+    } else if outcome.closed || footer_action == Some(0) {
+        state.moss_tab.editorial.prompt_editor_open = false;
+    }
 }
 
 fn pose_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, _now: f64) {

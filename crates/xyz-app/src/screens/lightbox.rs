@@ -66,10 +66,13 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 )
             });
             if plus {
-                zoom = (zoom + 0.2).min(5.0);
+                zoom = (zoom * 1.25).min(8.0);
             }
             if minus {
-                zoom = (zoom - 0.2).max(0.5);
+                zoom = (zoom / 1.25).max(0.25);
+                if zoom <= 1.0 {
+                    offset = Vec2::ZERO;
+                }
             }
             if zero {
                 zoom = 1.0;
@@ -83,6 +86,10 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 screen.center(),
                 Vec2::new(screen.width() * 0.96, screen.height() * 0.92),
             );
+            // 注意交互层级：egui 中后注册的同层 interact 会优先截获点击。
+            // 顺序必须是 backdrop（最底）→ media（中间）→ toolbar（最顶），
+            // 否则 backdrop 会吞掉工具栏按钮点击和图片拖动/双击。
+            let backdrop = ui.interact(screen, Id::unique("lightbox-backdrop"), Sense::click());
             rounded_rect(
                 &painter,
                 content,
@@ -98,18 +105,76 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
             };
             rounded_rect(&painter, media, 8, matte, None);
 
-            let hovered = ui.rect_contains_pointer(media);
-            if hovered {
-                let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-                if scroll.abs() > 0.1 {
-                    zoom = (zoom + scroll.signum() * 0.2).clamp(0.5, 5.0);
+            // 计算工具栏矩形（先算几何，用于排除鼠标滚轮/缩放冲突）
+            let mut items: Vec<(&str, &str)> = vec![
+                ("ZoomIn", "放大 (+)"),
+                ("ZoomOut", "缩小 (-)"),
+                ("RefreshCw", "重置 (0 / 双击)"),
+            ];
+            let mut divider_after = vec![3usize];
+            if can_watermark {
+                items.push(("Stamp", "添加文字水印"));
+            }
+            items.push(("Copy", "复制图片地址"));
+            items.push(("Download", "下载图片"));
+            divider_after.push(items.len());
+            items.push(("X", "关闭 (Esc)"));
+            let gap = 4.0;
+            let divider_w = 9.0;
+            let pad = 6.0;
+            let pct_w = 54.0;
+            let mut inner_w = pct_w + gap;
+            for (i, _) in items.iter().enumerate() {
+                if i > 0 {
+                    inner_w += if divider_after.contains(&i) {
+                        divider_w
+                    } else {
+                        gap
+                    };
                 }
+                inner_w += TOOLBAR_BTN;
+            }
+            let toolbar_w = inner_w + pad * 2.0;
+            let toolbar_h = TOOLBAR_BTN + pad * 2.0;
+            let toolbar = Rect::from_min_size(
+                egui::pos2(content.right() - 16.0 - toolbar_w, content.top() + 16.0),
+                Vec2::new(toolbar_w, toolbar_h),
+            );
+
+            let pointer_pos = ui.input(|i| i.pointer.hover_pos());
+            let over_media = pointer_pos.is_some_and(|p| media.contains(p) && !toolbar.contains(p));
+            let old_zoom = zoom;
+            let mut zoom_anchor = media.center();
+            if over_media {
+                let (scroll_y, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+                if (pinch - 1.0).abs() > 0.001 {
+                    zoom = (zoom * pinch).clamp(0.25, 8.0);
+                    if let Some(p) = pointer_pos {
+                        zoom_anchor = p;
+                    }
+                } else if scroll_y.abs() > 0.1 {
+                    let factor = if scroll_y > 0.0 { 1.18 } else { 1.0 / 1.18 };
+                    zoom = (zoom * factor).clamp(0.25, 8.0);
+                    if let Some(p) = pointer_pos {
+                        zoom_anchor = p;
+                    }
+                }
+            }
+            if (zoom - old_zoom).abs() > 0.0001 && old_zoom > 0.0 {
+                let ratio = zoom / old_zoom;
+                let rel = zoom_anchor - media.center();
+                offset = rel - (rel - offset) * ratio;
             }
             let media_resp =
                 ui.interact(media, Id::unique("lightbox-media"), Sense::click_and_drag());
             if media_resp.double_clicked() {
                 if (zoom - 1.0).abs() < 0.05 {
+                    let anchor = media_resp
+                        .interact_pointer_pos()
+                        .unwrap_or_else(|| media.center());
+                    let rel = anchor - media.center();
                     zoom = 2.0;
+                    offset = -rel;
                 } else {
                     zoom = 1.0;
                     offset = Vec2::ZERO;
@@ -117,6 +182,9 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
             }
             if zoom > 1.0 && media_resp.dragged() {
                 offset += media_resp.drag_delta();
+            }
+            if zoom <= 1.0 {
+                offset = Vec2::ZERO;
             }
             let tex_info = state
                 .textures
@@ -137,7 +205,14 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                     .min((media.height() * 0.94) / size.y.max(1.0))
                     .min(1.0);
                 let scale = fit * zoom;
-                let image_rect = Rect::from_center_size(media.center() + offset, size * scale);
+                let img_size = size * scale;
+                let max_ox = ((img_size.x - media.width()).max(0.0) * 0.5) + 48.0;
+                let max_oy = ((img_size.y - media.height()).max(0.0) * 0.5) + 48.0;
+                if zoom > 1.0 {
+                    offset.x = offset.x.clamp(-max_ox, max_ox);
+                    offset.y = offset.y.clamp(-max_oy, max_oy);
+                }
+                let image_rect = Rect::from_center_size(media.center() + offset, img_size);
                 let clipped = painter.with_clip_rect(media);
                 clipped.rect_filled(
                     image_rect.expand(2.0),
@@ -196,41 +271,7 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 );
             }
 
-            // 工具栏（右上角浮动）
-            let mut items: Vec<(&str, &str)> = vec![
-                ("ZoomIn", "放大 (+)"),
-                ("ZoomOut", "缩小 (-)"),
-                ("RefreshCw", "重置 (0 / 双击)"),
-            ];
-            let mut divider_after = vec![3usize];
-            if can_watermark {
-                items.push(("Stamp", "添加文字水印"));
-            }
-            items.push(("Copy", "复制图片地址"));
-            items.push(("Download", "下载图片"));
-            divider_after.push(items.len());
-            items.push(("X", "关闭 (Esc)"));
-            let gap = 4.0;
-            let divider_w = 9.0;
-            let pad = 6.0;
-            let pct_w = 48.0;
-            let mut inner_w = pct_w + gap;
-            for (i, _) in items.iter().enumerate() {
-                if i > 0 {
-                    inner_w += if divider_after.contains(&i) {
-                        divider_w
-                    } else {
-                        gap
-                    };
-                }
-                inner_w += TOOLBAR_BTN;
-            }
-            let toolbar_w = inner_w + pad * 2.0;
-            let toolbar_h = TOOLBAR_BTN + pad * 2.0;
-            let toolbar = Rect::from_min_size(
-                egui::pos2(content.right() - 16.0 - toolbar_w, content.top() + 16.0),
-                Vec2::new(toolbar_w, toolbar_h),
-            );
+            // 工具栏（最顶层交互）
             rounded_rect(
                 &painter,
                 toolbar,
@@ -243,6 +284,12 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 egui::pos2(x, toolbar.center().y - TOOLBAR_BTN / 2.0),
                 Vec2::new(pct_w, TOOLBAR_BTN),
             );
+            let pct_resp = ui
+                .interact(pct_rect, Id::unique("lightbox-tool-pct"), Sense::click())
+                .on_hover_text("点击重置为 100%");
+            if pct_resp.hovered() {
+                rounded_rect(&painter, pct_rect, 6, theme.surface_hover(), None);
+            }
             painter.text(
                 pct_rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -250,6 +297,10 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 fonts::mono(11.5),
                 theme.text(),
             );
+            if pct_resp.clicked() {
+                zoom = 1.0;
+                offset = Vec2::ZERO;
+            }
             x += pct_w + gap;
             for (i, (icon, tooltip)) in items.iter().enumerate() {
                 if i > 0 {
@@ -294,8 +345,13 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 let resp = resp.on_hover_text(*tooltip);
                 if resp.clicked() {
                     match *icon {
-                        "ZoomIn" => zoom = (zoom + 0.2).min(5.0),
-                        "ZoomOut" => zoom = (zoom - 0.2).max(0.5),
+                        "ZoomIn" => zoom = (zoom * 1.25).min(8.0),
+                        "ZoomOut" => {
+                            zoom = (zoom / 1.25).max(0.25);
+                            if zoom <= 1.0 {
+                                offset = Vec2::ZERO;
+                            }
+                        }
                         "RefreshCw" => {
                             zoom = 1.0;
                             offset = Vec2::ZERO;
@@ -315,7 +371,6 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
             });
 
             // 点击面板外（背景）关闭
-            let backdrop = ui.interact(screen, Id::unique("lightbox-backdrop"), Sense::click());
             if backdrop.clicked()
                 && !content.contains(backdrop.interact_pointer_pos().unwrap_or(screen.center()))
             {
