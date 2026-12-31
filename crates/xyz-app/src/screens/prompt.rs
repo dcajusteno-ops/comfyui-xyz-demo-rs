@@ -4622,14 +4622,21 @@ fn sidebar_body(
                                     .is_some_and(|(id, _)| id == &template.id);
                                 if is_renaming {
                                     let edit_rect = Rect::from_min_size(
-                                        egui::pos2(rect.left() + 8.0, rect.top() + 5.0),
+                                        egui::pos2(rect.left() + 8.0, rect.top() + 6.0),
                                         Vec2::new((card_w - 64.0).max(60.0), 22.0),
                                     );
                                     if let Some((_, draft)) = rename_state.as_mut() {
-                                        let resp = ui.put(
-                                            edit_rect,
+                                        // 使用 new_child 避免 ui.put 篡改外层列表游标导致卡片重叠错位
+                                        let mut edit_ui = ui.new_child(
+                                            egui::UiBuilder::new()
+                                                .max_rect(edit_rect)
+                                                .layout(Layout::left_to_right(Align::Center)),
+                                        );
+                                        let resp = edit_ui.add_sized(
+                                            edit_rect.size(),
                                             egui::TextEdit::singleline(draft)
                                                 .font(fonts::regular(12.0))
+                                                .margin(egui::Margin::symmetric(6, 2))
                                                 .hint_text("模板名称"),
                                         );
                                         if resp.lost_focus()
@@ -4643,7 +4650,7 @@ fn sidebar_body(
                                         }
                                     }
                                     let ok_rect = Rect::from_min_size(
-                                        egui::pos2(rect.right() - 48.0, rect.top() + 6.0),
+                                        egui::pos2(rect.right() - 48.0, rect.top() + 7.0),
                                         Vec2::splat(20.0),
                                     );
                                     if small_icon_button(
@@ -4660,7 +4667,7 @@ fn sidebar_body(
                                         }
                                     }
                                     let cancel_rect = Rect::from_min_size(
-                                        egui::pos2(rect.right() - 26.0, rect.top() + 6.0),
+                                        egui::pos2(rect.right() - 26.0, rect.top() + 7.0),
                                         Vec2::splat(20.0),
                                     );
                                     if small_icon_button(
