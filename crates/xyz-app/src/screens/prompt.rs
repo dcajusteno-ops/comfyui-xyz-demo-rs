@@ -6072,6 +6072,14 @@ mod tests {
         let r18_count = entries.iter().filter(|e| e.scope == "r18").count();
         assert!(neg_count > 0, "expected negative_default scope tags");
         assert!(r18_count > 0, "expected r18 scope tags");
+        assert!(
+            entries.iter().all(|e| !e.text_en.trim().is_empty()),
+            "dictionary must not contain empty text_en entries"
+        );
+        assert!(
+            entries.iter().all(|e| e.category != "Emoji表情"),
+            "default dictionary must exclude Emoji表情 (renders as tofu without emoji font)"
+        );
         let mut bytes = entries.capacity() * std::mem::size_of::<PromptEntry>();
         for entry in &entries {
             bytes += entry.id.capacity()

@@ -37,6 +37,30 @@ WILDCARD_NAMES = ("styles", "lighting", "camera", "quality")
 RECENTS_LIMIT = 100
 BODY_LIMIT_BYTES = 2 * 1024 * 1024
 
+# Curated display order for the unified KB (matching _汇总总览.md, keeping R18/negative last).
+# Any category not listed here is sorted after known ones and before R18/负向提示词.
+CATEGORY_ORDER: list[str] = [
+    "手动新增",
+    "人物与角色",
+    "服装与鞋袜",
+    "发型与身体",
+    "表情与五官",
+    "动作与姿势",
+    "物品与配饰",
+    "环境与场景",
+    "光影与色彩",
+    "构图与镜头",
+    "画风与画师",
+    "质量与后期",
+    "动物与怪物",
+    "模板与分享",
+    "其他",
+    "负向提示词",
+    "R18",
+    "Emoji表情",
+]
+_CATEGORY_RANK: dict[str, int] = {name: idx for idx, name in enumerate(CATEGORY_ORDER)}
+
 # Unified Obsidian category names added alongside legacy names so the Lucky Wheel
 # works seamlessly with both the old 79-category dict and the 18-category unified KB.
 WHEEL_SECTOR_KB_CATS: dict[str, list[str]] = {
@@ -161,7 +185,11 @@ def infer_scope(category: str, raw_scope: str) -> str:
     return scope if scope else "default"
 
 
-def load_unified_kb(kb_dir: Path) -> tuple[list[dict[str, str]], list[str]]:
+def category_sort_key(category: str) -> tuple[int, str]:
+    return (_CATEGORY_RANK.get(category, _CATEGORY_RANK["其他"]), category)
+
+
+def load_unified_kb(kb_dir: Path, *, include_emoji: bool = False) -> tuple[list[dict[str, str]], list[str]]:
     entries: list[dict[str, str]] = []
     seen_ids: set[str] = set()
     fav_ids: list[str] = []
@@ -170,9 +198,12 @@ def load_unified_kb(kb_dir: Path) -> tuple[list[dict[str, str]], list[str]]:
             continue
         meta, rows = parse_table_md(md)
         category = str(meta.get("category") or md.stem).strip() or md.stem
+        if not include_emoji and category == "Emoji表情":
+            continue
         for row in rows:
             rid = row["id"].strip()
-            if not rid or rid in seen_ids:
+            text_en = row["text_en"]
+            if not rid or rid in seen_ids or not text_en.strip():
                 continue
             seen_ids.add(rid)
             scope = infer_scope(category, row["scope"])
@@ -183,12 +214,13 @@ def load_unified_kb(kb_dir: Path) -> tuple[list[dict[str, str]], list[str]]:
                     "category": category,
                     "subcategory": row["subcategory"].strip(),
                     "scope": scope,
-                    "text_en": row["text_en"],
+                    "text_en": text_en,
                     "text_zh": row["text_zh"],
                 }
             )
             if row["fav"].strip().lower() in FAV_TRUE:
                 fav_ids.append(rid)
+    entries.sort(key=lambda e: category_sort_key(e["category"]))
     return entries, fav_ids
 
 
@@ -348,6 +380,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Import comfyui-Obsidian KB into comfyui-xyz-demo-rs.")
     parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT, help="Path to comfyui-Obsidian vault")
     parser.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files")
+    parser.add_argument(
+        "--include-emoji",
+        action="store_true",
+        help="Include raw Emoji表情 entries (excluded by default because egui has no color emoji font)",
+    )
     args = parser.parse_args()
 
     vault = args.vault.resolve()
@@ -373,7 +410,7 @@ def main() -> int:
     old_dict = read_json(dict_path) or []
     old_dict_by_id = {e["id"]: e.get("text_en", "") for e in old_dict if isinstance(e, dict) and "id" in e}
 
-    kb_entries, kb_favs = load_unified_kb(kb_dir)
+    kb_entries, kb_favs = load_unified_kb(kb_dir, include_emoji=args.include_emoji)
     kb_ids = {e["id"] for e in kb_entries}
     kb_by_norm_en: dict[str, str] = {}
     for e in kb_entries:
@@ -391,15 +428,19 @@ def main() -> int:
     meta_path = mirror_dir / "收藏与最近.md"
     mirror_meta = parse_frontmatter(meta_path.read_text(encoding="utf-8"))[0] if meta_path.exists() else {}
 
-    # Keep only customEntries NOT already covered by the unified KB
+    # Keep only valid customEntries NOT already covered by the unified KB
     kept_custom: list[dict[str, Any]] = []
     kept_custom_ids: set[str] = set()
     kept_custom_en: set[str] = set()
     for src_entry in old_custom + mirror_entries:
         eid = str(src_entry.get("id") or "").strip()
+        raw_en = str(src_entry.get("text_en") or "")
+        # Drop broken legacy rows (empty text_en or truncated leading-underscore artifact like "_sheet_grab")
         if not eid or eid in kb_ids or eid in kept_custom_ids:
             continue
-        nk = norm_key(str(src_entry.get("text_en") or ""))
+        if not raw_en.strip() or raw_en.strip().startswith("_"):
+            continue
+        nk = norm_key(raw_en)
         if nk and (nk in kb_by_norm_en or nk in kept_custom_en):
             continue
         kept_custom_ids.add(eid)
@@ -412,7 +453,7 @@ def main() -> int:
                 "scope": infer_scope(str(src_entry.get("category") or ""), str(src_entry.get("scope") or "default")),
                 "source": str(src_entry.get("source") or "我的词库"),
                 "subcategory": str(src_entry.get("subcategory") or ""),
-                "text_en": str(src_entry.get("text_en") or ""),
+                "text_en": raw_en,
                 "text_zh": str(src_entry.get("text_zh") or ""),
             }
         )
