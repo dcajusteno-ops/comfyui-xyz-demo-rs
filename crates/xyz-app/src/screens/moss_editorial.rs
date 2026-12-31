@@ -47,7 +47,14 @@ pub enum MossPicker {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutDragKind {
     Move,
-    Resize,
+    ResizeN,
+    ResizeS,
+    ResizeW,
+    ResizeE,
+    ResizeNW,
+    ResizeNE,
+    ResizeSW,
+    ResizeSE,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -154,6 +161,7 @@ pub struct MossEditorialState {
     pub layout_show_bg: bool,
     pub layout_text_tab: usize,
     pub layout_text_query: String,
+    pub layout_aspect_override: String,
 }
 
 impl Default for MossEditorialState {
@@ -195,6 +203,7 @@ impl Default for MossEditorialState {
             layout_show_bg: true,
             layout_text_tab: 0,
             layout_text_query: String::new(),
+            layout_aspect_override: String::new(),
         }
     }
 }
@@ -791,18 +800,162 @@ impl AppState {
         self.moss_tab.editorial.active_picker = Some(MossPicker::Layout);
     }
 
-    /// 一次性调用 `/comfy/mossed/layout` 读取当前素材的初始画框作为模板（之后完全独立编辑与编译）。
+    /// 无场景母题时，直接在 Rust 本地按「风格 + 角色 + 服装 + 姿势」拼装画框布局（不回退到赛博霓虹眼）。
+    fn build_standalone_layout(&self, aspect: &str) -> MossLayout {
+        let ed = &self.moss_tab.params.editorial;
+        let style_desc = if ed.art_style.trim().is_empty()
+            || ed.art_style == xyz_core::moss_editorial::MOSS_EDITORIAL_DEFAULT_ART_STYLE
+        {
+            String::new()
+        } else {
+            ed.art_style.trim().to_owned()
+        };
+        let char_desc = if ed.character_is_keep() {
+            String::new()
+        } else if let Some(c) = self
+            .moss_tab
+            .editorial
+            .char_detail
+            .as_ref()
+            .filter(|c| c.id == ed.character.trim())
+        {
+            let name = if c.zh.is_empty() { &c.id } else { &c.zh };
+            let work = if c.work_zh.is_empty() {
+                &c.work
+            } else {
+                &c.work_zh
+            };
+            if work.is_empty() {
+                format!("画面主体为角色 {name}")
+            } else {
+                format!("画面主体为来自《{work}》的角色 {name} ({})", c.id)
+            }
+        } else {
+            format!("画面主体为角色 {}", ed.character.trim())
+        };
+        let outfit_desc = if !ed.item.is_empty() {
+            self.moss_tab
+                .editorial
+                .outfits
+                .data
+                .as_ref()
+                .and_then(|d| {
+                    if let Some(id) = ed.item.strip_prefix("char:") {
+                        d.character.iter().find(|o| o.id == id)
+                    } else if let Some(id) = ed.item.strip_prefix("lib:") {
+                        d.library.iter().find(|o| o.id == id)
+                    } else {
+                        None
+                    }
+                })
+                .map(|o| {
+                    let tags = if o.tags_zh.is_empty() {
+                        o.tags.join("、")
+                    } else {
+                        o.tags_zh.join("、")
+                    };
+                    if tags.is_empty() {
+                        format!("身穿{}", o.zh)
+                    } else {
+                        format!("身穿{}（{tags}）", o.zh)
+                    }
+                })
+                .unwrap_or_else(|| format!("服装：{}", ed.item))
+        } else if ed.costume == MOSS_EDITORIAL_AUTO_COSTUME
+            || ed.costume == MOSS_EDITORIAL_KEEP_COSTUME
+        {
+            String::new()
+        } else if let Some(m) = &self.moss_tab.editorial.manifest {
+            m.costume_templates
+                .iter()
+                .find(|t| t.id == ed.costume)
+                .map(|t| {
+                    if t.desc.is_empty() {
+                        format!("服装版型：{}", t.zh)
+                    } else {
+                        format!("服装版型：{}（{}）", t.zh, t.desc)
+                    }
+                })
+                .unwrap_or_else(|| format!("服装版型：{}", ed.costume))
+        } else {
+            format!("服装版型：{}", ed.costume)
+        };
+        let pose_desc = if ed.pose_id.trim().is_empty() {
+            String::new()
+        } else if let Some(p) = self
+            .moss_tab
+            .editorial
+            .pose_detail
+            .as_ref()
+            .filter(|p| p.id == ed.pose_id.trim())
+        {
+            let name = if p.name_zh.is_empty() {
+                &p.name
+            } else {
+                &p.name_zh
+            };
+            format!("动作姿势：{name}，视角：{}", p.angle_zh)
+        } else {
+            format!("动作姿势：{}", ed.pose_id.trim())
+        };
+
+        let mut summary_parts = Vec::new();
+        if !style_desc.is_empty() {
+            summary_parts.push(style_desc);
+        }
+        summary_parts.push(format!("{aspect} 构图"));
+        let mut char_parts = Vec::new();
+        if !char_desc.is_empty() {
+            char_parts.push(char_desc);
+        }
+        if !outfit_desc.is_empty() {
+            char_parts.push(outfit_desc);
+        }
+        if !pose_desc.is_empty() {
+            char_parts.push(pose_desc);
+        }
+        let mut items = vec![MossLayoutItem {
+            id: "bg_1".to_owned(),
+            label: "object".to_owned(),
+            caption: "简洁和谐的背景环境与光影氛围（可自由修改）".to_owned(),
+            text: String::new(),
+            bbox: [0.0, 0.0, 1.0, 1.0],
+        }];
+        if !char_parts.is_empty() {
+            items.push(MossLayoutItem {
+                id: "char_1".to_owned(),
+                label: "character".to_owned(),
+                caption: char_parts.join("，"),
+                text: String::new(),
+                bbox: [0.10, 0.20, 0.94, 0.80],
+            });
+        }
+        MossLayout {
+            aspect: aspect.to_owned(),
+            canvas: "single".to_owned(),
+            summary: summary_parts.join("，"),
+            items,
+            ..Default::default()
+        }
+    }
+
+    /// 一次性调用 `/comfy/mossed/layout` 读取当前素材的初始画框作为模板（未选场景时本地组装，不报错卡死）。
     pub fn fetch_moss_layout(&mut self, ctx: &Context) {
         if self.moss_tab.editorial.layout_loading {
             return;
         }
-        let ed = &self.moss_tab.params.editorial;
-        if ed.motif_is_empty() {
-            self.moss_tab.editorial.layout_error =
-                Some("当前未选择场景母题，请先选一个场景，或直接手动增删画框".to_owned());
+        let aspect = moss_aspect_for_base(&self.moss_tab.params.base);
+        if self.moss_tab.params.editorial.motif_is_empty() {
+            let layout = self.build_standalone_layout(aspect);
+            let count = layout.items.len();
+            self.moss_tab.editorial.layout = layout;
+            self.moss_tab.editorial.layout_selected = count.saturating_sub(1);
+            self.moss_tab.editorial.layout_error = None;
+            self.moss_tab.editorial.layout_status =
+                format!("当前未选场景，已按角色/服装/风格/姿势生成 {count} 个可编辑画框");
             return;
         }
-        let aspect = moss_aspect_for_base(&self.moss_tab.params.base);
+        let ed = &self.moss_tab.params.editorial;
         let (w, h) = self.moss_tab.params.base.resolved_size();
         let path = format!(
             "/comfy/mossed/layout?motif={}&char={}&aspect={}&costume={}&item={}&width={}&height={}&pose_id={}&pose_mode={}&art_style={}&lora=0",
@@ -826,14 +979,22 @@ impl AppState {
         });
     }
 
-    /// 调用 `/comfy/mossed/build` 生成提示词草稿，完成后按 `action` 写入主输入框 / 复制 / 存仓库。
+    /// 调用 `/comfy/mossed/build` 生成提示词草稿（未选场景时改为本地纯 Rust 拼装，支持 JSON 与中文自然语言）。
     pub fn moss_editorial_fill_prompt(&mut self, ctx: &Context, action: PromptFillAction) {
         if self.moss_tab.editorial.fill_loading {
             return;
         }
+        let aspect = moss_aspect_for_base(&self.moss_tab.params.base);
+        let (w, h) = self.moss_tab.params.base.resolved_size();
         if self.moss_tab.params.editorial.motif_is_empty() {
-            self.moss_tab.editorial.status =
-                "请先选择一个场景母题后再生成（或点「画框布局」自由编辑）".to_owned();
+            let layout = self.build_standalone_layout(aspect);
+            let text = if self.moss_tab.params.editorial.output_mode == "MOSS画框JSON" {
+                compile_layout_json(&layout, w.max(64), h.max(64))
+            } else {
+                compile_layout_plain_text(&layout)
+            };
+            let now = ctx.input(|i| i.time);
+            self.apply_moss_generated_prompt(ctx, action, text, now);
             return;
         }
         let ed = &self.moss_tab.params.editorial;
@@ -1752,13 +1913,15 @@ pub fn pose_control_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, chan
                                 cx,
                                 ButtonKind::Secondary,
                                 ButtonSize::Sm,
-                                "设为 0.30",
+                                "推荐参数 (1.15 / 0.80)",
                                 None,
                                 true,
                             )
+                            .on_hover_text("宽松深度图为模糊柔化图，6–8 步模型下建议适当提高强度与结束步占比")
                             .clicked()
                         {
-                            ed.pose_end_percent = 0.30;
+                            ed.pose_strength = 1.15;
+                            ed.pose_end_percent = 0.80;
                             local = true;
                         }
                     });
@@ -1769,6 +1932,13 @@ pub fn pose_control_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, chan
                     }
                     ui.add_space(4.0);
                     if ed.uses_pose_control() {
+                        if ed.pose_mode == "宽松深度" {
+                            muted_label(
+                                ui,
+                                &theme,
+                                "提示：「宽松深度」发送的是柔化模糊深度图，6–8 步快速模型下约束会明显弱于「精准深度」，若动作偏离请改用「精准深度」。",
+                            );
+                        }
                         if !options.moss_editorial_available || !options.moss_image_control_available
                         {
                             ui.label(
@@ -3465,12 +3635,51 @@ fn toggle_style_phrase(caption: &mut String, phrase: &str) {
     *caption = parts.join("，");
 }
 
+fn hit_test_bbox_drag(rect: Rect, pos: egui::Pos2) -> Option<LayoutDragKind> {
+    let tol = 9.0_f32;
+    let expanded = rect.expand(tol);
+    if !expanded.contains(pos) {
+        return None;
+    }
+    let near_l = (pos.x - rect.left()).abs() <= tol;
+    let near_r = (pos.x - rect.right()).abs() <= tol;
+    let near_t = (pos.y - rect.top()).abs() <= tol;
+    let near_b = (pos.y - rect.bottom()).abs() <= tol;
+    match (near_l, near_r, near_t, near_b) {
+        (true, _, true, _) => Some(LayoutDragKind::ResizeNW),
+        (_, true, true, _) => Some(LayoutDragKind::ResizeNE),
+        (true, _, _, true) => Some(LayoutDragKind::ResizeSW),
+        (_, true, _, true) => Some(LayoutDragKind::ResizeSE),
+        (_, _, true, _) => Some(LayoutDragKind::ResizeN),
+        (_, _, _, true) => Some(LayoutDragKind::ResizeS),
+        (true, _, _, _) => Some(LayoutDragKind::ResizeW),
+        (_, true, _, _) => Some(LayoutDragKind::ResizeE),
+        _ if rect.contains(pos) => Some(LayoutDragKind::Move),
+        _ => None,
+    }
+}
+
 fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     let theme = cx.theme.clone();
     let (res_w, res_h) = state.moss_tab.params.base.resolved_size();
-    let canvas_w_px = res_w.max(64);
-    let canvas_h_px = res_h.max(64);
-    let aspect = moss_aspect_for_base(&state.moss_tab.params.base);
+    let base_aspect = moss_aspect_for_base(&state.moss_tab.params.base);
+    let mut aspect_override = state.moss_tab.editorial.layout_aspect_override.clone();
+    let (canvas_w_px, canvas_h_px, aspect) = if aspect_override.is_empty() {
+        (res_w.max(64), res_h.max(64), base_aspect.to_owned())
+    } else {
+        let ratio = xyz_core::resolution::ratio_for_moss_aspect(&aspect_override);
+        let (mp, mult) = state
+            .moss_tab
+            .params
+            .base
+            .resolution
+            .as_ref()
+            .map(|r| (r.megapixels, r.multiple))
+            .unwrap_or((1.0, 16));
+        let (w, h) = xyz_core::resolution::compute_size(ratio, mp, mult)
+            .unwrap_or((res_w.max(64), res_h.max(64)));
+        (w.max(64), h.max(64), aspect_override.clone())
+    };
     let mut layout = state.moss_tab.editorial.layout.clone();
     let mut selected = state.moss_tab.editorial.layout_selected;
     if selected >= layout.items.len() {
@@ -3605,42 +3814,70 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                 );
                             }
 
-                            // 交互命中（点选、拖拽移动、右下角手柄缩放）
+                            // 交互命中（点选、拖拽移动、8 向边角自由缩放）
                             let resp = ui.interact(
                                 stage_rect,
                                 Id::unique("mossed-layout-stage"),
                                 Sense::click_and_drag(),
                             );
+                            let bbox_rect = |bbox: [f64; 4]| {
+                                Rect::from_min_max(
+                                    egui::pos2(
+                                        stage_rect.left() + bbox[1] as f32 * stage_rect.width(),
+                                        stage_rect.top() + bbox[0] as f32 * stage_rect.height(),
+                                    ),
+                                    egui::pos2(
+                                        stage_rect.left() + bbox[3] as f32 * stage_rect.width(),
+                                        stage_rect.top() + bbox[2] as f32 * stage_rect.height(),
+                                    ),
+                                )
+                            };
+                            if let Some(pos) = resp.hover_pos().or_else(|| resp.interact_pointer_pos()) {
+                                let hover_kind = drag.map(|d| d.kind).or_else(|| {
+                                    layout
+                                        .items
+                                        .get(selected)
+                                        .and_then(|item| hit_test_bbox_drag(bbox_rect(item.bbox), pos))
+                                });
+                                let cursor = match hover_kind {
+                                    Some(LayoutDragKind::ResizeNW | LayoutDragKind::ResizeSE) => {
+                                        Some(egui::CursorIcon::ResizeNwSe)
+                                    }
+                                    Some(LayoutDragKind::ResizeNE | LayoutDragKind::ResizeSW) => {
+                                        Some(egui::CursorIcon::ResizeNeSw)
+                                    }
+                                    Some(LayoutDragKind::ResizeN | LayoutDragKind::ResizeS) => {
+                                        Some(egui::CursorIcon::ResizeVertical)
+                                    }
+                                    Some(LayoutDragKind::ResizeW | LayoutDragKind::ResizeE) => {
+                                        Some(egui::CursorIcon::ResizeHorizontal)
+                                    }
+                                    Some(LayoutDragKind::Move) if drag.is_some() => {
+                                        Some(egui::CursorIcon::Grabbing)
+                                    }
+                                    Some(LayoutDragKind::Move) => Some(egui::CursorIcon::Grab),
+                                    None => None,
+                                };
+                                if let Some(icon) = cursor {
+                                    ctx.set_cursor_icon(icon);
+                                }
+                            }
                             if resp.clicked() || resp.drag_started() {
                                 if let Some(pos) = resp.interact_pointer_pos() {
-                                    // 优先命中当前选中框的右下角缩放手柄
+                                    // 优先命中当前选中框的 8 向边角手柄
                                     let mut hit_drag: Option<MossLayoutDrag> = None;
                                     if let Some(item) = layout.items.get(selected) {
-                                        let r = Rect::from_min_max(
-                                            egui::pos2(
-                                                stage_rect.left()
-                                                    + item.bbox[1] as f32 * stage_rect.width(),
-                                                stage_rect.top()
-                                                    + item.bbox[0] as f32 * stage_rect.height(),
-                                            ),
-                                            egui::pos2(
-                                                stage_rect.left()
-                                                    + item.bbox[3] as f32 * stage_rect.width(),
-                                                stage_rect.top()
-                                                    + item.bbox[2] as f32 * stage_rect.height(),
-                                            ),
-                                        );
-                                        let handle = Rect::from_center_size(
-                                            r.right_bottom(),
-                                            Vec2::splat(18.0),
-                                        );
-                                        if handle.contains(pos) {
-                                            hit_drag = Some(MossLayoutDrag {
-                                                index: selected,
-                                                kind: LayoutDragKind::Resize,
-                                                start_pos: pos,
-                                                orig_bbox: item.bbox,
-                                            });
+                                        if let Some(kind) =
+                                            hit_test_bbox_drag(bbox_rect(item.bbox), pos)
+                                        {
+                                            if kind != LayoutDragKind::Move {
+                                                hit_drag = Some(MossLayoutDrag {
+                                                    index: selected,
+                                                    kind,
+                                                    start_pos: pos,
+                                                    orig_bbox: item.bbox,
+                                                });
+                                            }
                                         }
                                     }
                                     if hit_drag.is_none() {
@@ -3649,27 +3886,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                             .items
                                             .iter()
                                             .enumerate()
-                                            .filter(|(_, item)| {
-                                                let r = Rect::from_min_max(
-                                                    egui::pos2(
-                                                        stage_rect.left()
-                                                            + item.bbox[1] as f32
-                                                                * stage_rect.width(),
-                                                        stage_rect.top()
-                                                            + item.bbox[0] as f32
-                                                                * stage_rect.height(),
-                                                    ),
-                                                    egui::pos2(
-                                                        stage_rect.left()
-                                                            + item.bbox[3] as f32
-                                                                * stage_rect.width(),
-                                                        stage_rect.top()
-                                                            + item.bbox[2] as f32
-                                                                * stage_rect.height(),
-                                                    ),
-                                                );
-                                                r.contains(pos)
-                                            })
+                                            .filter(|(_, item)| bbox_rect(item.bbox).contains(pos))
                                             .map(|(i, item)| {
                                                 let area = (item.bbox[2] - item.bbox[0]).abs()
                                                     * (item.bbox[3] - item.bbox[1]).abs();
@@ -3700,18 +3917,42 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                         let dy = ((pos.y - d.start_pos.y) / stage_rect.height())
                                             as f64;
                                         let [y1, x1, y2, x2] = d.orig_bbox;
+                                        let min_sz = 0.05;
                                         match d.kind {
                                             LayoutDragKind::Move => {
-                                                let bh = (y2 - y1).clamp(0.06, 1.0);
-                                                let bw = (x2 - x1).clamp(0.06, 1.0);
+                                                let bh = (y2 - y1).clamp(min_sz, 1.0);
+                                                let bw = (x2 - x1).clamp(min_sz, 1.0);
                                                 let ny1 = (y1 + dy).clamp(0.0, 1.0 - bh);
                                                 let nx1 = (x1 + dx).clamp(0.0, 1.0 - bw);
                                                 item.bbox = [ny1, nx1, ny1 + bh, nx1 + bw];
                                             }
-                                            LayoutDragKind::Resize => {
-                                                let ny2 = (y2 + dy).clamp(y1 + 0.06, 1.0);
-                                                let nx2 = (x2 + dx).clamp(x1 + 0.06, 1.0);
-                                                item.bbox = [y1, x1, ny2, nx2];
+                                            LayoutDragKind::ResizeN => {
+                                                item.bbox[0] = (y1 + dy).clamp(0.0, y2 - min_sz);
+                                            }
+                                            LayoutDragKind::ResizeS => {
+                                                item.bbox[2] = (y2 + dy).clamp(y1 + min_sz, 1.0);
+                                            }
+                                            LayoutDragKind::ResizeW => {
+                                                item.bbox[1] = (x1 + dx).clamp(0.0, x2 - min_sz);
+                                            }
+                                            LayoutDragKind::ResizeE => {
+                                                item.bbox[3] = (x2 + dx).clamp(x1 + min_sz, 1.0);
+                                            }
+                                            LayoutDragKind::ResizeNW => {
+                                                item.bbox[0] = (y1 + dy).clamp(0.0, y2 - min_sz);
+                                                item.bbox[1] = (x1 + dx).clamp(0.0, x2 - min_sz);
+                                            }
+                                            LayoutDragKind::ResizeNE => {
+                                                item.bbox[0] = (y1 + dy).clamp(0.0, y2 - min_sz);
+                                                item.bbox[3] = (x2 + dx).clamp(x1 + min_sz, 1.0);
+                                            }
+                                            LayoutDragKind::ResizeSW => {
+                                                item.bbox[2] = (y2 + dy).clamp(y1 + min_sz, 1.0);
+                                                item.bbox[1] = (x1 + dx).clamp(0.0, x2 - min_sz);
+                                            }
+                                            LayoutDragKind::ResizeSE => {
+                                                item.bbox[2] = (y2 + dy).clamp(y1 + min_sz, 1.0);
+                                                item.bbox[3] = (x2 + dx).clamp(x1 + min_sz, 1.0);
                                             }
                                         }
                                     }
@@ -3795,11 +4036,15 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                     }
                                 }
                                 if is_sel {
-                                    let handle = Rect::from_center_size(
-                                        rect.right_bottom() - Vec2::splat(2.0),
-                                        Vec2::splat(11.0),
-                                    );
-                                    ui.painter().rect_filled(handle, 2.0, color);
+                                    for corner in [
+                                        rect.left_top(),
+                                        rect.right_top(),
+                                        rect.left_bottom(),
+                                        rect.right_bottom(),
+                                    ] {
+                                        let handle = Rect::from_center_size(corner, Vec2::splat(9.0));
+                                        ui.painter().rect_filled(handle, 2.0, color);
+                                    }
                                 }
                             }
                             ui.painter().text(
@@ -3876,6 +4121,27 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                 status = "已清空所有画框".to_owned();
                                             }
                                             checkbox_field(ui, &theme, &mut show_bg, "底图", 64.0);
+                                            let aspect_opts: Vec<(String, String)> = vec![
+                                                (
+                                                    String::new(),
+                                                    format!("跟随 Moss ({base_aspect})"),
+                                                ),
+                                                ("9:16".to_owned(), "画布 9:16".to_owned()),
+                                                ("2:3".to_owned(), "画布 2:3".to_owned()),
+                                                ("3:4".to_owned(), "画布 3:4".to_owned()),
+                                                ("1:1".to_owned(), "画布 1:1".to_owned()),
+                                                ("4:3".to_owned(), "画布 4:3".to_owned()),
+                                                ("3:2".to_owned(), "画布 3:2".to_owned()),
+                                                ("16:9".to_owned(), "画布 16:9".to_owned()),
+                                            ];
+                                            combo_labeled(
+                                                ui,
+                                                &theme,
+                                                "mossed-layout-aspect",
+                                                &mut aspect_override,
+                                                &aspect_opts,
+                                                124.0,
+                                            );
                                         });
                                         if let Some(err) = &error {
                                             ui.label(
@@ -4023,6 +4289,34 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                         ) {
                                                             item.label = key.to_owned();
                                                         }
+                                                    }
+                                                    if button_sized(
+                                                        ui,
+                                                        cx,
+                                                        ButtonKind::Secondary,
+                                                        ButtonSize::Sm,
+                                                        "铺满画布",
+                                                        None,
+                                                        true,
+                                                    )
+                                                    .on_hover_text("将当前选中框拉满整个画布 [0, 0, 100, 100]")
+                                                    .clicked()
+                                                    {
+                                                        item.bbox = [0.0, 0.0, 1.0, 1.0];
+                                                    }
+                                                    if button_sized(
+                                                        ui,
+                                                        cx,
+                                                        ButtonKind::Secondary,
+                                                        ButtonSize::Sm,
+                                                        "居中",
+                                                        None,
+                                                        true,
+                                                    )
+                                                    .on_hover_text("将当前选中框重置到画布中央")
+                                                    .clicked()
+                                                    {
+                                                        item.bbox = [0.12, 0.22, 0.94, 0.78];
                                                     }
                                                 });
                                                 if item.label == "text" {
@@ -4415,6 +4709,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     state.moss_tab.editorial.layout_show_bg = show_bg;
     state.moss_tab.editorial.layout_text_tab = text_tab;
     state.moss_tab.editorial.layout_text_query = text_query;
+    state.moss_tab.editorial.layout_aspect_override = aspect_override;
     state.moss_tab.editorial.layout_status = status;
 
     if do_fetch {
@@ -4574,5 +4869,42 @@ mod tests {
             cap,
             "画面标题文字，纯净高对比白色字面，飞白墨迹与宣纸墨滴飞溅"
         );
+    }
+
+    #[test]
+    fn fill_prompt_without_motif_works_locally_for_plain_and_json() {
+        let (_rt, mut state) = test_state();
+        state.moss_tab.params.editorial.motif = MOSS_EDITORIAL_NO_MOTIF.to_owned();
+        state.moss_tab.params.editorial.character = "ronova".to_owned();
+        state.moss_tab.editorial.char_detail = Some(MossCharacter {
+            id: "ronova".to_owned(),
+            zh: "若娜瓦".to_owned(),
+            work_zh: "原神".to_owned(),
+            ..Default::default()
+        });
+        state.moss_tab.params.editorial.output_mode = "中文自然语言".to_owned();
+        let ctx = Context::default();
+        state.moss_editorial_fill_prompt(&ctx, PromptFillAction::Replace);
+        let plain = state.moss_tab.params.base.positive_edit_text();
+        assert!(plain.contains("若娜瓦"));
+        assert!(!plain.contains("cyborg"));
+
+        state.moss_tab.params.editorial.output_mode = "MOSS画框JSON".to_owned();
+        state.moss_editorial_fill_prompt(&ctx, PromptFillAction::Replace);
+        let json_text = state.moss_tab.params.base.positive_edit_text();
+        assert!(json_text.contains("\"abs_centralized\""));
+        assert!(json_text.contains("若娜瓦"));
+    }
+
+    #[test]
+    fn fetch_layout_without_motif_builds_standalone_layout() {
+        let (_rt, mut state) = test_state();
+        state.moss_tab.params.editorial.motif = MOSS_EDITORIAL_NO_MOTIF.to_owned();
+        state.moss_tab.params.editorial.character = "miku".to_owned();
+        let ctx = Context::default();
+        state.fetch_moss_layout(&ctx);
+        assert!(state.moss_tab.editorial.layout_error.is_none());
+        assert_eq!(state.moss_tab.editorial.layout.items.len(), 2);
+        assert!(state.moss_tab.editorial.layout_status.contains("未选场景"));
     }
 }

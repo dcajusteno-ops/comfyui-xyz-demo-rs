@@ -1525,6 +1525,12 @@ pub fn build_moss_prompt(
         // 覆盖提示词固定传入 Moss 主页面正向提示词（100% 由用户控制，禁用随机池）。
         let aspect = crate::moss_editorial::moss_aspect_for_base(base);
         let seed32 = resolved_seed.rem_euclid(1i64 << 32);
+        // 插件母题为必填枚举，用户清空场景时传默认占位（覆盖提示词仍 100% 使用用户主输入框）
+        let motif_for_node = if editorial.motif_is_empty() {
+            crate::moss_editorial::MOSS_EDITORIAL_DEFAULT_MOTIF
+        } else {
+            editorial.motif.as_str()
+        };
         prompt.insert(
             "editorial".to_owned(),
             node(
@@ -1534,7 +1540,7 @@ pub fn build_moss_prompt(
                     "随机种子": seed32,
                     "每次重随机": base.randomize_seed,
                     "角色": editorial.character,
-                    "母题": editorial.motif,
+                    "母题": motif_for_node,
                     "画幅": aspect,
                     "服装": editorial.costume,
                     "单品": editorial.item,
