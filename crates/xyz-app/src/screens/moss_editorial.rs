@@ -171,6 +171,7 @@ pub struct MossEditorialState {
     pub layout_presets_mtime: Option<(SystemTime, u64)>,
     pub layout_presets_loaded: bool,
     pub layout_preset_cat: String,
+    pub layout_climax_mode: bool,
 }
 
 impl Default for MossEditorialState {
@@ -219,6 +220,7 @@ impl Default for MossEditorialState {
             layout_presets_mtime: None,
             layout_presets_loaded: false,
             layout_preset_cat: String::new(),
+            layout_climax_mode: false,
         }
     }
 }
@@ -3059,6 +3061,46 @@ fn layout_preset_category(p: &LayoutPreset) -> &str {
     }
 }
 
+/// 高潮/射精模式下把 NSFW 模板标签后缀替换为「高潮·射精」（男女）或「高潮」（女女）。
+fn climax_layout_label(p: &LayoutPreset) -> String {
+    let base = p.label.strip_suffix("（NSFW）").unwrap_or(&p.label);
+    if p.label.starts_with("男女") {
+        format!("{base}（高潮·射精）")
+    } else {
+        format!("{base}（高潮）")
+    }
+}
+
+/// 高潮/射精模式：在模板 summary 与人物描述后追加高潮/射精描写，生成对应变体。
+fn climax_layout_preset(p: &LayoutPreset) -> LayoutPreset {
+    let mut out = p.clone();
+    if !p.nsfw {
+        return out;
+    }
+    let male_female = p.label.starts_with("男女");
+    out.label = climax_layout_label(p);
+    out.summary = format!(
+        "{} 画面定格在两人达到高潮的瞬间：肌肤泛红发烫、薄汗淋漓、身体轻颤，表情失神而陶醉，气氛炙热浓烈。",
+        p.summary
+    );
+    for (idx, ch) in out.chars.iter_mut().enumerate() {
+        if male_female && idx == 0 {
+            ch.caption.push_str(
+                " 他腰胯紧贴深入、在她体内或体外达到高潮射精，小腹与肌肉紧绷，呼吸粗重。",
+            );
+        } else if male_female {
+            ch.caption.push_str(
+                " 她仰头弓腰在高潮中轻颤，双颊潮红，眼神失焦，双唇微张轻喘，肌肤泛着薄汗光泽。",
+            );
+        } else {
+            ch.caption.push_str(
+                " 她在高潮中弓起腰肢轻颤，双颊潮红，眼神失神迷离，双唇微张轻喘，肌肤泛着薄汗与水光。",
+            );
+        }
+    }
+    out
+}
+
 fn load_layout_presets(path: &Path) -> Vec<LayoutPreset> {
     if let Ok(text) = std::fs::read_to_string(path) {
         let parsed = parse_layout_presets(&text);
@@ -4170,6 +4212,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     let error = state.moss_tab.editorial.layout_error.clone();
     let mut status = state.moss_tab.editorial.layout_status.clone();
     let mut preset_cat = state.moss_tab.editorial.layout_preset_cat.clone();
+    let mut climax_mode = state.moss_tab.editorial.layout_climax_mode;
 
     // 底图候选：优先深度预览（仅在非旁路模式），其次当前场景母题缩略图
     let bg_tex = if show_bg {
@@ -4762,7 +4805,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                         .color(theme.muted()),
                                                 )
                                                 .on_hover_text(
-                                                    "模板来自 data/moss_layout_presets.json，支持可选 \"category\" 字段自定义分类",
+                                                    "模板来自 data/moss_layout_presets.json，支持可选 \"category\" 字段自定义分类；「高潮 / 射精」开启后 NSFW 模板切换为高潮·射精版本（男女）或高潮版本（女女）",
                                                 );
                                                 if regular_cnt > 0
                                                     && chip_button(
@@ -4792,6 +4835,9 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                 ) {
                                                     preset_cat = ALL_KEY.to_owned();
                                                 }
+                                                if chip_button(ui, cx, "高潮 / 射精", climax_mode) {
+                                                    climax_mode = !climax_mode;
+                                                }
                                             });
                                             ui.add_space(4.0);
                                             let visible: Vec<(usize, &LayoutPreset)> = presets
@@ -4806,7 +4852,18 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                                                 for (idx, p) in visible {
-                                                    let hover = if p.nsfw {
+                                                    let climax = climax_mode && p.nsfw;
+                                                    let display_label = if climax {
+                                                        climax_layout_label(p)
+                                                    } else {
+                                                        p.label.clone()
+                                                    };
+                                                    let hover = if climax {
+                                                        format!(
+                                                            "套用成人向「{}」高潮 / 射精版（推荐画幅 {}，自动填入已选角色；请确认角色均为成年人）",
+                                                            p.label, p.suggested_aspect
+                                                        )
+                                                    } else if p.nsfw {
                                                         format!(
                                                             "套用成人向「{}」（推荐画幅 {}，自动填入已选角色；请确认角色均为成年人）",
                                                             p.label, p.suggested_aspect
@@ -4822,7 +4879,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                         cx,
                                                         ButtonKind::Secondary,
                                                         ButtonSize::Sm,
-                                                        &p.label,
+                                                        &display_label,
                                                         None,
                                                         true,
                                                     )
@@ -5311,18 +5368,24 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     state.moss_tab.editorial.layout_text_query = text_query;
     state.moss_tab.editorial.layout_aspect_override = aspect_override;
     state.moss_tab.editorial.layout_preset_cat = preset_cat;
+    state.moss_tab.editorial.layout_climax_mode = climax_mode;
     state.moss_tab.editorial.layout_status = status;
 
     if let Some(pidx) = preset_pick {
         if let Some(preset) = presets.get(pidx) {
+            let applied = if climax_mode && preset.nsfw {
+                climax_layout_preset(preset)
+            } else {
+                preset.clone()
+            };
             let eff_chars = state.effective_chars();
-            state.moss_tab.editorial.layout = apply_layout_preset(preset, &eff_chars);
+            state.moss_tab.editorial.layout = apply_layout_preset(&applied, &eff_chars);
             state.moss_tab.editorial.layout_selected = 1;
-            state.moss_tab.editorial.layout_aspect_override = preset.suggested_aspect.to_owned();
+            state.moss_tab.editorial.layout_aspect_override = applied.suggested_aspect.to_owned();
             state.moss_tab.editorial.layout_error = None;
             state.moss_tab.editorial.layout_status = format!(
                 "已载入「{}」（推荐画幅 {}），修改角色/细节后即可直接出图",
-                preset.label, preset.suggested_aspect
+                applied.label, applied.suggested_aspect
             );
         }
     }
@@ -5589,7 +5652,7 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/moss_layout_presets.json");
         let presets = load_layout_presets(&path);
-        assert!(presets.len() >= 122);
+        assert!(presets.len() >= 142);
         let kiss = presets
             .iter()
             .find(|p| p.label == "双人亲吻近景")
@@ -5607,9 +5670,9 @@ mod tests {
     fn nsfw_layout_presets_cover_male_female_and_female_female() {
         let chars = preset_test_chars();
         let presets = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON);
-        assert!(presets.len() >= 122);
+        assert!(presets.len() >= 142);
         let nsfw: Vec<&LayoutPreset> = presets.iter().filter(|p| p.nsfw).collect();
-        assert!(nsfw.len() >= 115);
+        assert!(nsfw.len() >= 135);
         let male_female = nsfw
             .iter()
             .filter(|p| {
@@ -5623,8 +5686,8 @@ mod tests {
                 p.chars.len() >= 2 && p.chars.iter().all(|c| c.caption.contains("成年女性角色"))
             })
             .count();
-        assert!(male_female >= 56);
-        assert!(female_female >= 59);
+        assert!(male_female >= 66);
+        assert!(female_female >= 69);
         let toy_presets = nsfw
             .iter()
             .filter(|p| p.label.contains("假阳具") || p.label.contains("双头"))
@@ -5697,5 +5760,36 @@ mod tests {
             r#"{"presets":[{"label":"测试","category":"自建分组","chars":[{"caption":"x","bbox":[0,0,1,1]}]}]}"#,
         );
         assert_eq!(layout_preset_category(&custom[0]), "自建分组");
+    }
+
+    #[test]
+    fn climax_mode_swaps_nsfw_label_and_appends_climax_text() {
+        let presets = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON);
+        let male = presets
+            .iter()
+            .find(|p| p.label == "男女传教士（NSFW）")
+            .expect("missing 男女传教士");
+        let male_climax = climax_layout_preset(male);
+        assert_eq!(male_climax.label, "男女传教士（高潮·射精）");
+        assert!(male_climax.summary.contains("高潮"));
+        assert!(male_climax.chars[0].caption.contains("射精"));
+        assert!(male_climax.chars[1].caption.contains("高潮"));
+
+        let female = presets
+            .iter()
+            .find(|p| p.label == "女女假阳具传教士（NSFW）")
+            .expect("missing 女女假阳具传教士");
+        let female_climax = climax_layout_preset(female);
+        assert_eq!(female_climax.label, "女女假阳具传教士（高潮）");
+        assert!(female_climax.chars[0].caption.contains("高潮"));
+        assert!(female_climax.chars[1].caption.contains("高潮"));
+
+        let regular = presets
+            .iter()
+            .find(|p| p.label == "双人亲吻近景")
+            .expect("missing 双人亲吻近景");
+        let regular_same = climax_layout_preset(regular);
+        assert_eq!(regular_same.label, regular.label);
+        assert_eq!(regular_same.summary, regular.summary);
     }
 }
