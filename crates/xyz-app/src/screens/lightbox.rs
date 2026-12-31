@@ -66,10 +66,10 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 )
             });
             if plus {
-                zoom = (zoom * 1.25).min(8.0);
+                zoom = (zoom * 1.15).min(8.0);
             }
             if minus {
-                zoom = (zoom / 1.25).max(0.25);
+                zoom = (zoom / 1.15).max(0.25);
                 if zoom <= 1.0 {
                     offset = Vec2::ZERO;
                 }
@@ -153,7 +153,7 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                         zoom_anchor = p;
                     }
                 } else if scroll_y.abs() > 0.1 {
-                    let factor = if scroll_y > 0.0 { 1.18 } else { 1.0 / 1.18 };
+                    let factor = scroll_zoom_factor(scroll_y);
                     zoom = (zoom * factor).clamp(0.25, 8.0);
                     if let Some(p) = pointer_pos {
                         zoom_anchor = p;
@@ -345,9 +345,9 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 let resp = resp.on_hover_text(*tooltip);
                 if resp.clicked() {
                     match *icon {
-                        "ZoomIn" => zoom = (zoom * 1.25).min(8.0),
+                        "ZoomIn" => zoom = (zoom * 1.15).min(8.0),
                         "ZoomOut" => {
-                            zoom = (zoom / 1.25).max(0.25);
+                            zoom = (zoom / 1.15).max(0.25);
                             if zoom <= 1.0 {
                                 offset = Vec2::ZERO;
                             }
@@ -433,6 +433,13 @@ fn download_image(ctx: &Context, state: &mut AppState, path: &str) {
     }
 }
 
+/// 根据单帧滚轮增量计算缩放倍率（指数映射，跨帧拆分累加结果严格一致）。
+/// Windows 单格滚轮 `smooth_scroll_delta.y` 合计约 50px → `exp(0.1) ≈ 1.105×`（约 +10.5%/格）。
+fn scroll_zoom_factor(scroll_y: f32) -> f32 {
+    let clamped = scroll_y.clamp(-120.0, 120.0);
+    (clamped * 0.002).exp()
+}
+
 fn download_name(source: &str) -> String {
     let filename = source
         .split("filename=")
@@ -448,5 +455,21 @@ fn download_name(source: &str) -> String {
                 .map(|d| d.as_millis())
                 .unwrap_or(0)
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scroll_zoom_factor;
+
+    #[test]
+    fn scroll_zoom_is_smooth_and_additive_across_frames() {
+        let single = scroll_zoom_factor(50.0);
+        let split = (0..5).fold(1.0_f32, |acc, _| acc * scroll_zoom_factor(10.0));
+        assert!((single - split).abs() < 1e-5);
+        assert!(single > 1.08 && single < 1.13);
+        let down = scroll_zoom_factor(-50.0);
+        assert!((single * down - 1.0).abs() < 1e-5);
+        assert!(scroll_zoom_factor(500.0) < 1.3);
     }
 }
