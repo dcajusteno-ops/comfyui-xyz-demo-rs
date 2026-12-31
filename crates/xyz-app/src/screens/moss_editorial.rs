@@ -14,12 +14,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use xyz_core::moss::MossGenerationParams;
 use xyz_core::moss_editorial::{
-    compile_layout_json, default_blank_layout, moss_aspect_for_base, parse_layout_json,
-    MossBuildResponse, MossCharacter, MossCharsResponse, MossEditorialParams, MossLayout,
-    MossLayoutItem, MossLayoutResponse, MossManifest, MossMotif, MossOutfitsResponse, MossPose,
-    MossPoseFacets, MossPosesResponse, MossWork, MOSS_DEPTH_LORA_KEY, MOSS_EDITORIAL_AUTO_COSTUME,
-    MOSS_EDITORIAL_KEEP_CHARACTER, MOSS_EDITORIAL_KEEP_COSTUME, MOSS_EDITORIAL_NO_MOTIF,
-    MOSS_EDITORIAL_OUTPUT_MODES, MOSS_EDITORIAL_POSE_MODES,
+    compile_layout_json, compile_layout_plain_text, default_blank_layout, moss_aspect_for_base,
+    parse_layout_json, MossBuildResponse, MossCharacter, MossCharsResponse, MossEditorialParams,
+    MossLayout, MossLayoutItem, MossLayoutResponse, MossManifest, MossMotif, MossOutfitsResponse,
+    MossPose, MossPoseFacets, MossPosesResponse, MossWork, MOSS_DEPTH_LORA_KEY,
+    MOSS_EDITORIAL_AUTO_COSTUME, MOSS_EDITORIAL_KEEP_CHARACTER, MOSS_EDITORIAL_KEEP_COSTUME,
+    MOSS_EDITORIAL_NO_MOTIF, MOSS_EDITORIAL_OUTPUT_MODES, MOSS_EDITORIAL_POSE_MODES,
 };
 use xyz_core::workflow::LoraSelection;
 use xyz_ui::fonts;
@@ -3427,6 +3427,55 @@ fn layout_role_zh(label: &str) -> &'static str {
     }
 }
 
+const TEXT_FONT_PRESETS: [(&str, &str); 10] = [
+    ("粗黑体", "现代粗黑体无衬线字体"),
+    ("手写体", "灵动自然手写体"),
+    ("毛笔书法", "豪放毛笔书法字体"),
+    ("复古宋体", "复古优雅衬线宋体"),
+    ("圆体", "圆润可爱圆体字"),
+    ("杂志刊头", "高级时尚杂志刊头大字"),
+    ("霓虹灯管", "发光霓虹灯管艺术字"),
+    ("像素风", "复古8-bit像素字体"),
+    ("英文花体", "华丽英文花体签名"),
+    ("漫画拟声", "张力十足的日式漫画音效字"),
+];
+
+const TEXT_COLOR_PRESETS: [(&str, &str); 8] = [
+    ("纯白", "纯白色字面"),
+    ("鎏金", "鎏金金属光泽"),
+    ("银铬", "银色镀铬质感"),
+    ("渐变霓虹", "青紫渐变霓虹色"),
+    ("绯红", "高饱和绯红色"),
+    ("冰蓝", "通透冰蓝色"),
+    ("水彩晕染", "柔和水彩晕染色彩"),
+    ("粉笔", "复古粉笔手绘质感"),
+];
+
+const TEXT_EFFECT_PRESETS: [(&str, &str); 7] = [
+    ("粗描边", "黑色粗描边"),
+    ("柔和投影", "柔和立体投影"),
+    ("外发光", "霓虹柔和外发光"),
+    ("微倾斜", "微倾斜动感排版"),
+    ("竖排", "传统竖排文字排版"),
+    ("印章底", "红色印章底框"),
+    ("胶带底", "撕纸胶带底衬"),
+];
+
+fn toggle_style_phrase(caption: &mut String, phrase: &str) {
+    let mut parts: Vec<String> = caption
+        .split(['，', ',', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if let Some(pos) = parts.iter().position(|p| p == phrase) {
+        parts.remove(pos);
+    } else {
+        parts.push(phrase.to_owned());
+    }
+    *caption = parts.join("，");
+}
+
 fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     let theme = cx.theme.clone();
     let (res_w, res_h) = state.moss_tab.params.base.resolved_size();
@@ -3474,7 +3523,8 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
 
     let mut do_fetch = false;
     let mut do_import = false;
-    let mut do_apply = false;
+    let mut do_apply_json = false;
+    let mut do_apply_plain = false;
     let mut do_close = false;
     let modal_w = (ctx.content_rect().width() - 56.0).clamp(860.0, 1180.0);
     let body_h = (ctx.content_rect().height() - 230.0).clamp(380.0, 620.0);
@@ -3994,6 +4044,41 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                         "输入要渲染在图中的文字…",
                                                         ui.available_width(),
                                                     );
+                                                    ui.add_space(5.0);
+                                                    for (group_title, presets) in [
+                                                        ("字体风格", &TEXT_FONT_PRESETS[..]),
+                                                        ("色彩材质", &TEXT_COLOR_PRESETS[..]),
+                                                        ("排版特效", &TEXT_EFFECT_PRESETS[..]),
+                                                    ] {
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            ui.spacing_mut().item_spacing =
+                                                                Vec2::new(4.0, 3.0);
+                                                            ui.label(
+                                                                RichText::new(group_title)
+                                                                    .font(fonts::bold(10.5))
+                                                                    .color(theme.muted()),
+                                                            );
+                                                            for (short, phrase) in presets {
+                                                                let active = item
+                                                                    .caption
+                                                                    .split(['，', ',', '\n'])
+                                                                    .any(|p| p.trim() == *phrase);
+                                                                if chip_button(
+                                                                    ui, cx, short, active,
+                                                                ) {
+                                                                    toggle_style_phrase(
+                                                                        &mut item.caption,
+                                                                        phrase,
+                                                                    );
+                                                                }
+                                                            }
+                                                        });
+                                                    }
+                                                    muted_label(
+                                                        ui,
+                                                        &theme,
+                                                        "说明：MOSS 画框 JSON 无独立字体字段，点击上方标签写入描述词控风格；如需精准 TTF 字体/色值/描边，请使用左侧「文字特效」页签。",
+                                                    );
                                                 }
                                                 ui.add_space(4.0);
                                                 ui.label(
@@ -4111,13 +4196,31 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                     ui,
                     cx,
                     ButtonKind::Primary,
-                    "生成画框 JSON 并替换提示词",
+                    "生成画框 JSON 并替换",
                     Some("Sparkles"),
                     !layout.items.is_empty(),
                 )
+                .on_hover_text(
+                    "编译为 MOSS 原生 abs_centralized JSON 并替换主输入框提示词（自动关闭 TIPO）",
+                )
                 .clicked()
                 {
-                    do_apply = true;
+                    do_apply_json = true;
+                }
+                if button(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    "生成纯文本并替换",
+                    None,
+                    !layout.items.is_empty(),
+                )
+                .on_hover_text(
+                    "按空间位置整理为中文自然语言纯文本并替换主输入框提示词（自动关闭 TIPO）",
+                )
+                .clicked()
+                {
+                    do_apply_plain = true;
                 }
                 if button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked() {
                     do_close = true;
@@ -4149,9 +4252,13 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                 Some("主输入框当前不是有效的 MOSS 画框 JSON".to_owned());
         }
     }
-    if do_apply {
+    if do_apply_json {
         let compiled =
             compile_layout_json(&state.moss_tab.editorial.layout, canvas_w_px, canvas_h_px);
+        state.apply_moss_generated_prompt(ctx, PromptFillAction::Replace, compiled, now);
+        state.moss_tab.editorial.active_picker = None;
+    } else if do_apply_plain {
+        let compiled = compile_layout_plain_text(&state.moss_tab.editorial.layout);
         state.apply_moss_generated_prompt(ctx, PromptFillAction::Replace, compiled, now);
         state.moss_tab.editorial.active_picker = None;
     } else if do_close || outcome.closed {
@@ -4267,5 +4374,16 @@ mod tests {
         assert!(state.moss_tab.editorial.status.contains("仓库 → 模板"));
         assert!(state.moss_tab.editorial.status.contains("MOSS 素材"));
         assert_eq!(state.prompt.prompts.templates[0].category, "MOSS 素材");
+    }
+
+    #[test]
+    fn toggle_style_phrase_adds_and_removes_cleanly() {
+        let mut cap = "画面标题文字".to_owned();
+        toggle_style_phrase(&mut cap, "豪放毛笔书法字体");
+        assert_eq!(cap, "画面标题文字，豪放毛笔书法字体");
+        toggle_style_phrase(&mut cap, "纯白色字面");
+        assert_eq!(cap, "画面标题文字，豪放毛笔书法字体，纯白色字面");
+        toggle_style_phrase(&mut cap, "豪放毛笔书法字体");
+        assert_eq!(cap, "画面标题文字，纯白色字面");
     }
 }

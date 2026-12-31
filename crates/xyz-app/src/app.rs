@@ -228,9 +228,16 @@ impl XyzApp {
                     Some(crate::screens::moss_editorial::MossPicker::Motifs);
             }
             "layout" => {
-                self.state.moss_tab.editorial.layout =
-                    xyz_core::moss_editorial::default_blank_layout("3:4");
-                self.state.moss_tab.editorial.layout_selected = 1;
+                let mut layout = xyz_core::moss_editorial::default_blank_layout("3:4");
+                layout.items.push(xyz_core::moss_editorial::MossLayoutItem {
+                    id: "txt_1".to_owned(),
+                    label: "text".to_owned(),
+                    caption: "画面标题文字，豪放毛笔书法字体，鎏金金属光泽".to_owned(),
+                    text: "你好，世界".to_owned(),
+                    bbox: [0.74, 0.06, 0.85, 0.34],
+                });
+                self.state.moss_tab.editorial.layout_selected = layout.items.len() - 1;
+                self.state.moss_tab.editorial.layout = layout;
                 self.state.moss_tab.editorial.active_picker =
                     Some(crate::screens::moss_editorial::MossPicker::Layout);
             }

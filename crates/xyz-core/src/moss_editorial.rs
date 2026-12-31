@@ -385,6 +385,94 @@ pub fn compile_layout_json(layout: &MossLayout, width: i64, height: i64) -> Stri
     serde_json::to_string(&serde_json::Value::Object(root)).unwrap_or_default()
 }
 
+fn bbox_position_zh(bbox: [f64; 4]) -> &'static str {
+    let [y1, x1, y2, x2] = bbox;
+    let w = (x2 - x1).abs();
+    let h = (y2 - y1).abs();
+    if w >= 0.85 && h >= 0.85 {
+        return "全画幅";
+    }
+    let cx = (x1 + x2) * 0.5;
+    let cy = (y1 + y2) * 0.5;
+    let horiz = if cx < 0.36 {
+        "左"
+    } else if cx > 0.64 {
+        "右"
+    } else {
+        ""
+    };
+    let vert = if cy < 0.36 {
+        "上"
+    } else if cy > 0.64 {
+        "下"
+    } else {
+        ""
+    };
+    match (horiz, vert) {
+        ("", "") => "画面中央",
+        ("左", "") => "画面左侧",
+        ("右", "") => "画面右侧",
+        ("", "上") => "画面上方",
+        ("", "下") => "画面下方",
+        ("左", "上") => "左上角",
+        ("右", "上") => "右上角",
+        ("左", "下") => "左下角",
+        ("右", "下") => "右下角",
+        _ => "画面中央",
+    }
+}
+
+/// 把画框布局编译为可直接编辑的中文自然语言纯文本提示词（保留全局描述、空间位置与文字内容）。
+pub fn compile_layout_plain_text(layout: &MossLayout) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let summary = layout.summary.trim();
+    if !summary.is_empty() {
+        parts.push(summary.to_owned());
+    }
+    // 按「物体/背景 → 人物 → 文字」输出，更符合自然语言生图习惯
+    let mut objects = Vec::new();
+    let mut chars = Vec::new();
+    let mut texts = Vec::new();
+    for item in &layout.items {
+        let cap = item.caption.trim();
+        let pos = bbox_position_zh(item.bbox);
+        match item.label.trim() {
+            "character" => {
+                if !cap.is_empty() {
+                    chars.push(if pos == "全画幅" {
+                        cap.to_owned()
+                    } else {
+                        format!("{pos}：{cap}")
+                    });
+                }
+            }
+            "text" => {
+                let txt = item.text.trim();
+                if !txt.is_empty() && !cap.is_empty() {
+                    texts.push(format!("在{pos}渲染文字「{txt}」，样式为{cap}"));
+                } else if !txt.is_empty() {
+                    texts.push(format!("在{pos}渲染文字「{txt}」"));
+                } else if !cap.is_empty() {
+                    texts.push(format!("在{pos}绘制文字：{cap}"));
+                }
+            }
+            _ => {
+                if !cap.is_empty() {
+                    objects.push(if pos == "全画幅" {
+                        cap.to_owned()
+                    } else {
+                        format!("{pos}放置：{cap}")
+                    });
+                }
+            }
+        }
+    }
+    parts.extend(objects);
+    parts.extend(chars);
+    parts.extend(texts);
+    parts.join("\n\n")
+}
+
 /// 解析已有的 MOSS 画框 JSON（兼容 `abs_centralized` 与 `[0, 1]` 归一化坐标）。
 pub fn parse_layout_json(text: &str, width: i64, height: i64) -> Option<MossLayout> {
     let trimmed = text.trim();
@@ -1228,5 +1316,42 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.items[0].bbox, [0.1, 0.2, 0.9, 0.8]);
         assert_eq!(parsed.items[0].label, "character");
+    }
+
+    #[test]
+    fn compile_layout_plain_text_preserves_summary_positions_and_text() {
+        let layout = MossLayout {
+            summary: "日系清透插画".to_owned(),
+            items: vec![
+                MossLayoutItem {
+                    id: "bg".to_owned(),
+                    label: "object".to_owned(),
+                    caption: "夏日海边与白云".to_owned(),
+                    text: String::new(),
+                    bbox: [0.0, 0.0, 1.0, 1.0],
+                },
+                MossLayoutItem {
+                    id: "c1".to_owned(),
+                    label: "character".to_owned(),
+                    caption: "银发少女微笑".to_owned(),
+                    text: String::new(),
+                    bbox: [0.1, 0.2, 0.9, 0.8],
+                },
+                MossLayoutItem {
+                    id: "t1".to_owned(),
+                    label: "text".to_owned(),
+                    caption: "手写体，纯白，黑色粗描边".to_owned(),
+                    text: "你好，世界".to_owned(),
+                    bbox: [0.74, 0.06, 0.85, 0.28],
+                },
+            ],
+            ..Default::default()
+        };
+        let plain = compile_layout_plain_text(&layout);
+        assert!(plain.contains("日系清透插画"));
+        assert!(plain.contains("夏日海边与白云"));
+        assert!(plain.contains("画面中央：银发少女微笑"));
+        assert!(plain.contains("在左下角渲染文字「你好，世界」，样式为手写体，纯白，黑色粗描边"));
+        assert!(!plain.contains("bbox_coord_space"));
     }
 }
