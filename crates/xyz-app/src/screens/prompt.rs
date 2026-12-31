@@ -2129,7 +2129,7 @@ fn collapsed_preview(value: &str) -> String {
     out
 }
 
-/// 检测提示词是否为结构化 MOSS 画框 JSON 或超长自然语言（避免在标签块区整段重复渲染）。
+/// 检测提示词是否为结构化 MOSS 画框 JSON、多行自然语言或超长文本（避免在标签块区重复或溢出渲染）。
 pub fn is_structured_or_long_prompt(text: &str) -> bool {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -2142,7 +2142,7 @@ pub fn is_structured_or_long_prompt(text: &str) -> bool {
     {
         return true;
     }
-    trimmed.chars().count() > 260
+    trimmed.contains('\n') || trimmed.chars().count() > 260
 }
 
 pub fn prompt_tag_blocks(
@@ -2200,7 +2200,7 @@ pub fn prompt_tag_blocks(
             let buttons_w = btn_w * buttons as f32;
             let max_text_w = (row_w - 12.0 - 8.0 - buttons_w).max(80.0);
             let natural_w = word_w + weight_w;
-            let wrapped = if natural_w > max_text_w {
+            let wrapped = if natural_w > max_text_w || tag.word.contains('\n') {
                 let mut job = egui::text::LayoutJob::default();
                 job.wrap.max_width = max_text_w;
                 job.wrap.max_rows = 8;

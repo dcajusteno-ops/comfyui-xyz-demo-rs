@@ -4833,6 +4833,7 @@ mod tests {
         use crate::screens::prompt::is_structured_or_long_prompt;
         let sample_json = compile_layout_json(&default_blank_layout("3:4"), 880, 1184);
         assert!(is_structured_or_long_prompt(&sample_json));
+        assert!(is_structured_or_long_prompt("第一行描述\n\n第二行描述"));
         assert!(is_structured_or_long_prompt(&"长".repeat(261)));
         assert!(!is_structured_or_long_prompt("1girl, blue sky, smile"));
     }
