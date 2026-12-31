@@ -2958,15 +2958,17 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
 
 struct BuiltinLayoutPreset {
     label: &'static str,
+    nsfw: bool,
     suggested_aspect: &'static str,
     summary: &'static str,
     bg_caption: &'static str,
     chars: &'static [(&'static str, [f64; 4])],
 }
 
-const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
+const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 13] = [
     BuiltinLayoutPreset {
         label: "单人床边近景",
+        nsfw: false,
         suggested_aspect: "3:4",
         summary: "单张完整的高水准现代日系二次元半身近景插画，非分镜、非多宫格、非拼图。温暖柔和的室内床边私密光影，暖金色逆光勾勒发丝与肩颈高光，肤色细腻通透，背景柔和虚化。",
         bg_caption: "温馨昏暖的室内卧室床边环境，柔软凌乱的浅色床品与抱枕，窗边薄纱窗帘透入柔和暖光，浅景深散景光斑。",
@@ -2977,6 +2979,7 @@ const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
     },
     BuiltinLayoutPreset {
         label: "单人回眸侧影",
+        nsfw: false,
         suggested_aspect: "3:4",
         summary: "单张完整的现代日系二次元特写插画，非分镜、非多宫格、非拼图。低饱和柔光逆光氛围，人物回眸凝视镜头，轮廓光细腻清晰，强调优雅肩背线条与神态情绪。",
         bg_caption: "静谧柔和的室内窗边与床头环境，暖调侧逆光打在墙面与白纱窗帘上，微弱光晕与柔和虚化。",
@@ -2987,6 +2990,7 @@ const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
     },
     BuiltinLayoutPreset {
         label: "双人亲吻近景",
+        nsfw: false,
         suggested_aspect: "4:3",
         summary: "单张完整的高水准现代日系二次元半身近景插画，非分镜、非多宫格、非拼图。画面中央为两个成年女性角色面对面侧脸亲吻，两人发色、瞳色与服装区分清晰不串色。温暖柔和的午后逆光，浅景深虚化。",
         bg_caption: "柔和温暖的室内窗边环境，浅米色薄纱窗帘被微风吹动，午后金色阳光倾泻而入，柔和散景光斑。",
@@ -3003,6 +3007,7 @@ const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
     },
     BuiltinLayoutPreset {
         label: "双人靠肩拥抱",
+        nsfw: false,
         suggested_aspect: "4:3",
         summary: "单张完整的现代日系二次元半身插画，非分镜、非多宫格、非拼图。两个成年女性角色亲密相拥依偎，两人发色与衣着差异鲜明不串色。暖色床头灯与窗光交融，氛围温柔亲昵。",
         bg_caption: "安静私密的室内卧室背景，柔软靠垫与浅色被褥，柔和昏黄的暖色床头灯光晕。",
@@ -3019,6 +3024,7 @@ const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
     },
     BuiltinLayoutPreset {
         label: "双人贴身特写",
+        nsfw: false,
         suggested_aspect: "1:1",
         summary: "单张完整的现代日系二次元高密度近景特写，非分镜、非多宫格、非拼图。两个成年女性角色脸庞与上半身极其贴近，鼻息相闻、视线交缠，高光细腻通透，情绪张力拉满。",
         bg_caption: "深邃柔和的暗暖色室内背景，强虚化散景光斑突出前景人物高光与轮廓。",
@@ -3035,6 +3041,7 @@ const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
     },
     BuiltinLayoutPreset {
         label: "双人坐姿互动",
+        nsfw: false,
         suggested_aspect: "4:3",
         summary: "单张完整的现代日系二次元中景插画，非分镜、非多宫格、非拼图。两个成年女性角色于床沿/沙发亲密对坐互动，人物位置清晰分开不融合，解剖与手部动作自然准确。",
         bg_caption: "优雅私密的室内沙发与床铺环境，落地纱帘与暖色台灯营造柔焦氛围，木质边几虚化在后景。",
@@ -3051,6 +3058,7 @@ const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
     },
     BuiltinLayoutPreset {
         label: "三人合影布局",
+        nsfw: false,
         suggested_aspect: "16:9",
         summary: "单张完整的现代日系二次元横幅插画，非分镜、非多宫格、非拼图。三个成年女性角色并排亲密互动，三人发色、瞳色、服装区分鲜明不串色，光影统一柔和。",
         bg_caption: "宽敞明亮的室内卧室/客厅宽景，柔软沙发与长窗薄纱，午后阳光均匀柔和洒落。",
@@ -3066,6 +3074,108 @@ const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
             (
                 "画面右侧的成年女性角色（{CHAR_C}）：微倾身贴近中央角色，姿态优雅松弛，发丝与衣褶细节清晰。",
                 [0.14, 0.61, 0.95, 0.97],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "男女床边缠绵（NSFW）",
+        nsfw: true,
+        suggested_aspect: "4:3",
+        summary: "单张完整的高水准现代日系二次元成人向半身插画，非分镜、非多宫格、非拼图。一对成年男女角色在凌乱床铺上亲密缠绵，男性在左上方俯身贴近，女性在下方仰躺迎合，两人发色、瞳色与体型区分清晰不串色。昏暖床头灯光勾勒肌肤高光与薄汗质感，画面暧昧情欲张力十足，人物比例与双手解剖结构自然准确。",
+        bg_caption: "昏暖昏暗的室内卧室大床环境，凌乱起皱的浅色床单与枕头，床头暖黄灯光与窗外微弱夜色，浅景深柔和虚化。",
+        chars: &[
+            (
+                "画面左上方的成年男性角色（{CHAR_A}）：短发微乱，肩背线条结实，上身赤裸或衬衫完全敞开，俯身撑在女性上方，一手撑在枕边，另一只手轻抚女性脸颊与颈侧，低头亲吻她的唇角与脖颈，眼神炽热专注，肌肉与皮肤在暖光下带细腻高光。",
+                [0.04, 0.16, 0.86, 0.74],
+            ),
+            (
+                "画面下方偏右的成年女性角色（{CHAR_B}）：仰躺于凌乱床单上，长发散开，黑色蕾丝内衣肩带滑落肩头，大片白皙肩颈与锁骨裸露，双颊潮红，眼神迷离微睁望向男性，双唇微张，双臂抬起环住男性颈后，腰身微微弓起迎合，肌肤透出薄汗光泽。",
+                [0.30, 0.30, 0.98, 0.92],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "男女骑坐缠绵（NSFW）",
+        nsfw: true,
+        suggested_aspect: "1:1",
+        summary: "单张完整的高水准现代日系二次元成人向近景插画，非分镜、非多宫格、非拼图。一对成年男女角色面对面贴近，女性跨坐在男性腿上，两人额头几乎相抵、视线交缠，裸露的肩背与胸膛在暖光下形成细腻高光与阴影，情欲氛围浓烈，人物比例与肢体结构自然准确。",
+        bg_caption: "暗暖色私密卧室背景，凌乱床单与靠枕，昏黄床头灯从侧后方打来，强虚化散景光斑突出前景人物轮廓。",
+        chars: &[
+            (
+                "画面下方的成年男性角色（{CHAR_A}）：靠坐于床头，上身赤裸，胸膛与手臂线条清晰，双手扶在女性腰侧与臀侧，仰头凝视女性，喉结微动，呼吸急促，皮肤带薄汗高光。",
+                [0.18, 0.22, 0.98, 0.86],
+            ),
+            (
+                "画面上方居中的成年女性角色（{CHAR_B}）：跨坐在男性腿上，上身微微前倾，长发垂落肩前，吊带睡裙肩带滑落，露出大片光滑肩背与锁骨，双臂环住男性脖颈，低头与男性鼻尖相抵、双唇微张，脸颊潮红，腰肢轻摆贴合对方。",
+                [0.02, 0.12, 0.78, 0.78],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "男女侧卧相拥（NSFW）",
+        nsfw: true,
+        suggested_aspect: "4:3",
+        summary: "单张完整的高水准现代日系二次元成人向中景插画，非分镜、非多宫格、非拼图。一对成年男女角色在晨光床铺上侧卧相拥，男性从身后环抱女性，两人身体曲线紧密贴合，被子半掩腰际，裸露的肩背在柔和晨光中泛着细腻光泽，氛围慵懒私密，人物与肢体结构自然准确。",
+        bg_caption: "清晨柔和光线透入的卧室床铺，起皱的白色被单与蓬松枕头，薄纱窗帘透入淡金色晨光，背景柔和虚化。",
+        chars: &[
+            (
+                "画面后方的成年男性角色（{CHAR_A}）：侧躺于女性身后，赤裸上身，一条手臂从后方环过女性腰际将她搂进怀里，下巴轻抵在女性肩窝，闭眼轻吻她的后颈与肩头，手臂肌肉线条与皮肤质感细腻。",
+                [0.08, 0.24, 0.88, 0.86],
+            ),
+            (
+                "画面前方的成年女性角色（{CHAR_B}）：侧卧于男性怀中，长发散落枕上，裸露的肩背与手臂线条柔美，被子半掩至腰际，肩头微缩，脸颊泛红，回头与男性对视或轻闭双眼，一手覆在男性环腰的手背上，肌肤泛着晨光柔泽。",
+                [0.14, 0.14, 0.96, 0.72],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "女女丝滑缠绵（NSFW）",
+        nsfw: true,
+        suggested_aspect: "4:3",
+        summary: "单张完整的高水准现代日系二次元成人向半身插画，非分镜、非多宫格、非拼图。两个成年女性角色在床铺上亲密交缠，一人在上方俯身贴近，一人在下方仰躺迎合，两人发色、瞳色与内衣颜色区分鲜明不串色。昏暖灯光勾勒裸露肩背与肌肤高光，情欲张力十足，人物与双手结构自然准确。",
+        bg_caption: "昏暖私密的室内卧室床铺，凌乱柔软的浅色床单与蕾丝枕套，暖色床头灯从侧面洒下柔和光晕，浅景深虚化。",
+        chars: &[
+            (
+                "画面上方偏左的成年女性角色（{CHAR_A}）：俯身撑在对方上方，长发垂落，黑色蕾丝吊带睡裙肩带滑落，露出光滑肩背与锁骨，一手撑在枕边，另一只手轻抚下方女性的腰侧与大腿外侧，低头亲吻她的脖颈与锁骨，眼神迷离专注，双颊潮红。",
+                [0.04, 0.14, 0.86, 0.70],
+            ),
+            (
+                "画面下方偏右的成年女性角色（{CHAR_B}）：仰躺于床单上，长发铺散，酒红色真丝睡衣松垮敞开滑落肩头，大片白皙肩颈与胸口线条裸露，腰肢轻弓，双手抬起环住上方女性的肩背与发丝，仰头微张双唇，眼尾泛红，肌肤带薄汗光泽。",
+                [0.28, 0.34, 0.98, 0.92],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "女女骑坐互动（NSFW）",
+        nsfw: true,
+        suggested_aspect: "1:1",
+        summary: "单张完整的高水准现代日系二次元成人向近景插画，非分镜、非多宫格、非拼图。两个成年女性角色面对面贴近，一人跨坐在另一人腿上，双手交握、额头相抵，裸露的肩背与腿部线条在暖光下柔和细腻，氛围暧昧炙热，人物与肢体结构自然准确。",
+        bg_caption: "暗暖色私密卧室背景，柔软沙发或床沿，昏黄灯光从侧后方勾勒人物轮廓，强虚化散景光斑。",
+        chars: &[
+            (
+                "画面下方的成年女性角色（{CHAR_A}）：靠坐于软垫上，半褪的丝绸睡袍滑落肩头，露出精致锁骨与肩线，双手扶在上方女性的腰侧，仰头凝视对方，双唇微张，脸颊泛红，肌肤带细腻柔光。",
+                [0.20, 0.24, 0.98, 0.88],
+            ),
+            (
+                "画面上方的成年女性角色（{CHAR_B}）：跨坐在对方腿上，上身微倾，长发垂落，细吊带内衣肩带滑落，露出大片光滑背部与腰线，双手捧住下方女性的脸颊与后颈，额头相抵、鼻尖轻蹭，眼神迷离温柔，腰肢贴近轻摆。",
+                [0.02, 0.10, 0.80, 0.78],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "女女浴缸湿身（NSFW）",
+        nsfw: true,
+        suggested_aspect: "4:3",
+        summary: "单张完整的高水准现代日系二次元成人向中景插画，非分镜、非多宫格、非拼图。两个成年女性角色共浴于雾气氤氲的浴缸中，一人从后方环抱另一人，两人身体贴近，湿润的发丝贴在肩颈，裸露的肩背与水面泡沫交叠，暖色灯光与蒸汽营造暧昧氛围，人物与肢体结构自然准确。",
+        bg_caption: "雾气弥漫的暖色浴室，白色浴缸中浮着细腻泡沫与花瓣，水面反射暖黄灯光，瓷砖墙面与烛光虚化在后景。",
+        chars: &[
+            (
+                "画面后方的成年女性角色（{CHAR_A}）：坐于浴缸中从后方环抱前方女性，湿漉漉的长发贴在肩头，上身裸露浸在泡沫边缘，双臂环过对方胸前与腰际，低头轻吻对方肩头与颈侧，眼神温柔炽热，湿润肌肤泛着水光。",
+                [0.06, 0.22, 0.90, 0.82],
+            ),
+            (
+                "画面前方的成年女性角色（{CHAR_B}）：靠坐在浴缸中，湿润发丝垂落肩前，裸露的肩颈与锁骨沾着水珠，水面泡沫半掩胸口，身体向后贴近对方怀抱，一手轻搭在对方环过来的手臂上，仰头微侧脸与对方贴近，双颊被热气熏得泛红，双唇微张。",
+                [0.16, 0.12, 0.98, 0.72],
             ),
         ],
     },
@@ -4722,34 +4832,55 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                             }
                                         });
                                         ui.add_space(6.0);
-                                        ui.horizontal_wrapped(|ui| {
-                                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                                            ui.label(
-                                                RichText::new("构图模板")
-                                                    .font(fonts::bold(10.5))
-                                                    .color(theme.muted()),
-                                            );
-                                            for (idx, p) in BUILTIN_LAYOUT_PRESETS.iter().enumerate()
-                                            {
-                                                if button_sized(
-                                                    ui,
-                                                    cx,
-                                                    ButtonKind::Secondary,
-                                                    ButtonSize::Sm,
-                                                    p.label,
-                                                    None,
-                                                    true,
-                                                )
-                                                .on_hover_text(format!(
-                                                    "套用「{}」（推荐画幅 {}，自动填入已选角色）",
-                                                    p.label, p.suggested_aspect
-                                                ))
-                                                .clicked()
-                                                {
-                                                    preset_pick = Some(idx);
-                                                }
+                                        for (nsfw_group, group_label) in [
+                                            (false, "构图模板"),
+                                            (true, "NSFW 构图模板（仅限成年角色）"),
+                                        ] {
+                                            let entries: Vec<(usize, &BuiltinLayoutPreset)> =
+                                                BUILTIN_LAYOUT_PRESETS
+                                                    .iter()
+                                                    .enumerate()
+                                                    .filter(|(_, p)| p.nsfw == nsfw_group)
+                                                    .collect();
+                                            if entries.is_empty() {
+                                                continue;
                                             }
-                                        });
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                                ui.label(
+                                                    RichText::new(group_label)
+                                                        .font(fonts::bold(10.5))
+                                                        .color(theme.muted()),
+                                                );
+                                                for (idx, p) in entries {
+                                                    let hover = if p.nsfw {
+                                                        format!(
+                                                            "套用成人向「{}」（推荐画幅 {}，自动填入已选角色；请确认角色均为成年人）",
+                                                            p.label, p.suggested_aspect
+                                                        )
+                                                    } else {
+                                                        format!(
+                                                            "套用「{}」（推荐画幅 {}，自动填入已选角色）",
+                                                            p.label, p.suggested_aspect
+                                                        )
+                                                    };
+                                                    if button_sized(
+                                                        ui,
+                                                        cx,
+                                                        ButtonKind::Secondary,
+                                                        ButtonSize::Sm,
+                                                        p.label,
+                                                        None,
+                                                        true,
+                                                    )
+                                                    .on_hover_text(hover)
+                                                    .clicked()
+                                                    {
+                                                        preset_pick = Some(idx);
+                                                    }
+                                                }
+                                            });
+                                        }
                                         ui.add_space(6.0);
                                         if !layout.items.is_empty() {
                                             ui.horizontal_wrapped(|ui| {
@@ -5505,5 +5636,42 @@ mod tests {
         assert!(!layout.items[1].caption.contains("{CHAR_A}"));
         assert!(!layout.items[2].caption.contains("{CHAR_B}"));
         assert_eq!(layout.aspect, "4:3");
+    }
+
+    #[test]
+    fn builtin_nsfw_presets_cover_male_female_and_female_female() {
+        let chars = vec![
+            MossCharacter {
+                id: "furina".to_owned(),
+                zh: "芙宁娜".to_owned(),
+                work_zh: "原神".to_owned(),
+                ..Default::default()
+            },
+            MossCharacter {
+                id: "lumine".to_owned(),
+                zh: "荧".to_owned(),
+                work_zh: "原神".to_owned(),
+                ..Default::default()
+            },
+        ];
+        let nsfw: Vec<&BuiltinLayoutPreset> =
+            BUILTIN_LAYOUT_PRESETS.iter().filter(|p| p.nsfw).collect();
+        assert_eq!(nsfw.len(), 6);
+        assert!(nsfw
+            .iter()
+            .any(|p| p.chars.iter().any(|(c, _)| c.contains("成年男性角色"))));
+        assert!(nsfw
+            .iter()
+            .any(|p| p.chars.iter().all(|(c, _)| c.contains("成年女性角色"))));
+        for preset in &nsfw {
+            let layout = apply_builtin_layout_preset(preset, &chars);
+            assert_eq!(layout.items.len(), 3);
+            assert_eq!(layout.items[0].label, "object");
+            assert!(layout.items[1].caption.contains("芙宁娜"));
+            assert!(layout.items[2].caption.contains("荧"));
+            assert!(!layout.items[1].caption.contains("{CHAR_"));
+            assert!(!layout.items[2].caption.contains("{CHAR_"));
+            assert!(layout.summary.contains("成年"));
+        }
     }
 }

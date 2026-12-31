@@ -4525,8 +4525,10 @@ fn sidebar_body(
                     }
                     let card_w = (width - 24.0).max(80.0);
                     for item in &page_items {
+                        let is_renaming_card = matches!(item, SidebarItem::Template(t) if rename_state.as_ref().is_some_and(|(id, _)| id == &t.id));
+                        let card_h = if is_renaming_card { 108.0 } else { 92.0 };
                         let (rect, _) =
-                            ui.allocate_exact_size(Vec2::new(card_w, 92.0), Sense::hover());
+                            ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::hover());
                         let painter = ui.painter().clone();
                         rounded_rect(
                             &painter,
@@ -4622,8 +4624,8 @@ fn sidebar_body(
                                     .is_some_and(|(id, _)| id == &template.id);
                                 if is_renaming {
                                     let edit_rect = Rect::from_min_size(
-                                        egui::pos2(rect.left() + 8.0, rect.top() + 6.0),
-                                        Vec2::new((card_w - 64.0).max(60.0), 22.0),
+                                        egui::pos2(rect.left() + 8.0, rect.top() + 8.0),
+                                        Vec2::new((card_w - 64.0).max(60.0), 28.0),
                                     );
                                     if let Some((_, draft)) = rename_state.as_mut() {
                                         // 使用 new_child 避免 ui.put 篡改外层列表游标导致卡片重叠错位
@@ -4632,11 +4634,13 @@ fn sidebar_body(
                                                 .max_rect(edit_rect)
                                                 .layout(Layout::left_to_right(Align::Center)),
                                         );
+                                        edit_ui.spacing_mut().interact_size.y = 24.0;
                                         let resp = edit_ui.add_sized(
                                             edit_rect.size(),
                                             egui::TextEdit::singleline(draft)
                                                 .font(fonts::regular(12.0))
-                                                .margin(egui::Margin::symmetric(6, 2))
+                                                .margin(egui::Margin::symmetric(6, 4))
+                                                .align(egui::Align2::LEFT_CENTER)
                                                 .hint_text("模板名称"),
                                         );
                                         if resp.lost_focus()
@@ -4650,7 +4654,7 @@ fn sidebar_body(
                                         }
                                     }
                                     let ok_rect = Rect::from_min_size(
-                                        egui::pos2(rect.right() - 48.0, rect.top() + 7.0),
+                                        egui::pos2(rect.right() - 48.0, rect.top() + 12.0),
                                         Vec2::splat(20.0),
                                     );
                                     if small_icon_button(
@@ -4667,7 +4671,7 @@ fn sidebar_body(
                                         }
                                     }
                                     let cancel_rect = Rect::from_min_size(
-                                        egui::pos2(rect.right() - 26.0, rect.top() + 7.0),
+                                        egui::pos2(rect.right() - 26.0, rect.top() + 12.0),
                                         Vec2::splat(20.0),
                                     );
                                     if small_icon_button(
@@ -4723,8 +4727,13 @@ fn sidebar_body(
                                         delete_request = Some((template.id.clone(), true));
                                     }
                                 }
+                                let preview_y = if is_renaming {
+                                    rect.top() + 54.0
+                                } else {
+                                    rect.top() + 38.0
+                                };
                                 card_painter.text(
-                                    egui::pos2(rect.left() + 10.0, rect.top() + 38.0),
+                                    egui::pos2(rect.left() + 10.0, preview_y),
                                     egui::Align2::LEFT_CENTER,
                                     ellipsize(
                                         ui,
