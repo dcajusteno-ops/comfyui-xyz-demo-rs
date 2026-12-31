@@ -185,28 +185,30 @@ data/
 
 ## 8.1 `data/moss_layout_presets.json`
 
-MOSS 画框布局编辑器的「构图模板」数据文件（S3.46，可运行时编辑，无需重新编译）。
+MOSS 画框布局编辑器的「构图模板」数据文件（S3.46 数据化，S3.47 扩充，可运行时编辑，无需重新编译）。
 
 ```json
 {
   "version": 1,
   "presets": [
     {
-      "label": "男女床边缠绵（NSFW）",
+      "label": "男女传教士（NSFW）",
       "nsfw": true,
+      "category": "男女",
       "suggested_aspect": "4:3",
       "summary": "单张完整的……插画，非分镜、非多宫格、非拼图。……",
       "bg_caption": "背景物体框描述（铺满画布）",
       "chars": [
-        { "caption": "人物框描述（{CHAR_A} 自动替换为已选角色）", "bbox": [0.04, 0.16, 0.86, 0.74] }
+        { "caption": "人物框描述（{CHAR_A} 自动替换为已选角色）", "bbox": [0.02, 0.16, 0.82, 0.86] }
       ]
     }
   ]
 }
 ```
 
-- 字段：`label` 模板名（显示在按钮上）；`nsfw` 是否归入「NSFW 构图模板（仅限成年角色）」组；`suggested_aspect` 推荐画幅（`1:1` / `4:3` / `3:4` / `16:9`）；`summary` 全局 summary；`bg_caption` 背景框描述；`chars[]` 人物框列表（`caption` 支持 `{CHAR_A}`/`{CHAR_B}`/`{CHAR_C}` 占位符，`bbox` 为归一化 `[y1, x1, y2, x2]`，左上原点）。
-- 加载：桌面端按 `data/moss_layout_presets.json` 的 mtime 缓存，文件新增/修改后重新打开画框布局面板即生效；文件缺失或解析失败时回退到编译期内置默认（`include_str!` 同一份文件）。
+- 字段：`label` 模板名（显示在按钮上）；`nsfw` 是否为成人向模板；`category` 可选分类名（缺省时按 `label` 前缀与 `nsfw` 自动归类：`单人` / `双人` / `三人+` / `男女` / `女女` / `男男` / `成人向`）；`suggested_aspect` 推荐画幅（`1:1` / `4:3` / `3:4` / `16:9`）；`summary` 全局 summary；`bg_caption` 背景框描述；`chars[]` 人物框列表（`caption` 支持 `{CHAR_A}`/`{CHAR_B}`/`{CHAR_C}` 占位符，`bbox` 为归一化 `[y1, x1, y2, x2]`，左上原点）。
+- 当前内置 58 套：7 套普通（单人/双人/三人+）+ 51 套 NSFW（男女 24 套、女女 27 套，含假阳具/双头假阳具等玩具系列）。
+- 加载：桌面端按 `data/moss_layout_presets.json` 的 `mtime + 文件大小` 缓存，文件新增/修改后重新打开画框布局面板即生效；文件缺失或解析失败时回退到编译期内置默认（`include_str!` 同一份文件）。
 - 约束：`label` 非空、`chars` 非空才会显示；`nsfw=true` 的模板请确保 `caption`/`summary` 明确标注成年角色。
 
 ---

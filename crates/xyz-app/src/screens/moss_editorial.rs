@@ -168,7 +168,7 @@ pub struct MossEditorialState {
     pub selected_chars: Vec<MossCharacter>,
     pub char_picker_multi: bool,
     pub layout_presets: Vec<LayoutPreset>,
-    pub layout_presets_mtime: Option<SystemTime>,
+    pub layout_presets_mtime: Option<(SystemTime, u64)>,
     pub layout_presets_loaded: bool,
     pub layout_preset_cat: String,
 }
@@ -228,7 +228,9 @@ impl MossEditorialState {
     /// 缺失或解析失败时回退到编译期内置默认模板。
     pub fn refresh_layout_presets(&mut self, data_dir: &Path) {
         let path = data_dir.join(LAYOUT_PRESETS_FILE);
-        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let mtime = std::fs::metadata(&path)
+            .ok()
+            .and_then(|m| m.modified().ok().map(|t| (t, m.len())));
         if self.layout_presets_loaded
             && self.layout_presets_mtime == mtime
             && !self.layout_presets.is_empty()
@@ -5587,7 +5589,7 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/moss_layout_presets.json");
         let presets = load_layout_presets(&path);
-        assert_eq!(presets.len(), 27);
+        assert!(presets.len() >= 58);
         let kiss = presets
             .iter()
             .find(|p| p.label == "双人亲吻近景")
@@ -5605,9 +5607,9 @@ mod tests {
     fn nsfw_layout_presets_cover_male_female_and_female_female() {
         let chars = preset_test_chars();
         let presets = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON);
-        assert_eq!(presets.len(), 27);
+        assert!(presets.len() >= 58);
         let nsfw: Vec<&LayoutPreset> = presets.iter().filter(|p| p.nsfw).collect();
-        assert_eq!(nsfw.len(), 20);
+        assert!(nsfw.len() >= 51);
         let male_female = nsfw
             .iter()
             .filter(|p| {
@@ -5621,8 +5623,13 @@ mod tests {
                 p.chars.len() >= 2 && p.chars.iter().all(|c| c.caption.contains("成年女性角色"))
             })
             .count();
-        assert_eq!(male_female, 10);
-        assert_eq!(female_female, 10);
+        assert!(male_female >= 24);
+        assert!(female_female >= 27);
+        let toy_presets = nsfw
+            .iter()
+            .filter(|p| p.label.contains("假阳具") || p.label.contains("双头"))
+            .count();
+        assert!(toy_presets >= 10);
         for preset in &nsfw {
             assert!(preset.label.ends_with("（NSFW）"));
             let layout = apply_layout_preset(preset, &chars);
@@ -5644,9 +5651,10 @@ mod tests {
             .join(format!("moss-layout-presets-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        let default_count = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON).len();
         let mut editorial = MossEditorialState::default();
         editorial.refresh_layout_presets(&dir);
-        assert_eq!(editorial.layout_presets.len(), 27);
+        assert_eq!(editorial.layout_presets.len(), default_count);
 
         let custom = r#"{"presets":[{"label":"自定义模板","suggested_aspect":"1:1","summary":"单张完整插画，成年角色。","bg_caption":"简洁背景","chars":[{"caption":"成年女性角色（{CHAR_A}）","bbox":[0.1,0.1,0.9,0.9]}]}]}"#;
         std::fs::write(dir.join(LAYOUT_PRESETS_FILE), custom).unwrap();
@@ -5660,18 +5668,30 @@ mod tests {
 
         std::fs::write(dir.join(LAYOUT_PRESETS_FILE), "{ broken json").unwrap();
         editorial.refresh_layout_presets(&dir);
-        assert_eq!(editorial.layout_presets.len(), 27);
+        assert_eq!(editorial.layout_presets.len(), default_count);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn layout_preset_category_groups_by_explicit_or_prefix() {
         let presets = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON);
-        assert_eq!(layout_preset_category(&presets[0]), "单人");
-        assert_eq!(layout_preset_category(&presets[2]), "双人");
-        assert_eq!(layout_preset_category(&presets[6]), "三人+");
-        assert_eq!(layout_preset_category(&presets[7]), "男女");
-        assert_eq!(layout_preset_category(&presets[17]), "女女");
+        let by_label = |label: &str| {
+            presets
+                .iter()
+                .find(|p| p.label == label)
+                .unwrap_or_else(|| panic!("missing preset {label}"))
+        };
+        assert_eq!(layout_preset_category(by_label("单人床边近景")), "单人");
+        assert_eq!(layout_preset_category(by_label("双人亲吻近景")), "双人");
+        assert_eq!(layout_preset_category(by_label("三人合影布局")), "三人+");
+        assert_eq!(
+            layout_preset_category(by_label("男女床边缠绵（NSFW）")),
+            "男女"
+        );
+        assert_eq!(
+            layout_preset_category(by_label("女女丝滑缠绵（NSFW）")),
+            "女女"
+        );
 
         let custom = parse_layout_presets(
             r#"{"presets":[{"label":"测试","category":"自建分组","chars":[{"caption":"x","bbox":[0,0,1,1]}]}]}"#,
