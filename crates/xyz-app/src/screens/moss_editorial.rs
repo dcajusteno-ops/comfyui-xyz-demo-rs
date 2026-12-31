@@ -14,10 +14,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use xyz_core::moss::MossGenerationParams;
 use xyz_core::moss_editorial::{
-    moss_aspect_for_base, MossBuildResponse, MossCharacter, MossCharsResponse, MossEditorialParams,
-    MossManifest, MossMotif, MossOutfitsResponse, MossPose, MossPoseFacets, MossPosesResponse,
-    MossWork, MOSS_DEPTH_LORA_KEY, MOSS_EDITORIAL_AUTO_COSTUME, MOSS_EDITORIAL_KEEP_CHARACTER,
-    MOSS_EDITORIAL_KEEP_COSTUME, MOSS_EDITORIAL_OUTPUT_MODES, MOSS_EDITORIAL_POSE_MODES,
+    compile_layout_json, default_blank_layout, moss_aspect_for_base, parse_layout_json,
+    MossBuildResponse, MossCharacter, MossCharsResponse, MossEditorialParams, MossLayout,
+    MossLayoutItem, MossLayoutResponse, MossManifest, MossMotif, MossOutfitsResponse, MossPose,
+    MossPoseFacets, MossPosesResponse, MossWork, MOSS_DEPTH_LORA_KEY, MOSS_EDITORIAL_AUTO_COSTUME,
+    MOSS_EDITORIAL_KEEP_CHARACTER, MOSS_EDITORIAL_KEEP_COSTUME, MOSS_EDITORIAL_NO_MOTIF,
+    MOSS_EDITORIAL_OUTPUT_MODES, MOSS_EDITORIAL_POSE_MODES,
 };
 use xyz_core::workflow::LoraSelection;
 use xyz_ui::fonts;
@@ -39,6 +41,21 @@ pub enum MossPicker {
     Outfits,
     Motifs,
     Pose,
+    Layout,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayoutDragKind {
+    Move,
+    Resize,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MossLayoutDrag {
+    pub index: usize,
+    pub kind: LayoutDragKind,
+    pub start_pos: egui::Pos2,
+    pub orig_bbox: [f64; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +116,7 @@ pub struct MossPosePreviewCache {
     pub has_image: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct MossEditorialState {
     pub manifest: Option<MossManifest>,
     pub manifest_loading: bool,
@@ -128,6 +145,54 @@ pub struct MossEditorialState {
     pub motif_aspect: String,
     pub motif_branch: String,
     pub status: String,
+    pub layout: MossLayout,
+    pub layout_selected: usize,
+    pub layout_drag: Option<MossLayoutDrag>,
+    pub layout_loading: bool,
+    pub layout_error: Option<String>,
+    pub layout_status: String,
+    pub layout_show_bg: bool,
+}
+
+impl Default for MossEditorialState {
+    fn default() -> Self {
+        Self {
+            manifest: None,
+            manifest_loading: false,
+            manifest_loaded: false,
+            manifest_error: None,
+            char_detail: None,
+            char_detail_id: String::new(),
+            char_loading: false,
+            char_error: None,
+            chars: MossCharsCache::default(),
+            outfits: MossOutfitsCache::default(),
+            poses: MossPosesCache::default(),
+            pose_detail: None,
+            pose_preview: MossPosePreviewCache::default(),
+            depth_lora_lookup: false,
+            depth_lora_attempted: false,
+            depth_lora_error: None,
+            active_picker: None,
+            preview_due_key: String::new(),
+            preview_due_at: 0.0,
+            fill_loading: false,
+            outfit_cat: String::new(),
+            outfit_query: String::new(),
+            motif_query: String::new(),
+            motif_series: String::new(),
+            motif_aspect: String::new(),
+            motif_branch: String::new(),
+            status: String::new(),
+            layout: MossLayout::default(),
+            layout_selected: 0,
+            layout_drag: None,
+            layout_loading: false,
+            layout_error: None,
+            layout_status: String::new(),
+            layout_show_bg: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +218,7 @@ pub enum MossEditorialEvent {
         action: PromptFillAction,
         result: Result<MossBuildResponse, String>,
     },
+    Layout(Result<MossLayoutResponse, String>),
     PosePreview {
         key: String,
         result: Result<egui::ColorImage, String>,
@@ -322,7 +388,7 @@ fn motif_branch_kind(branch: &str) -> &str {
     match branch.trim() {
         "poster" => "poster",
         "short" => "short",
-        _ => "editorial",
+        _ => "scene",
     }
 }
 
@@ -425,7 +491,7 @@ impl AppState {
             Some(MossPicker::Chars) => self.ensure_moss_chars(ctx),
             Some(MossPicker::Outfits) => self.ensure_moss_outfits(ctx),
             Some(MossPicker::Pose) => self.ensure_moss_poses(ctx),
-            Some(MossPicker::Motifs) | None => {}
+            Some(MossPicker::Motifs) | Some(MossPicker::Layout) | None => {}
         }
         let pose_id = self.moss_tab.params.editorial.pose_id.trim().to_owned();
         let pose_detail_missing = !pose_id.is_empty()
@@ -438,7 +504,9 @@ impl AppState {
         if pose_detail_missing {
             self.ensure_moss_poses(ctx);
         }
-        if self.moss_tab.params.editorial.enabled && !pose_id.is_empty() {
+        if self.moss_tab.params.editorial.enabled
+            && self.moss_tab.params.editorial.uses_pose_control()
+        {
             self.tick_moss_pose_preview(ctx, now);
         }
         let needs_depth = self.moss_tab.params.editorial.enabled
@@ -698,9 +766,70 @@ impl AppState {
         });
     }
 
+    /// 打开独立画框布局编辑器：若当前无画框，优先解析主输入框中的画框 JSON，否则生成空白默认框。
+    pub fn open_moss_layout_editor(&mut self, ctx: &Context) {
+        self.ensure_moss_editorial(ctx);
+        let aspect = moss_aspect_for_base(&self.moss_tab.params.base);
+        let (w, h) = self.moss_tab.params.base.resolved_size();
+        if self.moss_tab.editorial.layout.items.is_empty() {
+            let current = self.moss_tab.params.base.positive_edit_text();
+            if let Some(parsed) = parse_layout_json(&current, w.max(64), h.max(64)) {
+                self.moss_tab.editorial.layout = parsed;
+                self.moss_tab.editorial.layout_status = "已从正向提示词解析现有画框".to_owned();
+            } else {
+                self.moss_tab.editorial.layout = default_blank_layout(aspect);
+                self.moss_tab.editorial.layout_status =
+                    "已初始化空白画布，可拖拽框体或点「从当前素材融合」".to_owned();
+            }
+            self.moss_tab.editorial.layout_selected = 0;
+        }
+        self.moss_tab.editorial.layout_error = None;
+        self.moss_tab.editorial.active_picker = Some(MossPicker::Layout);
+    }
+
+    /// 一次性调用 `/comfy/mossed/layout` 读取当前素材的初始画框作为模板（之后完全独立编辑与编译）。
+    pub fn fetch_moss_layout(&mut self, ctx: &Context) {
+        if self.moss_tab.editorial.layout_loading {
+            return;
+        }
+        let ed = &self.moss_tab.params.editorial;
+        if ed.motif_is_empty() {
+            self.moss_tab.editorial.layout_error =
+                Some("当前未选择场景母题，请先选一个场景，或直接手动增删画框".to_owned());
+            return;
+        }
+        let aspect = moss_aspect_for_base(&self.moss_tab.params.base);
+        let (w, h) = self.moss_tab.params.base.resolved_size();
+        let path = format!(
+            "/comfy/mossed/layout?motif={}&char={}&aspect={}&costume={}&item={}&width={}&height={}&pose_id={}&pose_mode={}&art_style={}&lora=0",
+            xyz_core::exampleimages::query_escape(&ed.motif),
+            xyz_core::exampleimages::query_escape(&ed.character),
+            xyz_core::exampleimages::query_escape(aspect),
+            xyz_core::exampleimages::query_escape(&ed.costume),
+            xyz_core::exampleimages::query_escape(&ed.item),
+            w.max(64),
+            h.max(64),
+            xyz_core::exampleimages::query_escape(&ed.pose_id),
+            xyz_core::exampleimages::query_escape(&ed.pose_mode),
+            xyz_core::exampleimages::query_escape(&ed.art_style),
+        );
+        self.moss_tab.editorial.layout_loading = true;
+        self.moss_tab.editorial.layout_error = None;
+        self.moss_tab.editorial.layout_status = "正在从当前素材融合画框…".to_owned();
+        let api = self.api.clone();
+        spawn_moss_get(ctx, &self.tx, api, path, |result| {
+            MossEditorialEvent::Layout(parse_json(result))
+        });
+    }
+
     /// 调用 `/comfy/mossed/build` 生成提示词草稿，完成后按 `action` 写入主输入框 / 复制 / 存仓库。
     pub fn moss_editorial_fill_prompt(&mut self, ctx: &Context, action: PromptFillAction) {
         if self.moss_tab.editorial.fill_loading {
+            return;
+        }
+        if self.moss_tab.params.editorial.motif_is_empty() {
+            self.moss_tab.editorial.status =
+                "请先选择一个场景母题后再生成（或点「画框布局」自由编辑）".to_owned();
             return;
         }
         let ed = &self.moss_tab.params.editorial;
@@ -779,12 +908,12 @@ impl AppState {
                 };
                 self.persist_moss_params();
                 let msg = if disabled_tipo {
-                    "已填入正向提示词，并自动关闭 TIPO 避免重复扩写"
+                    "已替换正向提示词，并自动关闭 TIPO 避免重复扩写"
                 } else {
-                    "已填入正向提示词，可直接在输入框里自由修改"
+                    "已替换正向提示词，可直接在输入框里自由修改"
                 };
                 self.moss_tab.editorial.status = msg.to_owned();
-                self.push_toast(ToastKind::Success, "提示词已填入", msg.to_owned(), now);
+                self.push_toast(ToastKind::Success, "提示词已替换", msg.to_owned(), now);
             }
             PromptFillAction::Append => {
                 let current = self.moss_tab.params.base.positive_edit_text();
@@ -848,8 +977,14 @@ impl AppState {
                 };
                 self.prompt.prompts.templates.insert(0, template);
                 self.persist_prompts(ctx);
-                self.moss_tab.editorial.status = format!("已存入提示词仓库：{name}");
-                self.push_toast(ToastKind::Success, "已存入提示词仓库", name, now);
+                self.moss_tab.editorial.status =
+                    format!("已存入右上角「仓库 → 模板」（分类：MOSS 素材）：{name}");
+                self.push_toast(
+                    ToastKind::Success,
+                    "已存入提示词仓库",
+                    format!("位置：右上角「仓库 → 模板」（分类：MOSS 素材）· {name}"),
+                    now,
+                );
             }
         }
     }
@@ -1007,6 +1142,29 @@ impl AppState {
                     }
                 }
             }
+            MossEditorialEvent::Layout(result) => {
+                self.moss_tab.editorial.layout_loading = false;
+                match result {
+                    Ok(resp) => {
+                        if let Some(layout) = resp.layout {
+                            let count = layout.items.len();
+                            self.moss_tab.editorial.layout = layout;
+                            self.moss_tab.editorial.layout_selected = 0;
+                            self.moss_tab.editorial.layout_error = None;
+                            self.moss_tab.editorial.layout_status =
+                                format!("已融合 {count} 个画框，之后可自由拖拽修改并独立编译");
+                        } else {
+                            let err = resp
+                                .error
+                                .unwrap_or_else(|| "插件未返回有效的画框数据".to_owned());
+                            self.moss_tab.editorial.layout_error = Some(err);
+                        }
+                    }
+                    Err(err) => {
+                        self.moss_tab.editorial.layout_error = Some(err);
+                    }
+                }
+            }
             MossEditorialEvent::PosePreview { key, result } => {
                 let preview = &mut self.moss_tab.editorial.pose_preview;
                 if preview.loading_key != key {
@@ -1083,7 +1241,7 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
     let tipo_on = state.moss_tab.params.base.tipo_enabled();
 
     let char_short = if ed.character_is_keep() {
-        "保持原样".to_owned()
+        "未选（保持原样）".to_owned()
     } else if let Some(detail) = &char_detail {
         if detail.id == ed.character.trim() && !detail.zh.is_empty() {
             detail.zh.clone()
@@ -1093,19 +1251,24 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
     } else {
         ed.character.clone()
     };
-    let motif_short = manifest
-        .as_ref()
-        .and_then(|m| m.motif(&ed.motif))
-        .map(|m| {
-            if !m.zh.is_empty() {
-                m.zh.clone()
-            } else if !m.title.is_empty() {
-                m.title.clone()
-            } else {
-                m.id.clone()
-            }
-        })
-        .unwrap_or_else(|| ed.motif.clone());
+    let motif_short = if ed.motif_is_empty() {
+        "未选".to_owned()
+    } else {
+        manifest
+            .as_ref()
+            .and_then(|m| m.motif(&ed.motif))
+            .map(|m| {
+                if !m.zh.is_empty() {
+                    m.zh.clone()
+                } else if !m.title.is_empty() {
+                    m.title.clone()
+                } else {
+                    m.id.clone()
+                }
+            })
+            .unwrap_or_else(|| ed.motif.clone())
+    };
+    let has_custom_costume = ed.costume != MOSS_EDITORIAL_AUTO_COSTUME || !ed.item.is_empty();
     let costume_short = if !ed.item.is_empty() {
         outfits_data
             .as_ref()
@@ -1137,6 +1300,8 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
 
     let mut fill_action: Option<PromptFillAction> = None;
     let mut open_picker: Option<MossPicker> = None;
+    let mut open_layout = false;
+    let mut open_repo = false;
     let mut refresh = false;
 
     card_frame(&theme).show(ui, |ui| {
@@ -1148,7 +1313,7 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
                     .color(theme.text()),
             );
             ui.label(
-                RichText::new("点选素材 → 一键填入下方正向提示词，自由编辑修改")
+                RichText::new("点选素材 → 一键生成到下方正向提示词，自由编辑修改")
                     .font(fonts::regular(11.0))
                     .color(theme.muted()),
             );
@@ -1165,6 +1330,20 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
                 .clicked()
                 {
                     refresh = true;
+                }
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    "画框布局",
+                    Some("Layout"),
+                    true,
+                )
+                .on_hover_text("独立可视化拖拽画框，直接编译 MOSS 原生 abs_centralized JSON")
+                .clicked()
+                {
+                    open_layout = true;
                 }
             });
         });
@@ -1222,44 +1401,50 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
             ) {
                 local_changed = true;
             }
-            if button_sized(
+            let (open_char, clear_char) = slot_with_clear(
                 ui,
                 cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
                 &format!("角色：{char_short}"),
-                Some("UserRound"),
-                true,
-            )
-            .clicked()
-            {
+                "UserRound",
+                !ed.character_is_keep(),
+            );
+            if open_char {
                 open_picker = Some(MossPicker::Chars);
             }
-            if button_sized(
+            if clear_char {
+                ed.character = MOSS_EDITORIAL_KEEP_CHARACTER.to_owned();
+                state.moss_tab.editorial.char_detail = None;
+                state.moss_tab.editorial.char_detail_id.clear();
+                local_changed = true;
+            }
+            let (open_outfit, clear_outfit) = slot_with_clear(
                 ui,
                 cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
                 &format!("服装：{costume_short}"),
-                Some("Shirt"),
-                true,
-            )
-            .clicked()
-            {
+                "Shirt",
+                has_custom_costume,
+            );
+            if open_outfit {
                 open_picker = Some(MossPicker::Outfits);
             }
-            if button_sized(
+            if clear_outfit {
+                ed.costume = MOSS_EDITORIAL_AUTO_COSTUME.to_owned();
+                ed.item.clear();
+                local_changed = true;
+            }
+            let (open_motif, clear_motif) = slot_with_clear(
                 ui,
                 cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
                 &format!("场景：{motif_short}"),
-                Some("Image"),
-                true,
-            )
-            .clicked()
-            {
+                "Image",
+                !ed.motif_is_empty(),
+            );
+            if open_motif {
                 open_picker = Some(MossPicker::Motifs);
+            }
+            if clear_motif {
+                ed.motif = MOSS_EDITORIAL_NO_MOTIF.to_owned();
+                local_changed = true;
             }
         });
         ui.add_space(6.0);
@@ -1273,15 +1458,15 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
                 if fill_loading {
                     "正在生成…"
                 } else {
-                    "生成并填入提示词"
+                    "替换提示词"
                 },
                 Some("Sparkles"),
                 !fill_loading,
             )
             .on_hover_text(if tipo_on {
-                "用当前选中的角色/服装/场景/风格生成草稿并填入 Moss 正向输入框，同时自动关闭 TIPO 避免乱码"
+                "用当前选中的素材生成草稿，直接替换下方 Moss 正向输入框（并自动关闭 TIPO 避免重复扩写）"
             } else {
-                "用当前选中的角色/服装/场景/风格生成草稿并填入 Moss 正向输入框"
+                "用当前选中的素材生成草稿，直接替换下方 Moss 正向输入框"
             })
             .clicked()
             {
@@ -1292,7 +1477,7 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
                 cx,
                 ButtonKind::Secondary,
                 ButtonSize::Sm,
-                "追加到提示词",
+                "追加提示词",
                 None,
                 !fill_loading,
             )
@@ -1318,22 +1503,38 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
                 cx,
                 ButtonKind::Secondary,
                 ButtonSize::Sm,
-                "存入提示词仓库",
+                "存入仓库",
                 None,
                 !fill_loading,
             )
+            .on_hover_text("保存到右上角「仓库 → 模板」（分类：MOSS 素材）")
             .clicked()
             {
                 fill_action = Some(PromptFillAction::SaveTemplate);
             }
-            if !status.is_empty() {
-                ui.label(
-                    RichText::new(status)
-                        .font(fonts::regular(11.0))
-                        .color(theme.muted()),
-                );
+            if button_sized(
+                ui,
+                cx,
+                ButtonKind::Secondary,
+                ButtonSize::Sm,
+                "查看仓库",
+                None,
+                true,
+            )
+            .on_hover_text("打开右上角「仓库 → 模板」，查看已保存的 MOSS 素材模板")
+            .clicked()
+            {
+                open_repo = true;
             }
         });
+        if !status.is_empty() {
+            ui.add_space(3.0);
+            ui.label(
+                RichText::new(status)
+                    .font(fonts::regular(11.0))
+                    .color(theme.muted()),
+            );
+        }
     });
 
     if local_changed {
@@ -1342,6 +1543,12 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
     }
     if refresh {
         state.refresh_moss_editorial(&ctx);
+    }
+    if open_layout {
+        state.open_moss_layout_editor(&ctx);
+    }
+    if open_repo {
+        state.open_prompt_templates_sidebar(&ctx);
     }
     if let Some(picker) = open_picker {
         state.moss_tab.editorial.active_picker = Some(picker);
@@ -1403,6 +1610,8 @@ pub fn pose_control_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, chan
                     .font(fonts::regular(11.0))
                     .color(if ed.enabled && ed.uses_pose_control() {
                         theme.accent()
+                    } else if ed.enabled && ed.pose_mode == "仅转画框" {
+                        theme.warning()
                     } else {
                         theme.muted()
                     }),
@@ -1609,6 +1818,21 @@ pub fn pose_control_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, chan
                                     .color(theme.warning()),
                             );
                         }
+                    } else {
+                        egui::Frame::new()
+                            .fill(theme.warning_soft())
+                            .stroke(Stroke::new(1.0, theme.warning()))
+                            .corner_radius(6)
+                            .inner_margin(egui::Margin::symmetric(8, 6))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(
+                                        "「仅转画框」会完全旁路 MOSSImageControl 深度控制，不会注入姿势深度图；如需约束人物动作，请切换为「精准深度」或「宽松深度」。",
+                                    )
+                                    .font(fonts::regular(11.0))
+                                    .color(theme.warning()),
+                                );
+                            });
                     }
                 },
             );
@@ -1617,10 +1841,29 @@ pub fn pose_control_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, chan
                 ui.painter(),
                 rect,
                 6,
-                theme.surface(),
-                Some(Stroke::new(1.0, theme.border())),
+                if ed.uses_pose_control() {
+                    theme.surface()
+                } else {
+                    theme.warning_soft()
+                },
+                Some(Stroke::new(
+                    1.0,
+                    if ed.uses_pose_control() {
+                        theme.border()
+                    } else {
+                        theme.warning()
+                    },
+                )),
             );
-            if let Some(tex_id) = preview_tex {
+            if !ed.uses_pose_control() {
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "已旁路\n深度控制",
+                    fonts::bold(11.0),
+                    theme.warning(),
+                );
+            } else if let Some(tex_id) = preview_tex {
                 rounded_image(
                     ui.painter(),
                     tex_id,
@@ -1670,8 +1913,110 @@ pub fn show_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64)
         Some(MossPicker::Outfits) => outfit_picker_modal(ctx, cx, state),
         Some(MossPicker::Motifs) => motif_picker_modal(ctx, cx, state),
         Some(MossPicker::Pose) => pose_picker_modal(ctx, cx, state),
+        Some(MossPicker::Layout) => layout_picker_modal(ctx, cx, state, now),
         None => {}
     }
+}
+
+fn slot_with_clear(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    label: &str,
+    icon: &str,
+    can_clear: bool,
+) -> (bool, bool) {
+    let mut open = false;
+    let mut clear = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if button_sized(
+            ui,
+            cx,
+            ButtonKind::Secondary,
+            ButtonSize::Sm,
+            label,
+            Some(icon),
+            true,
+        )
+        .clicked()
+        {
+            open = true;
+        }
+        if can_clear
+            && button_sized(
+                ui,
+                cx,
+                ButtonKind::Secondary,
+                ButtonSize::Sm,
+                "×",
+                None,
+                true,
+            )
+            .on_hover_text("取消选中")
+            .clicked()
+        {
+            clear = true;
+        }
+    });
+    (open, clear)
+}
+
+fn sidebar_row(
+    ui: &mut Ui,
+    theme: &xyz_ui::tokens::Theme,
+    width: f32,
+    label: &str,
+    count_text: &str,
+    selected: bool,
+) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
+    if selected {
+        rounded_rect(ui.painter(), r, 6, theme.accent_soft(), None);
+    } else if resp.hovered() {
+        rounded_rect(ui.painter(), r, 6, theme.surface(), None);
+    }
+    let count_w = if count_text.is_empty() {
+        0.0
+    } else {
+        ui.painter().text(
+            egui::pos2(r.right() - 7.0, r.center().y),
+            egui::Align2::RIGHT_CENTER,
+            count_text,
+            fonts::regular(10.5),
+            theme.muted(),
+        );
+        34.0
+    };
+    let clip = Rect::from_min_max(
+        egui::pos2(r.left() + 6.0, r.top()),
+        egui::pos2(r.right() - 6.0 - count_w, r.bottom()),
+    );
+    ui.painter().with_clip_rect(clip).text(
+        egui::pos2(r.left() + 8.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        if selected {
+            fonts::bold(11.5)
+        } else {
+            fonts::regular(11.5)
+        },
+        if selected {
+            theme.accent()
+        } else {
+            theme.text()
+        },
+    );
+    resp.clicked()
+}
+
+fn sidebar_section_label(ui: &mut Ui, theme: &xyz_ui::tokens::Theme, title: &str) {
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(title)
+            .font(fonts::bold(10.5))
+            .color(theme.muted()),
+    );
+    ui.add_space(2.0);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1974,10 +2319,11 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                                     cx,
                                     ButtonKind::Secondary,
                                     ButtonSize::Sm,
-                                    "保持母题原样",
-                                    None,
+                                    "清除选择",
+                                    Some("X"),
                                     true,
                                 )
+                                .on_hover_text("取消选中角色，保持母题原样")
                                 .clicked()
                                 {
                                     keep_char = true;
@@ -2115,11 +2461,18 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
         state.moss_tab.editorial.active_picker = None;
         state.persist_moss_params();
     } else if let Some(c) = picked {
-        state.moss_tab.params.editorial.character = c.id.clone();
-        state.moss_tab.editorial.char_detail = Some(c.clone());
-        state.moss_tab.editorial.char_detail_id = c.id.clone();
-        state.moss_tab.editorial.char_error = None;
-        state.moss_tab.editorial.active_picker = None;
+        if current == c.id {
+            // 再次点击已选中的角色卡片 → 取消选中
+            state.moss_tab.params.editorial.character = MOSS_EDITORIAL_KEEP_CHARACTER.to_owned();
+            state.moss_tab.editorial.char_detail = None;
+            state.moss_tab.editorial.char_detail_id.clear();
+        } else {
+            state.moss_tab.params.editorial.character = c.id.clone();
+            state.moss_tab.editorial.char_detail = Some(c.clone());
+            state.moss_tab.editorial.char_detail_id = c.id.clone();
+            state.moss_tab.editorial.char_error = None;
+            state.moss_tab.editorial.active_picker = None;
+        }
         state.persist_moss_params();
     } else if outcome.closed {
         state.moss_tab.editorial.active_picker = None;
@@ -2127,16 +2480,27 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
 }
 
 fn outfit_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
+    const CAT_TEMPLATES: &str = "__templates__";
+    const CAT_CHAR: &str = "__char__";
+
     let theme = cx.theme.clone();
     let manifest = state.moss_tab.editorial.manifest.clone();
     let outfits = state.moss_tab.editorial.outfits.data.clone();
+    let outfits_loading = state.moss_tab.editorial.outfits.loading;
+    let outfits_error = state.moss_tab.editorial.outfits.error.clone();
     let mut ed = state.moss_tab.params.editorial.clone();
     let mut q = state.moss_tab.editorial.outfit_query.clone();
     let mut cat = state.moss_tab.editorial.outfit_cat.clone();
     let mut changed = false;
     let mut close = false;
-    let modal_w = (ctx.content_rect().width() - 64.0).clamp(640.0, 960.0);
-    let body_h = (ctx.content_rect().height() - 250.0).clamp(300.0, 560.0);
+    let modal_w = (ctx.content_rect().width() - 64.0).clamp(680.0, 1020.0);
+    let body_h = (ctx.content_rect().height() - 250.0).clamp(320.0, 580.0);
+    let template_count = 2 + manifest
+        .as_ref()
+        .map(|m| m.costume_templates.len())
+        .unwrap_or(0);
+    let char_count = outfits.as_ref().map(|d| d.character.len()).unwrap_or(0);
+    let lib_count = outfits.as_ref().map(|d| d.library.len()).unwrap_or(0);
 
     let (outcome, btn_close) = modal(
         ctx,
@@ -2147,191 +2511,338 @@ fn outfit_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
         |ui, cx| {
             ui.set_width(ui.available_width());
             let inner_w = ui.available_width();
-            ScrollArea::vertical()
-                .id_salt("mossed-picker-outfits-scroll")
-                .max_height(body_h)
-                .min_scrolled_height(body_h)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width((inner_w - 8.0).max(240.0));
-                    let gap = 8.0;
-                    let cols = (((ui.available_width() + gap) / (210.0 + gap)).floor() as usize)
-                        .clamp(1, 4);
-                    let card_w = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32)
-                        .max(150.0);
-                    ui.label(
-                        RichText::new("版型（剪裁与材质统一）")
-                            .font(fonts::bold(12.0))
-                            .color(theme.text()),
+            let left_w = 188.0_f32;
+            let right_w = (inner_w - left_w - 12.0).max(240.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(inner_w, body_h),
+                Layout::left_to_right(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    // 左侧分类侧边栏
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(left_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            card_frame(&theme)
+                                .inner_margin(egui::Margin::same(6))
+                                .show(ui, |ui| {
+                                    let lw = left_w - 14.0;
+                                    let lh = (body_h - 14.0).max(160.0);
+                                    ScrollArea::vertical()
+                                        .id_salt("mossed-picker-outfits-sidebar")
+                                        .max_height(lh)
+                                        .min_scrolled_height(lh)
+                                        .auto_shrink([false, false])
+                                        .show(ui, |ui| {
+                                            ui.vertical(|ui| {
+                                                ui.set_width(lw);
+                                                if sidebar_row(
+                                                    ui,
+                                                    &theme,
+                                                    lw,
+                                                    "全部单品",
+                                                    &lib_count.to_string(),
+                                                    cat.is_empty(),
+                                                ) {
+                                                    cat.clear();
+                                                }
+                                                if sidebar_row(
+                                                    ui,
+                                                    &theme,
+                                                    lw,
+                                                    "版型模板",
+                                                    &template_count.to_string(),
+                                                    cat == CAT_TEMPLATES,
+                                                ) {
+                                                    cat = CAT_TEMPLATES.to_owned();
+                                                }
+                                                if char_count > 0
+                                                    && sidebar_row(
+                                                        ui,
+                                                        &theme,
+                                                        lw,
+                                                        "角色官方服",
+                                                        &char_count.to_string(),
+                                                        cat == CAT_CHAR,
+                                                    )
+                                                {
+                                                    cat = CAT_CHAR.to_owned();
+                                                }
+                                                if let Some(d) = &outfits {
+                                                    if !d.categories.is_empty() {
+                                                        sidebar_section_label(
+                                                            ui,
+                                                            &theme,
+                                                            "单品分类",
+                                                        );
+                                                        for facet in &d.categories {
+                                                            let count = d
+                                                                .library
+                                                                .iter()
+                                                                .filter(|o| o.cat == facet.key)
+                                                                .count();
+                                                            let label = if facet.zh.is_empty() {
+                                                                facet.key.as_str()
+                                                            } else {
+                                                                facet.zh.as_str()
+                                                            };
+                                                            if sidebar_row(
+                                                                ui,
+                                                                &theme,
+                                                                lw,
+                                                                label,
+                                                                &count.to_string(),
+                                                                cat == facet.key,
+                                                            ) {
+                                                                cat = if cat == facet.key {
+                                                                    String::new()
+                                                                } else {
+                                                                    facet.key.clone()
+                                                                };
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            });
+                                        });
+                                });
+                        },
                     );
-                    ui.add_space(4.0);
-                    ui.scope(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
-                        ui.horizontal_wrapped(|ui| {
-                            if text_card(
-                                ui,
-                                &theme,
-                                card_w,
-                                74.0,
-                                MOSS_EDITORIAL_AUTO_COSTUME,
-                                "按角色推荐顺序随机挑一套。",
-                                ed.costume == MOSS_EDITORIAL_AUTO_COSTUME && ed.item.is_empty(),
-                            ) {
-                                ed.costume = MOSS_EDITORIAL_AUTO_COSTUME.to_owned();
-                                ed.item.clear();
-                                changed = true;
-                                close = true;
-                            }
-                            if text_card(
-                                ui,
-                                &theme,
-                                card_w,
-                                74.0,
-                                MOSS_EDITORIAL_KEEP_COSTUME,
-                                "保持场景母题原本服装。",
-                                ed.costume == MOSS_EDITORIAL_KEEP_COSTUME && ed.item.is_empty(),
-                            ) {
-                                ed.costume = MOSS_EDITORIAL_KEEP_COSTUME.to_owned();
-                                ed.item.clear();
-                                changed = true;
-                                close = true;
-                            }
-                            if let Some(m) = &manifest {
-                                for t in &m.costume_templates {
-                                    let title = if t.zh.is_empty() { &t.id } else { &t.zh };
-                                    if text_card(
-                                        ui,
-                                        &theme,
-                                        card_w,
-                                        74.0,
-                                        title,
-                                        &t.desc,
-                                        ed.costume == t.id && ed.item.is_empty(),
-                                    ) {
-                                        ed.costume = t.id.clone();
-                                        ed.item.clear();
-                                        changed = true;
-                                        close = true;
-                                    }
+                    // 右侧搜索 + 卡片网格
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(right_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            let top_y = ui.cursor().top();
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                let sw = (right_w - 220.0).clamp(130.0, 260.0);
+                                text_input(ui, &theme, &mut q, "搜索中文 / id / 标签…", sw);
+                                if button_sized(
+                                    ui,
+                                    cx,
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Sm,
+                                    "清除选择",
+                                    Some("X"),
+                                    true,
+                                )
+                                .on_hover_text("重置服装为自动（跟随母题）")
+                                .clicked()
+                                {
+                                    ed.costume = MOSS_EDITORIAL_AUTO_COSTUME.to_owned();
+                                    ed.item.clear();
+                                    changed = true;
+                                    close = true;
                                 }
-                            }
-                        });
-                    });
-                    if let Some(outfits) = &outfits {
-                        if !outfits.character.is_empty() {
-                            ui.add_space(10.0);
-                            ui.label(
-                                RichText::new("角色专属官方服装")
-                                    .font(fonts::bold(12.0))
-                                    .color(theme.text()),
-                            );
-                            ui.add_space(4.0);
-                            ui.scope(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
-                                ui.horizontal_wrapped(|ui| {
-                                    for o in &outfits.character {
-                                        let id = format!("char:{}", o.id);
-                                        let title = if o.zh.is_empty() { &o.id } else { &o.zh };
-                                        let tags = if o.tags_zh.is_empty() {
-                                            o.tags.join(" · ")
-                                        } else {
-                                            o.tags_zh.join(" · ")
-                                        };
-                                        if text_card(
-                                            ui,
-                                            &theme,
-                                            card_w,
-                                            74.0,
-                                            title,
-                                            &tags,
-                                            ed.item == id,
-                                        ) {
-                                            ed.item = id;
-                                            changed = true;
-                                            close = true;
+                                ui.label(
+                                    RichText::new("再次点击已选卡片可取消")
+                                        .font(fonts::regular(11.0))
+                                        .color(theme.muted()),
+                                );
+                            });
+                            ui.add_space(6.0);
+                            let header_h = (ui.cursor().top() - top_y).max(32.0);
+                            let grid_h = (body_h - header_h).max(160.0);
+                            let grid_w = (right_w - 6.0).max(200.0);
+                            let gap = 8.0;
+                            let cols =
+                                (((grid_w + gap) / (200.0 + gap)).floor() as usize).clamp(1, 4);
+                            let card_w =
+                                ((grid_w - gap * (cols as f32 - 1.0)) / cols as f32).max(140.0);
+                            let ql = q.trim().to_lowercase();
+                            ScrollArea::vertical()
+                                .id_salt("mossed-picker-outfits-grid")
+                                .max_height(grid_h)
+                                .min_scrolled_height(grid_h)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_width(grid_w);
+                                    if cat == CAT_TEMPLATES {
+                                        ui.scope(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+                                            ui.horizontal_wrapped(|ui| {
+                                                let auto_sel = ed.costume
+                                                    == MOSS_EDITORIAL_AUTO_COSTUME
+                                                    && ed.item.is_empty();
+                                                if text_card(
+                                                    ui,
+                                                    &theme,
+                                                    card_w,
+                                                    74.0,
+                                                    MOSS_EDITORIAL_AUTO_COSTUME,
+                                                    "按角色推荐顺序随机挑一套。",
+                                                    auto_sel,
+                                                ) {
+                                                    ed.costume =
+                                                        MOSS_EDITORIAL_AUTO_COSTUME.to_owned();
+                                                    ed.item.clear();
+                                                    changed = true;
+                                                    if !auto_sel {
+                                                        close = true;
+                                                    }
+                                                }
+                                                let keep_sel = ed.costume
+                                                    == MOSS_EDITORIAL_KEEP_COSTUME
+                                                    && ed.item.is_empty();
+                                                if text_card(
+                                                    ui,
+                                                    &theme,
+                                                    card_w,
+                                                    74.0,
+                                                    MOSS_EDITORIAL_KEEP_COSTUME,
+                                                    "保持场景母题原本服装。",
+                                                    keep_sel,
+                                                ) {
+                                                    if keep_sel {
+                                                        ed.costume =
+                                                            MOSS_EDITORIAL_AUTO_COSTUME.to_owned();
+                                                    } else {
+                                                        ed.costume =
+                                                            MOSS_EDITORIAL_KEEP_COSTUME.to_owned();
+                                                        close = true;
+                                                    }
+                                                    ed.item.clear();
+                                                    changed = true;
+                                                }
+                                                if let Some(m) = &manifest {
+                                                    for t in &m.costume_templates {
+                                                        let title = if t.zh.is_empty() {
+                                                            &t.id
+                                                        } else {
+                                                            &t.zh
+                                                        };
+                                                        if !ql.is_empty()
+                                                            && !title.to_lowercase().contains(&ql)
+                                                            && !t.id.to_lowercase().contains(&ql)
+                                                            && !t.desc.to_lowercase().contains(&ql)
+                                                        {
+                                                            continue;
+                                                        }
+                                                        let sel = ed.costume == t.id
+                                                            && ed.item.is_empty();
+                                                        if text_card(
+                                                            ui, &theme, card_w, 74.0, title,
+                                                            &t.desc, sel,
+                                                        ) {
+                                                            if sel {
+                                                                ed.costume =
+                                                                    MOSS_EDITORIAL_AUTO_COSTUME
+                                                                        .to_owned();
+                                                            } else {
+                                                                ed.costume = t.id.clone();
+                                                                close = true;
+                                                            }
+                                                            ed.item.clear();
+                                                            changed = true;
+                                                        }
+                                                    }
+                                                }
+                                            });
+                                        });
+                                    } else if cat == CAT_CHAR {
+                                        if let Some(d) = &outfits {
+                                            ui.scope(|ui| {
+                                                ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+                                                ui.horizontal_wrapped(|ui| {
+                                                    for o in &d.character {
+                                                        let id = format!("char:{}", o.id);
+                                                        let title = if o.zh.is_empty() {
+                                                            &o.id
+                                                        } else {
+                                                            &o.zh
+                                                        };
+                                                        let tags = if o.tags_zh.is_empty() {
+                                                            o.tags.join(" · ")
+                                                        } else {
+                                                            o.tags_zh.join(" · ")
+                                                        };
+                                                        if !ql.is_empty()
+                                                            && !title.to_lowercase().contains(&ql)
+                                                            && !o.id.to_lowercase().contains(&ql)
+                                                            && !tags.to_lowercase().contains(&ql)
+                                                        {
+                                                            continue;
+                                                        }
+                                                        let sel = ed.item == id;
+                                                        if text_card(
+                                                            ui, &theme, card_w, 74.0, title, &tags,
+                                                            sel,
+                                                        ) {
+                                                            if sel {
+                                                                ed.item.clear();
+                                                            } else {
+                                                                ed.item = id;
+                                                                close = true;
+                                                            }
+                                                            changed = true;
+                                                        }
+                                                    }
+                                                });
+                                            });
                                         }
+                                    } else if let Some(d) = &outfits {
+                                        let filtered: Vec<_> = d
+                                            .library
+                                            .iter()
+                                            .filter(|o| cat.is_empty() || o.cat == cat)
+                                            .filter(|o| {
+                                                ql.is_empty()
+                                                    || o.zh.to_lowercase().contains(&ql)
+                                                    || o.id.to_lowercase().contains(&ql)
+                                                    || o.tags
+                                                        .iter()
+                                                        .any(|t| t.to_lowercase().contains(&ql))
+                                                    || o.tags_zh
+                                                        .iter()
+                                                        .any(|t| t.to_lowercase().contains(&ql))
+                                            })
+                                            .collect();
+                                        if filtered.is_empty() {
+                                            muted_label(ui, &theme, "没有匹配的服装单品");
+                                        }
+                                        ui.scope(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+                                            ui.horizontal_wrapped(|ui| {
+                                                for o in filtered {
+                                                    let id = format!("lib:{}", o.id);
+                                                    let title =
+                                                        if o.zh.is_empty() { &o.id } else { &o.zh };
+                                                    let tags = if o.tags_zh.is_empty() {
+                                                        o.tags.join(" · ")
+                                                    } else {
+                                                        o.tags_zh.join(" · ")
+                                                    };
+                                                    let sel = ed.item == id;
+                                                    if text_card(
+                                                        ui, &theme, card_w, 74.0, title, &tags, sel,
+                                                    ) {
+                                                        if sel {
+                                                            ed.item.clear();
+                                                        } else {
+                                                            ed.item = id;
+                                                            close = true;
+                                                        }
+                                                        changed = true;
+                                                    }
+                                                }
+                                            });
+                                        });
+                                    } else if outfits_loading {
+                                        muted_label(ui, &theme, "正在加载服装数据…");
+                                    } else if let Some(err) = &outfits_error {
+                                        ui.label(
+                                            RichText::new(format!("加载失败：{err}"))
+                                                .font(fonts::regular(11.5))
+                                                .color(theme.warning()),
+                                        );
                                     }
                                 });
-                            });
-                        }
-                        ui.add_space(10.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.label(
-                                RichText::new("单品库")
-                                    .font(fonts::bold(12.0))
-                                    .color(theme.text()),
-                            );
-                            text_input(ui, &theme, &mut q, "搜索中文 / id / 标签…", 220.0);
-                            if chip_button(ui, cx, "全部", cat.is_empty()) {
-                                cat.clear();
-                            }
-                            for facet in &outfits.categories {
-                                let label = if facet.zh.is_empty() {
-                                    &facet.key
-                                } else {
-                                    &facet.zh
-                                };
-                                if chip_button(ui, cx, label, cat == facet.key) {
-                                    cat = if cat == facet.key {
-                                        String::new()
-                                    } else {
-                                        facet.key.clone()
-                                    };
-                                }
-                            }
-                        });
-                        ui.add_space(6.0);
-                        let ql = q.trim().to_lowercase();
-                        let filtered: Vec<_> = outfits
-                            .library
-                            .iter()
-                            .filter(|o| cat.is_empty() || o.cat == cat)
-                            .filter(|o| {
-                                ql.is_empty()
-                                    || o.zh.to_lowercase().contains(&ql)
-                                    || o.id.to_lowercase().contains(&ql)
-                                    || o.tags.iter().any(|t| t.to_lowercase().contains(&ql))
-                                    || o.tags_zh.iter().any(|t| t.to_lowercase().contains(&ql))
-                            })
-                            .collect();
-                        ui.scope(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
-                            ui.horizontal_wrapped(|ui| {
-                                for o in filtered {
-                                    let id = format!("lib:{}", o.id);
-                                    let title = if o.zh.is_empty() { &o.id } else { &o.zh };
-                                    let tags = if o.tags_zh.is_empty() {
-                                        o.tags.join(" · ")
-                                    } else {
-                                        o.tags_zh.join(" · ")
-                                    };
-                                    if text_card(
-                                        ui,
-                                        &theme,
-                                        card_w,
-                                        74.0,
-                                        title,
-                                        &tags,
-                                        ed.item == id,
-                                    ) {
-                                        ed.item = id;
-                                        changed = true;
-                                        close = true;
-                                    }
-                                }
-                            });
-                        });
-                    } else if state.moss_tab.editorial.outfits.loading {
-                        muted_label(ui, &theme, "正在加载服装数据…");
-                    } else if let Some(err) = &state.moss_tab.editorial.outfits.error {
-                        ui.label(
-                            RichText::new(format!("加载失败：{err}"))
-                                .font(fonts::regular(11.5))
-                                .color(theme.warning()),
-                        );
-                    }
-                });
+                        },
+                    );
+                },
+            );
+            ui.add_space(6.0);
             modal_actions(ui, |ui| {
                 button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked()
             })
@@ -2358,8 +2869,9 @@ fn motif_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     let mut aspect = state.moss_tab.editorial.motif_aspect.clone();
     let mut branch = state.moss_tab.editorial.motif_branch.clone();
     let mut picked: Option<MossMotif> = None;
-    let modal_w = (ctx.content_rect().width() - 64.0).clamp(680.0, 1080.0);
-    let body_h = (ctx.content_rect().height() - 260.0).clamp(300.0, 580.0);
+    let mut clear_motif = false;
+    let modal_w = (ctx.content_rect().width() - 64.0).clamp(720.0, 1120.0);
+    let body_h = (ctx.content_rect().height() - 250.0).clamp(320.0, 580.0);
 
     let (outcome, btn_close) = modal(
         ctx,
@@ -2375,50 +2887,9 @@ fn motif_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                     button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked()
                 });
             };
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                text_input(ui, &theme, &mut q, "搜索场景名 / id…", 220.0);
-                for (key, label) in [
-                    ("", "全部分类"),
-                    ("editorial", "3D 场景"),
-                    ("poster", "平面海报"),
-                    ("short", "短提示词"),
-                ] {
-                    if chip_button(ui, cx, label, branch == key) {
-                        branch = key.to_owned();
-                    }
-                }
-                for (key, label) in [
-                    ("", "全部画幅"),
-                    ("portrait", "竖屏"),
-                    ("landscape", "横屏"),
-                    ("square", "方屏"),
-                ] {
-                    if chip_button(ui, cx, label, aspect == key) {
-                        aspect = key.to_owned();
-                    }
-                }
-            });
-            if !manifest.series.is_empty() {
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    if chip_button(ui, cx, "全部系列", series.is_empty()) {
-                        series.clear();
-                    }
-                    for facet in &manifest.series {
-                        let label = format!("{} {}", facet.zh, facet.count);
-                        if chip_button(ui, cx, &label, series == facet.key) {
-                            series = if series == facet.key {
-                                String::new()
-                            } else {
-                                facet.key.clone()
-                            };
-                        }
-                    }
-                });
-            }
-            ui.add_space(6.0);
+            let inner_w = ui.available_width();
+            let left_w = 196.0_f32;
+            let right_w = (inner_w - left_w - 12.0).max(240.0);
             let ql = q.trim().to_lowercase();
             let filtered: Vec<&MossMotif> = manifest
                 .motifs
@@ -2440,61 +2911,244 @@ fn motif_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                         || m.id.to_lowercase().contains(&ql)
                 })
                 .collect();
-            let grid_w = (ui.available_width() - 8.0).max(240.0);
-            let gap = 8.0;
-            let cols = (((grid_w + gap) / (148.0 + gap)).floor() as usize).clamp(2, 6);
-            let card_w = ((grid_w - gap * (cols as f32 - 1.0)) / cols as f32).max(100.0);
-            ScrollArea::vertical()
-                .id_salt("mossed-picker-motifs-grid")
-                .max_height((body_h - 60.0).max(200.0))
-                .min_scrolled_height((body_h - 60.0).max(200.0))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width(grid_w);
-                    if filtered.is_empty() {
-                        muted_label(ui, &theme, "没有匹配的场景");
-                    }
-                    ui.scope(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
-                        ui.horizontal_wrapped(|ui| {
-                            for m in filtered {
-                                let asp = if m.aspect.trim().is_empty() {
-                                    "landscape"
-                                } else {
-                                    m.aspect.trim()
-                                };
-                                let img_h = match asp {
-                                    "portrait" => card_w * 1.28,
-                                    "square" => card_w,
-                                    _ => card_w * 0.62,
-                                };
-                                let title = if !m.zh.is_empty() {
-                                    m.zh.as_str()
-                                } else if !m.title.is_empty() {
-                                    m.title.as_str()
-                                } else {
-                                    m.id.as_str()
-                                };
-                                let subtitle = format!("{} · {} 词", aspect_zh(asp), m.words);
-                                let url = moss_thumb_url(&m.thumb);
-                                if image_card(
+
+            ui.allocate_ui_with_layout(
+                Vec2::new(inner_w, body_h),
+                Layout::left_to_right(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    // 左侧分类侧边栏（分类 / 画幅 / 系列）
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(left_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            card_frame(&theme)
+                                .inner_margin(egui::Margin::same(6))
+                                .show(ui, |ui| {
+                                    let lw = left_w - 14.0;
+                                    let lh = (body_h - 14.0).max(160.0);
+                                    ScrollArea::vertical()
+                                        .id_salt("mossed-picker-motifs-sidebar")
+                                        .max_height(lh)
+                                        .min_scrolled_height(lh)
+                                        .auto_shrink([false, false])
+                                        .show(ui, |ui| {
+                                            ui.vertical(|ui| {
+                                                ui.set_width(lw);
+                                                let all_sel = branch.is_empty()
+                                                    && aspect.is_empty()
+                                                    && series.is_empty();
+                                                if sidebar_row(
+                                                    ui,
+                                                    &theme,
+                                                    lw,
+                                                    "全部场景",
+                                                    &manifest.motifs.len().to_string(),
+                                                    all_sel,
+                                                ) {
+                                                    branch.clear();
+                                                    aspect.clear();
+                                                    series.clear();
+                                                }
+                                                let branch_counts: Vec<(&str, &str, usize)> = [
+                                                    ("scene", "3D 场景"),
+                                                    ("poster", "平面海报"),
+                                                    ("short", "短提示词"),
+                                                ]
+                                                .into_iter()
+                                                .map(|(k, l)| {
+                                                    let cnt = manifest
+                                                        .motifs
+                                                        .iter()
+                                                        .filter(|m| {
+                                                            motif_branch_kind(&m.branch) == k
+                                                        })
+                                                        .count();
+                                                    (k, l, cnt)
+                                                })
+                                                .collect();
+                                                if branch_counts
+                                                    .iter()
+                                                    .filter(|(_, _, c)| *c > 0)
+                                                    .count()
+                                                    > 1
+                                                {
+                                                    sidebar_section_label(ui, &theme, "分类");
+                                                    for (key, label, cnt) in branch_counts {
+                                                        if cnt == 0 && branch != key {
+                                                            continue;
+                                                        }
+                                                        if sidebar_row(
+                                                            ui,
+                                                            &theme,
+                                                            lw,
+                                                            label,
+                                                            &cnt.to_string(),
+                                                            branch == key,
+                                                        ) {
+                                                            branch = if branch == key {
+                                                                String::new()
+                                                            } else {
+                                                                key.to_owned()
+                                                            };
+                                                        }
+                                                    }
+                                                }
+                                                sidebar_section_label(ui, &theme, "画幅");
+                                                for (key, label) in [
+                                                    ("portrait", "竖屏"),
+                                                    ("landscape", "横屏"),
+                                                    ("square", "方屏"),
+                                                ] {
+                                                    let cnt = manifest
+                                                        .motifs
+                                                        .iter()
+                                                        .filter(|m| {
+                                                            (if m.aspect.trim().is_empty() {
+                                                                "landscape"
+                                                            } else {
+                                                                m.aspect.trim()
+                                                            }) == key
+                                                        })
+                                                        .count();
+                                                    if sidebar_row(
+                                                        ui,
+                                                        &theme,
+                                                        lw,
+                                                        label,
+                                                        &cnt.to_string(),
+                                                        aspect == key,
+                                                    ) {
+                                                        aspect = if aspect == key {
+                                                            String::new()
+                                                        } else {
+                                                            key.to_owned()
+                                                        };
+                                                    }
+                                                }
+                                                if !manifest.series.is_empty() {
+                                                    sidebar_section_label(ui, &theme, "系列");
+                                                    for facet in &manifest.series {
+                                                        if sidebar_row(
+                                                            ui,
+                                                            &theme,
+                                                            lw,
+                                                            &facet.zh,
+                                                            &facet.count.to_string(),
+                                                            series == facet.key,
+                                                        ) {
+                                                            series = if series == facet.key {
+                                                                String::new()
+                                                            } else {
+                                                                facet.key.clone()
+                                                            };
+                                                        }
+                                                    }
+                                                }
+                                            });
+                                        });
+                                });
+                        },
+                    );
+                    // 右侧搜索 + 缩略图网格
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(right_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            let top_y = ui.cursor().top();
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                let sw = (right_w - 250.0).clamp(130.0, 260.0);
+                                text_input(ui, &theme, &mut q, "搜索场景名 / id…", sw);
+                                if button_sized(
                                     ui,
-                                    state,
-                                    ctx,
-                                    &theme,
-                                    card_w,
-                                    img_h,
-                                    url.as_deref(),
-                                    title,
-                                    &subtitle,
-                                    current == m.id,
-                                ) {
-                                    picked = Some(m.clone());
+                                    cx,
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Sm,
+                                    "清除选择",
+                                    Some("X"),
+                                    true,
+                                )
+                                .on_hover_text("取消选中当前场景")
+                                .clicked()
+                                {
+                                    clear_motif = true;
                                 }
-                            }
-                        });
-                    });
-                });
+                                ui.label(
+                                    RichText::new(format!(
+                                        "共 {} 个 · 再次点击已选取消",
+                                        filtered.len()
+                                    ))
+                                    .font(fonts::regular(11.0))
+                                    .color(theme.muted()),
+                                );
+                            });
+                            ui.add_space(6.0);
+                            let header_h = (ui.cursor().top() - top_y).max(32.0);
+                            let grid_h = (body_h - header_h).max(160.0);
+                            let grid_w = (right_w - 6.0).max(200.0);
+                            let gap = 8.0;
+                            let cols =
+                                (((grid_w + gap) / (144.0 + gap)).floor() as usize).clamp(2, 5);
+                            let card_w =
+                                ((grid_w - gap * (cols as f32 - 1.0)) / cols as f32).max(100.0);
+                            ScrollArea::vertical()
+                                .id_salt("mossed-picker-motifs-grid")
+                                .max_height(grid_h)
+                                .min_scrolled_height(grid_h)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_width(grid_w);
+                                    if filtered.is_empty() {
+                                        muted_label(ui, &theme, "没有匹配的场景");
+                                    }
+                                    ui.scope(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+                                        ui.horizontal_wrapped(|ui| {
+                                            for m in filtered {
+                                                let asp = if m.aspect.trim().is_empty() {
+                                                    "landscape"
+                                                } else {
+                                                    m.aspect.trim()
+                                                };
+                                                let img_h = match asp {
+                                                    "portrait" => card_w * 1.28,
+                                                    "square" => card_w,
+                                                    _ => card_w * 0.62,
+                                                };
+                                                let title = if !m.zh.is_empty() {
+                                                    m.zh.as_str()
+                                                } else if !m.title.is_empty() {
+                                                    m.title.as_str()
+                                                } else {
+                                                    m.id.as_str()
+                                                };
+                                                let subtitle =
+                                                    format!("{} · {} 词", aspect_zh(asp), m.words);
+                                                let url = moss_thumb_url(&m.thumb);
+                                                if image_card(
+                                                    ui,
+                                                    state,
+                                                    ctx,
+                                                    &theme,
+                                                    card_w,
+                                                    img_h,
+                                                    url.as_deref(),
+                                                    title,
+                                                    &subtitle,
+                                                    current == m.id,
+                                                ) {
+                                                    picked = Some(m.clone());
+                                                }
+                                            }
+                                        });
+                                    });
+                                });
+                        },
+                    );
+                },
+            );
+            ui.add_space(6.0);
             modal_actions(ui, |ui| {
                 button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked()
             })
@@ -2505,9 +3159,18 @@ fn motif_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     state.moss_tab.editorial.motif_series = series;
     state.moss_tab.editorial.motif_aspect = aspect;
     state.moss_tab.editorial.motif_branch = branch;
-    if let Some(m) = picked {
-        state.moss_tab.params.editorial.motif = m.id.clone();
+    if clear_motif {
+        state.moss_tab.params.editorial.motif = MOSS_EDITORIAL_NO_MOTIF.to_owned();
         state.moss_tab.editorial.active_picker = None;
+        state.persist_moss_params();
+    } else if let Some(m) = picked {
+        if current == m.id {
+            // 再次点击已选中的场景 → 取消选中
+            state.moss_tab.params.editorial.motif = MOSS_EDITORIAL_NO_MOTIF.to_owned();
+        } else {
+            state.moss_tab.params.editorial.motif = m.id.clone();
+            state.moss_tab.editorial.active_picker = None;
+        }
         state.persist_moss_params();
     } else if outcome.closed || btn_close == Some(true) {
         state.moss_tab.editorial.active_picker = None;
@@ -2722,20 +3385,776 @@ fn pose_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
         state.moss_tab.editorial.active_picker = None;
         state.persist_moss_params();
     } else if let Some(pose) = picked {
-        state.moss_tab.params.editorial.pose_id = pose.id.clone();
-        state.moss_tab.params.editorial.enabled = true;
-        state.moss_tab.editorial.pose_detail = Some(pose);
-        state.moss_tab.editorial.depth_lora_attempted = false;
-        state.moss_tab.editorial.depth_lora_error = None;
-        state.moss_tab.editorial.pose_preview.key.clear();
-        state.moss_tab.editorial.pose_preview.loading_key.clear();
-        state.moss_tab.editorial.pose_preview.has_image = false;
-        state.moss_tab.editorial.active_picker = None;
-        state.persist_moss_params();
-        if state.moss_tab.params.editorial.uses_pose_control() {
-            state.ensure_moss_depth_lora(ctx, false);
+        if current == pose.id {
+            // 再次点击已选中的姿势 → 取消选中
+            state.moss_tab.params.editorial.pose_id.clear();
+            state.moss_tab.editorial.pose_detail = None;
+            state.moss_tab.editorial.pose_preview.has_image = false;
+            state.moss_tab.editorial.pose_preview.key.clear();
+        } else {
+            state.moss_tab.params.editorial.pose_id = pose.id.clone();
+            state.moss_tab.params.editorial.enabled = true;
+            state.moss_tab.editorial.pose_detail = Some(pose);
+            state.moss_tab.editorial.depth_lora_attempted = false;
+            state.moss_tab.editorial.depth_lora_error = None;
+            state.moss_tab.editorial.pose_preview.key.clear();
+            state.moss_tab.editorial.pose_preview.loading_key.clear();
+            state.moss_tab.editorial.pose_preview.has_image = false;
+            state.moss_tab.editorial.active_picker = None;
+            if state.moss_tab.params.editorial.uses_pose_control() {
+                state.ensure_moss_depth_lora(ctx, false);
+            }
         }
+        state.persist_moss_params();
     } else if outcome.closed || btn_close == Some(true) {
+        state.moss_tab.editorial.active_picker = None;
+    }
+}
+
+fn layout_role_color(theme: &xyz_ui::tokens::Theme, label: &str) -> egui::Color32 {
+    match label {
+        "character" => theme.accent(),
+        "text" => egui::Color32::from_rgb(84, 194, 132),
+        _ => egui::Color32::from_rgb(84, 160, 232),
+    }
+}
+
+fn layout_role_zh(label: &str) -> &'static str {
+    match label {
+        "character" => "人物",
+        "text" => "文字",
+        _ => "物体",
+    }
+}
+
+fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
+    let theme = cx.theme.clone();
+    let (res_w, res_h) = state.moss_tab.params.base.resolved_size();
+    let canvas_w_px = res_w.max(64);
+    let canvas_h_px = res_h.max(64);
+    let aspect = moss_aspect_for_base(&state.moss_tab.params.base);
+    let mut layout = state.moss_tab.editorial.layout.clone();
+    let mut selected = state.moss_tab.editorial.layout_selected;
+    if selected >= layout.items.len() {
+        selected = layout.items.len().saturating_sub(1);
+    }
+    let mut drag = state.moss_tab.editorial.layout_drag;
+    let mut show_bg = state.moss_tab.editorial.layout_show_bg;
+    let loading = state.moss_tab.editorial.layout_loading;
+    let error = state.moss_tab.editorial.layout_error.clone();
+    let mut status = state.moss_tab.editorial.layout_status.clone();
+
+    // 底图候选：优先深度预览（仅在非旁路模式），其次当前场景母题缩略图
+    let bg_tex = if show_bg {
+        if state.moss_tab.params.editorial.uses_pose_control()
+            && state.moss_tab.editorial.pose_preview.has_image
+        {
+            state
+                .textures
+                .get(&state.moss_tab.editorial.pose_preview.texture_key)
+                .map(|t| t.id())
+        } else if !state.moss_tab.params.editorial.motif_is_empty() {
+            state
+                .moss_tab
+                .editorial
+                .manifest
+                .as_ref()
+                .and_then(|m| m.motif(&state.moss_tab.params.editorial.motif))
+                .and_then(|m| moss_thumb_url(&m.thumb))
+                .and_then(|url| {
+                    state.ensure_image(ctx, &url);
+                    state.textures.get(&url).map(|t| t.id())
+                })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let mut do_fetch = false;
+    let mut do_import = false;
+    let mut do_apply = false;
+    let mut do_close = false;
+    let modal_w = (ctx.content_rect().width() - 56.0).clamp(860.0, 1180.0);
+    let body_h = (ctx.content_rect().height() - 230.0).clamp(380.0, 620.0);
+
+    let (outcome, _) = modal(
+        ctx,
+        cx,
+        Id::unique("mossed-picker-layout"),
+        "画框布局编辑器（独立编译 MOSS 原生 JSON）",
+        modal_w,
+        |ui, cx| {
+            ui.set_width(ui.available_width());
+            let inner_w = ui.available_width();
+            let stage_col_w = (inner_w * 0.44).clamp(300.0, 480.0);
+            let right_w = (inner_w - stage_col_w - 14.0).max(320.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(inner_w, body_h),
+                Layout::left_to_right(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    // 左列：可视化拖拽画布
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(stage_col_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            let (outer_rect, _) = ui.allocate_exact_size(
+                                Vec2::new(stage_col_w, body_h),
+                                Sense::hover(),
+                            );
+                            rounded_rect(
+                                ui.painter(),
+                                outer_rect,
+                                8,
+                                theme.surface(),
+                                Some(Stroke::new(1.0, theme.border())),
+                            );
+                            let avail = outer_rect.size() - Vec2::splat(20.0);
+                            let ratio = (canvas_w_px as f32 / canvas_h_px as f32).clamp(0.3, 3.0);
+                            let (sw, sh) = if avail.x / avail.y > ratio {
+                                (avail.y * ratio, avail.y)
+                            } else {
+                                (avail.x, avail.x / ratio)
+                            };
+                            let stage_rect = Rect::from_center_size(
+                                outer_rect.center(),
+                                Vec2::new(sw.max(120.0), sh.max(120.0)),
+                            );
+                            rounded_rect(
+                                ui.painter(),
+                                stage_rect,
+                                4,
+                                egui::Color32::from_rgb(24, 24, 28),
+                                Some(Stroke::new(1.2, theme.border())),
+                            );
+                            if let Some(tex_id) = bg_tex {
+                                rounded_image(
+                                    ui.painter(),
+                                    tex_id,
+                                    stage_rect,
+                                    egui::CornerRadius::same(4),
+                                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 92),
+                                );
+                            }
+                            // 三分线辅助网
+                            let grid_col = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28);
+                            for t in [1.0 / 3.0, 2.0 / 3.0] {
+                                let x = egui::lerp(stage_rect.left()..=stage_rect.right(), t);
+                                let y = egui::lerp(stage_rect.top()..=stage_rect.bottom(), t);
+                                ui.painter().line_segment(
+                                    [
+                                        egui::pos2(x, stage_rect.top()),
+                                        egui::pos2(x, stage_rect.bottom()),
+                                    ],
+                                    Stroke::new(1.0, grid_col),
+                                );
+                                ui.painter().line_segment(
+                                    [
+                                        egui::pos2(stage_rect.left(), y),
+                                        egui::pos2(stage_rect.right(), y),
+                                    ],
+                                    Stroke::new(1.0, grid_col),
+                                );
+                            }
+
+                            // 交互命中（点选、拖拽移动、右下角手柄缩放）
+                            let resp = ui.interact(
+                                stage_rect,
+                                Id::unique("mossed-layout-stage"),
+                                Sense::click_and_drag(),
+                            );
+                            if resp.clicked() || resp.drag_started() {
+                                if let Some(pos) = resp.interact_pointer_pos() {
+                                    // 优先命中当前选中框的右下角缩放手柄
+                                    let mut hit_drag: Option<MossLayoutDrag> = None;
+                                    if let Some(item) = layout.items.get(selected) {
+                                        let r = Rect::from_min_max(
+                                            egui::pos2(
+                                                stage_rect.left()
+                                                    + item.bbox[1] as f32 * stage_rect.width(),
+                                                stage_rect.top()
+                                                    + item.bbox[0] as f32 * stage_rect.height(),
+                                            ),
+                                            egui::pos2(
+                                                stage_rect.left()
+                                                    + item.bbox[3] as f32 * stage_rect.width(),
+                                                stage_rect.top()
+                                                    + item.bbox[2] as f32 * stage_rect.height(),
+                                            ),
+                                        );
+                                        let handle = Rect::from_center_size(
+                                            r.right_bottom(),
+                                            Vec2::splat(18.0),
+                                        );
+                                        if handle.contains(pos) {
+                                            hit_drag = Some(MossLayoutDrag {
+                                                index: selected,
+                                                kind: LayoutDragKind::Resize,
+                                                start_pos: pos,
+                                                orig_bbox: item.bbox,
+                                            });
+                                        }
+                                    }
+                                    if hit_drag.is_none() {
+                                        // 反向遍历优先选面积较小的上层框
+                                        let mut candidates: Vec<(usize, f64)> = layout
+                                            .items
+                                            .iter()
+                                            .enumerate()
+                                            .filter(|(_, item)| {
+                                                let r = Rect::from_min_max(
+                                                    egui::pos2(
+                                                        stage_rect.left()
+                                                            + item.bbox[1] as f32
+                                                                * stage_rect.width(),
+                                                        stage_rect.top()
+                                                            + item.bbox[0] as f32
+                                                                * stage_rect.height(),
+                                                    ),
+                                                    egui::pos2(
+                                                        stage_rect.left()
+                                                            + item.bbox[3] as f32
+                                                                * stage_rect.width(),
+                                                        stage_rect.top()
+                                                            + item.bbox[2] as f32
+                                                                * stage_rect.height(),
+                                                    ),
+                                                );
+                                                r.contains(pos)
+                                            })
+                                            .map(|(i, item)| {
+                                                let area = (item.bbox[2] - item.bbox[0]).abs()
+                                                    * (item.bbox[3] - item.bbox[1]).abs();
+                                                (i, area)
+                                            })
+                                            .collect();
+                                        candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
+                                        if let Some((idx, _)) = candidates.first() {
+                                            selected = *idx;
+                                            hit_drag = Some(MossLayoutDrag {
+                                                index: *idx,
+                                                kind: LayoutDragKind::Move,
+                                                start_pos: pos,
+                                                orig_bbox: layout.items[*idx].bbox,
+                                            });
+                                        }
+                                    }
+                                    if resp.drag_started() {
+                                        drag = hit_drag;
+                                    }
+                                }
+                            }
+                            if resp.dragged() {
+                                if let (Some(d), Some(pos)) = (drag, resp.interact_pointer_pos()) {
+                                    if let Some(item) = layout.items.get_mut(d.index) {
+                                        let dx = ((pos.x - d.start_pos.x) / stage_rect.width())
+                                            as f64;
+                                        let dy = ((pos.y - d.start_pos.y) / stage_rect.height())
+                                            as f64;
+                                        let [y1, x1, y2, x2] = d.orig_bbox;
+                                        match d.kind {
+                                            LayoutDragKind::Move => {
+                                                let bh = (y2 - y1).clamp(0.06, 1.0);
+                                                let bw = (x2 - x1).clamp(0.06, 1.0);
+                                                let ny1 = (y1 + dy).clamp(0.0, 1.0 - bh);
+                                                let nx1 = (x1 + dx).clamp(0.0, 1.0 - bw);
+                                                item.bbox = [ny1, nx1, ny1 + bh, nx1 + bw];
+                                            }
+                                            LayoutDragKind::Resize => {
+                                                let ny2 = (y2 + dy).clamp(y1 + 0.06, 1.0);
+                                                let nx2 = (x2 + dx).clamp(x1 + 0.06, 1.0);
+                                                item.bbox = [y1, x1, ny2, nx2];
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if resp.drag_stopped() {
+                                drag = None;
+                            }
+
+                            // 绘制所有画框（未选中的先画，选中的最后画在最上层）
+                            let mut draw_order: Vec<usize> = (0..layout.items.len()).collect();
+                            draw_order.sort_by_key(|i| usize::from(*i == selected));
+                            for i in draw_order {
+                                let item = &layout.items[i];
+                                let is_sel = i == selected;
+                                let color = layout_role_color(&theme, &item.label);
+                                let rect = Rect::from_min_max(
+                                    egui::pos2(
+                                        stage_rect.left()
+                                            + item.bbox[1] as f32 * stage_rect.width(),
+                                        stage_rect.top()
+                                            + item.bbox[0] as f32 * stage_rect.height(),
+                                    ),
+                                    egui::pos2(
+                                        stage_rect.left()
+                                            + item.bbox[3] as f32 * stage_rect.width(),
+                                        stage_rect.top()
+                                            + item.bbox[2] as f32 * stage_rect.height(),
+                                    ),
+                                );
+                                let fill = egui::Color32::from_rgba_unmultiplied(
+                                    color.r(),
+                                    color.g(),
+                                    color.b(),
+                                    if is_sel { 44 } else { 20 },
+                                );
+                                ui.painter().rect(
+                                    rect,
+                                    3.0,
+                                    fill,
+                                    Stroke::new(if is_sel { 2.2 } else { 1.2 }, color),
+                                    egui::StrokeKind::Inside,
+                                );
+                                let badge_text = format!("#{} {}", i + 1, layout_role_zh(&item.label));
+                                let badge_rect = Rect::from_min_size(
+                                    rect.left_top() + Vec2::new(2.0, 2.0),
+                                    Vec2::new(56.0, 18.0),
+                                );
+                                ui.painter().rect_filled(badge_rect, 3.0, color);
+                                ui.painter().text(
+                                    badge_rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    badge_text,
+                                    fonts::bold(10.0),
+                                    egui::Color32::BLACK,
+                                );
+                                let preview_text = if item.label == "text"
+                                    && !item.text.trim().is_empty()
+                                {
+                                    item.text.as_str()
+                                } else {
+                                    item.caption.as_str()
+                                };
+                                if !preview_text.trim().is_empty() && rect.height() > 36.0 {
+                                    let text_rect = Rect::from_min_max(
+                                        rect.left_top() + Vec2::new(5.0, 23.0),
+                                        rect.right_bottom() - Vec2::new(5.0, 14.0),
+                                    );
+                                    if text_rect.width() > 20.0 && text_rect.height() > 14.0 {
+                                        let galley = ui.painter().layout(
+                                            preview_text.to_owned(),
+                                            fonts::regular(10.5),
+                                            egui::Color32::from_white_alpha(230),
+                                            text_rect.width(),
+                                        );
+                                        ui.painter().with_clip_rect(text_rect).galley(
+                                            text_rect.left_top(),
+                                            galley,
+                                            egui::Color32::WHITE,
+                                        );
+                                    }
+                                }
+                                if is_sel {
+                                    let handle = Rect::from_center_size(
+                                        rect.right_bottom() - Vec2::splat(2.0),
+                                        Vec2::splat(11.0),
+                                    );
+                                    ui.painter().rect_filled(handle, 2.0, color);
+                                }
+                            }
+                            ui.painter().text(
+                                egui::pos2(outer_rect.center().x, outer_rect.bottom() - 8.0),
+                                egui::Align2::CENTER_BOTTOM,
+                                format!("{canvas_w_px}×{canvas_h_px} ({aspect}) · 拖拽移动 / 右下角缩放"),
+                                fonts::regular(10.0),
+                                theme.muted(),
+                            );
+                        },
+                    );
+
+                    // 右列：属性编辑
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(right_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            ScrollArea::vertical()
+                                .id_salt("mossed-layout-editor-scroll")
+                                .max_height(body_h)
+                                .min_scrolled_height(body_h)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.set_width((right_w - 8.0).max(260.0));
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                if loading {
+                                                    "融合中…"
+                                                } else {
+                                                    "从当前素材融合"
+                                                },
+                                                Some("Sparkles"),
+                                                !loading,
+                                            )
+                                            .on_hover_text(
+                                                "一次性从插件读取当前角色/服装/场景/姿势的初始框作为模板，之后完全独立编辑",
+                                            )
+                                            .clicked()
+                                            {
+                                                do_fetch = true;
+                                            }
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                "从输入框导入 JSON",
+                                                None,
+                                                true,
+                                            )
+                                            .clicked()
+                                            {
+                                                do_import = true;
+                                            }
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                "清空画布",
+                                                None,
+                                                !layout.items.is_empty(),
+                                            )
+                                            .clicked()
+                                            {
+                                                layout.items.clear();
+                                                selected = 0;
+                                                status = "已清空所有画框".to_owned();
+                                            }
+                                            checkbox_field(ui, &theme, &mut show_bg, "底图", 64.0);
+                                        });
+                                        if let Some(err) = &error {
+                                            ui.label(
+                                                RichText::new(err)
+                                                    .font(fonts::regular(11.0))
+                                                    .color(theme.warning()),
+                                            );
+                                        } else if !status.is_empty() {
+                                            muted_label(ui, &theme, &status);
+                                        }
+                                        ui.add_space(6.0);
+                                        ui.label(
+                                            RichText::new("全局画面描述（summary）")
+                                                .font(fonts::bold(11.5))
+                                                .color(theme.text()),
+                                        );
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut layout.summary)
+                                                .desired_rows(3)
+                                                .desired_width(ui.available_width())
+                                                .hint_text("整体画风、光影、氛围描述…"),
+                                        );
+                                        ui.add_space(8.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                "+ 人物框",
+                                                None,
+                                                true,
+                                            )
+                                            .clicked()
+                                            {
+                                                let n = layout.items.len() + 1;
+                                                layout.items.push(MossLayoutItem {
+                                                    id: format!("char_{n}"),
+                                                    label: "character".to_owned(),
+                                                    caption: String::new(),
+                                                    text: String::new(),
+                                                    bbox: [0.15, 0.25, 0.90, 0.75],
+                                                });
+                                                selected = layout.items.len() - 1;
+                                            }
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                "+ 物体框",
+                                                None,
+                                                true,
+                                            )
+                                            .clicked()
+                                            {
+                                                let n = layout.items.len() + 1;
+                                                layout.items.push(MossLayoutItem {
+                                                    id: format!("obj_{n}"),
+                                                    label: "object".to_owned(),
+                                                    caption: String::new(),
+                                                    text: String::new(),
+                                                    bbox: [0.25, 0.20, 0.75, 0.80],
+                                                });
+                                                selected = layout.items.len() - 1;
+                                            }
+                                            if button_sized(
+                                                ui,
+                                                cx,
+                                                ButtonKind::Secondary,
+                                                ButtonSize::Sm,
+                                                "+ 文字框",
+                                                None,
+                                                true,
+                                            )
+                                            .clicked()
+                                            {
+                                                let n = layout.items.len() + 1;
+                                                layout.items.push(MossLayoutItem {
+                                                    id: format!("txt_{n}"),
+                                                    label: "text".to_owned(),
+                                                    caption: "画面标题文字".to_owned(),
+                                                    text: String::new(),
+                                                    bbox: [0.06, 0.15, 0.18, 0.85],
+                                                });
+                                                selected = layout.items.len() - 1;
+                                            }
+                                            if !layout.items.is_empty()
+                                                && button_sized(
+                                                    ui,
+                                                    cx,
+                                                    ButtonKind::Secondary,
+                                                    ButtonSize::Sm,
+                                                    "删除选中",
+                                                    Some("Trash2"),
+                                                    true,
+                                                )
+                                                .clicked()
+                                            {
+                                                layout.items.remove(selected);
+                                                selected =
+                                                    selected.min(layout.items.len().saturating_sub(1));
+                                            }
+                                        });
+                                        ui.add_space(6.0);
+                                        if !layout.items.is_empty() {
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                                for i in 0..layout.items.len() {
+                                                    let label = format!(
+                                                        "#{} {}",
+                                                        i + 1,
+                                                        layout_role_zh(&layout.items[i].label)
+                                                    );
+                                                    if chip_button(ui, cx, &label, i == selected) {
+                                                        selected = i;
+                                                    }
+                                                }
+                                            });
+                                        }
+                                        ui.add_space(8.0);
+                                        if let Some(item) = layout.items.get_mut(selected) {
+                                            card_frame(&theme).show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                ui.horizontal(|ui| {
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "编辑画框 #{}",
+                                                            selected + 1
+                                                        ))
+                                                        .font(fonts::bold(12.0))
+                                                        .color(theme.text()),
+                                                    );
+                                                    for (key, zh) in [
+                                                        ("character", "人物"),
+                                                        ("object", "物体/背景"),
+                                                        ("text", "文字"),
+                                                    ] {
+                                                        if chip_button(
+                                                            ui,
+                                                            cx,
+                                                            zh,
+                                                            item.label == key,
+                                                        ) {
+                                                            item.label = key.to_owned();
+                                                        }
+                                                    }
+                                                });
+                                                if item.label == "text" {
+                                                    ui.add_space(4.0);
+                                                    ui.label(
+                                                        RichText::new("文字内容（text）")
+                                                            .font(fonts::regular(11.0))
+                                                            .color(theme.muted()),
+                                                    );
+                                                    text_input(
+                                                        ui,
+                                                        &theme,
+                                                        &mut item.text,
+                                                        "输入要渲染在图中的文字…",
+                                                        ui.available_width(),
+                                                    );
+                                                }
+                                                ui.add_space(4.0);
+                                                ui.label(
+                                                    RichText::new("区域描述（caption）")
+                                                        .font(fonts::regular(11.0))
+                                                        .color(theme.muted()),
+                                                );
+                                                ui.add(
+                                                    egui::TextEdit::multiline(&mut item.caption)
+                                                        .desired_rows(5)
+                                                        .desired_width(ui.available_width())
+                                                        .hint_text("描述该框内的角色/服装/动作或物体细节…"),
+                                                );
+                                                ui.add_space(6.0);
+                                                ui.horizontal_wrapped(|ui| {
+                                                    ui.spacing_mut().item_spacing =
+                                                        Vec2::new(8.0, 4.0);
+                                                    let mut y1 = (item.bbox[0] * 100.0) as f32;
+                                                    let mut x1 = (item.bbox[1] * 100.0) as f32;
+                                                    let mut y2 = (item.bbox[2] * 100.0) as f32;
+                                                    let mut x2 = (item.bbox[3] * 100.0) as f32;
+                                                    ui.label(RichText::new("上%").size(11.0));
+                                                    let c1 = ui
+                                                        .add(
+                                                            egui::DragValue::new(&mut y1)
+                                                                .range(0.0..=100.0)
+                                                                .speed(0.5),
+                                                        )
+                                                        .changed();
+                                                    ui.label(RichText::new("左%").size(11.0));
+                                                    let c2 = ui
+                                                        .add(
+                                                            egui::DragValue::new(&mut x1)
+                                                                .range(0.0..=100.0)
+                                                                .speed(0.5),
+                                                        )
+                                                        .changed();
+                                                    ui.label(RichText::new("下%").size(11.0));
+                                                    let c3 = ui
+                                                        .add(
+                                                            egui::DragValue::new(&mut y2)
+                                                                .range(0.0..=100.0)
+                                                                .speed(0.5),
+                                                        )
+                                                        .changed();
+                                                    ui.label(RichText::new("右%").size(11.0));
+                                                    let c4 = ui
+                                                        .add(
+                                                            egui::DragValue::new(&mut x2)
+                                                                .range(0.0..=100.0)
+                                                                .speed(0.5),
+                                                        )
+                                                        .changed();
+                                                    if c1 || c2 || c3 || c4 {
+                                                        item.bbox = [
+                                                            (y1 / 100.0).clamp(0.0, 1.0) as f64,
+                                                            (x1 / 100.0).clamp(0.0, 1.0) as f64,
+                                                            (y2 / 100.0).clamp(0.0, 1.0) as f64,
+                                                            (x2 / 100.0).clamp(0.0, 1.0) as f64,
+                                                        ];
+                                                        if item.bbox[0] > item.bbox[2] {
+                                                            item.bbox.swap(0, 2);
+                                                        }
+                                                        if item.bbox[1] > item.bbox[3] {
+                                                            item.bbox.swap(1, 3);
+                                                        }
+                                                    }
+                                                });
+                                                let abs_y1 = ((item.bbox[0] - 0.5)
+                                                    * canvas_h_px as f64)
+                                                    .round()
+                                                    as i64;
+                                                let abs_x1 = ((item.bbox[1] - 0.5)
+                                                    * canvas_w_px as f64)
+                                                    .round()
+                                                    as i64;
+                                                let abs_y2 = ((item.bbox[2] - 0.5)
+                                                    * canvas_h_px as f64)
+                                                    .round()
+                                                    as i64;
+                                                let abs_x2 = ((item.bbox[3] - 0.5)
+                                                    * canvas_w_px as f64)
+                                                    .round()
+                                                    as i64;
+                                                muted_label(
+                                                    ui,
+                                                    &theme,
+                                                    &format!(
+                                                        "MOSS 像素坐标 (yxyx)：[{abs_y1}, {abs_x1}, {abs_y2}, {abs_x2}]"
+                                                    ),
+                                                );
+                                            });
+                                        } else {
+                                            muted_label(
+                                                ui,
+                                                &theme,
+                                                "画布为空，点击上方「+ 人物框 / 物体框 / 文字框」或「从当前素材融合」添加画框。",
+                                            );
+                                        }
+                                        ui.add_space(6.0);
+                                        muted_label(
+                                            ui,
+                                            &theme,
+                                            "独立编译：保存时直接生成标准 abs_centralized JSON 写入正向提示词，出图不绑定 MOSSEditorialBuilder。",
+                                        );
+                                    });
+                                });
+                        },
+                    );
+                },
+            );
+            ui.add_space(6.0);
+            modal_actions(ui, |ui| {
+                if button(
+                    ui,
+                    cx,
+                    ButtonKind::Primary,
+                    "生成画框 JSON 并替换提示词",
+                    Some("Sparkles"),
+                    !layout.items.is_empty(),
+                )
+                .clicked()
+                {
+                    do_apply = true;
+                }
+                if button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked() {
+                    do_close = true;
+                }
+                false
+            })
+        },
+    );
+
+    state.moss_tab.editorial.layout = layout;
+    state.moss_tab.editorial.layout_selected = selected;
+    state.moss_tab.editorial.layout_drag = drag;
+    state.moss_tab.editorial.layout_show_bg = show_bg;
+    state.moss_tab.editorial.layout_status = status;
+
+    if do_fetch {
+        state.fetch_moss_layout(ctx);
+    }
+    if do_import {
+        let cur = state.moss_tab.params.base.positive_edit_text();
+        if let Some(parsed) = parse_layout_json(&cur, canvas_w_px, canvas_h_px) {
+            let n = parsed.items.len();
+            state.moss_tab.editorial.layout = parsed;
+            state.moss_tab.editorial.layout_selected = 0;
+            state.moss_tab.editorial.layout_error = None;
+            state.moss_tab.editorial.layout_status = format!("已从主输入框导入 {n} 个画框");
+        } else {
+            state.moss_tab.editorial.layout_error =
+                Some("主输入框当前不是有效的 MOSS 画框 JSON".to_owned());
+        }
+    }
+    if do_apply {
+        let compiled =
+            compile_layout_json(&state.moss_tab.editorial.layout, canvas_w_px, canvas_h_px);
+        state.apply_moss_generated_prompt(ctx, PromptFillAction::Replace, compiled, now);
+        state.moss_tab.editorial.active_picker = None;
+    } else if do_close || outcome.closed {
         state.moss_tab.editorial.active_picker = None;
     }
 }
@@ -2824,5 +4243,29 @@ mod tests {
             depth_lora_from_listing(&payload).as_deref(),
             Some("MOSSLora/Style/moss_image_color_depth_control.safetensors")
         );
+    }
+
+    #[test]
+    fn structured_json_and_long_prose_hide_duplicate_tag_blocks() {
+        use crate::screens::prompt::is_structured_or_long_prompt;
+        let sample_json = compile_layout_json(&default_blank_layout("3:4"), 880, 1184);
+        assert!(is_structured_or_long_prompt(&sample_json));
+        assert!(is_structured_or_long_prompt(&"长".repeat(261)));
+        assert!(!is_structured_or_long_prompt("1girl, blue sky, smile"));
+    }
+
+    #[test]
+    fn save_template_reports_repository_location() {
+        let (_rt, mut state) = test_state();
+        let ctx = Context::default();
+        state.apply_moss_generated_prompt(
+            &ctx,
+            PromptFillAction::SaveTemplate,
+            "测试提示词".to_owned(),
+            1.0,
+        );
+        assert!(state.moss_tab.editorial.status.contains("仓库 → 模板"));
+        assert!(state.moss_tab.editorial.status.contains("MOSS 素材"));
+        assert_eq!(state.prompt.prompts.templates[0].category, "MOSS 素材");
     }
 }

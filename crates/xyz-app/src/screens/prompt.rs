@@ -838,6 +838,11 @@ impl AppState {
         self.ensure_prompts_loaded(ctx);
     }
 
+    pub fn open_prompt_templates_sidebar(&mut self, ctx: &Context) {
+        self.prompt.sidebar.tab = SidebarTab::Templates;
+        self.open_prompt_sidebar(ctx);
+    }
+
     pub fn toggle_prompt_sidebar(&mut self, ctx: &Context) {
         if self.prompt.sidebar_open {
             self.prompt.sidebar_open = false;
@@ -2124,6 +2129,22 @@ fn collapsed_preview(value: &str) -> String {
     out
 }
 
+/// 检测提示词是否为结构化 MOSS 画框 JSON 或超长自然语言（避免在标签块区整段重复渲染）。
+pub fn is_structured_or_long_prompt(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.starts_with('{')
+        && (trimmed.contains("\"summary\"")
+            || trimmed.contains("\"items\"")
+            || trimmed.contains("\"bbox\""))
+    {
+        return true;
+    }
+    trimmed.chars().count() > 260
+}
+
 pub fn prompt_tag_blocks(
     ui: &mut Ui,
     cx: &mut UiCtx,
@@ -2132,6 +2153,21 @@ pub fn prompt_tag_blocks(
     side: EditorSide,
     value: &str,
 ) -> Option<String> {
+    if is_structured_or_long_prompt(value) {
+        let theme = &cx.theme;
+        let trimmed = value.trim();
+        let hint = if trimmed.starts_with('{') {
+            "画框 JSON：已隐藏重复标签块，请直接在上框编辑或点「画框布局」可视化调整"
+        } else {
+            "长文本自然语言：已隐藏标签块，请直接在上框编辑"
+        };
+        ui.label(
+            egui::RichText::new(hint)
+                .font(fonts::regular(11.0))
+                .color(theme.muted()),
+        );
+        return None;
+    }
     let tags = parse_prompt_tags(value);
     if tags.is_empty() {
         return None;

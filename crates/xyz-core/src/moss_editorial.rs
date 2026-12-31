@@ -13,6 +13,7 @@ use crate::workflow::BaseGenerationParams;
 
 pub const MOSS_EDITORIAL_DEFAULT_CHARACTER: &str = "miku";
 pub const MOSS_EDITORIAL_DEFAULT_MOTIF: &str = "moss_cyborg_neon_eye";
+pub const MOSS_EDITORIAL_NO_MOTIF: &str = "__none__";
 pub const MOSS_EDITORIAL_KEEP_CHARACTER: &str = "保持母题原样";
 pub const MOSS_EDITORIAL_AUTO_COSTUME: &str = "自动（跟随母题）";
 pub const MOSS_EDITORIAL_KEEP_COSTUME: &str = "保持母题原样";
@@ -175,7 +176,9 @@ impl MossEditorialParams {
     pub fn validate_against_manifest(&mut self, manifest: &MossManifest) -> bool {
         let before = self.clone();
         self.normalize();
-        if !manifest.motifs.iter().any(|m| m.id == self.motif) {
+        if self.motif != MOSS_EDITORIAL_NO_MOTIF
+            && !manifest.motifs.iter().any(|m| m.id == self.motif)
+        {
             if let Some(first) = manifest.motifs.first() {
                 self.motif = first.id.clone();
             }
@@ -212,6 +215,11 @@ impl MossEditorialParams {
     pub fn character_is_keep(&self) -> bool {
         let c = self.character.trim();
         c.is_empty() || c == "keep" || c == MOSS_EDITORIAL_KEEP_CHARACTER
+    }
+
+    pub fn motif_is_empty(&self) -> bool {
+        let m = self.motif.trim();
+        m.is_empty() || m == MOSS_EDITORIAL_NO_MOTIF
     }
 
     pub fn has_depth_lora(loras: &[crate::workflow::LoraSelection]) -> bool {
@@ -284,6 +292,226 @@ pub fn layout_data_json(layout: &MossLayout, params: &MossEditorialParams, aspec
         );
     }
     serde_json::to_string(&value).unwrap_or_default()
+}
+
+/// 生成一个可直接编辑的空白画框布局（独立于插件运行，带背景框与人物框）。
+pub fn default_blank_layout(aspect: &str) -> MossLayout {
+    MossLayout {
+        aspect: aspect.to_owned(),
+        canvas: "single".to_owned(),
+        summary: String::new(),
+        items: vec![
+            MossLayoutItem {
+                id: "bg_1".to_owned(),
+                label: "object".to_owned(),
+                caption: "背景环境".to_owned(),
+                text: String::new(),
+                bbox: [0.0, 0.0, 1.0, 1.0],
+            },
+            MossLayoutItem {
+                id: "char_1".to_owned(),
+                label: "character".to_owned(),
+                caption: "画面主体人物".to_owned(),
+                text: String::new(),
+                bbox: [0.12, 0.22, 0.94, 0.78],
+            },
+        ],
+        ..Default::default()
+    }
+}
+
+/// 把归一化 `[y1, x1, y2, x2]` 画框编译为 MOSS 原生 `abs_centralized` `yxyx` JSON 提示词。
+/// 坐标公式：`y_abs = round((y - 0.5) * height)`、`x_abs = round((x - 0.5) * width)`。
+pub fn compile_layout_json(layout: &MossLayout, width: i64, height: i64) -> String {
+    let w = width.max(64) as f64;
+    let h = height.max(64) as f64;
+    let mut items = Vec::with_capacity(layout.items.len());
+    for item in &layout.items {
+        let mut y1 = item.bbox[0].clamp(0.0, 1.0);
+        let mut x1 = item.bbox[1].clamp(0.0, 1.0);
+        let mut y2 = item.bbox[2].clamp(0.0, 1.0);
+        let mut x2 = item.bbox[3].clamp(0.0, 1.0);
+        if y1 > y2 {
+            std::mem::swap(&mut y1, &mut y2);
+        }
+        if x1 > x2 {
+            std::mem::swap(&mut x1, &mut x2);
+        }
+        let bbox_abs = [
+            ((y1 - 0.5) * h).round() as i64,
+            ((x1 - 0.5) * w).round() as i64,
+            ((y2 - 0.5) * h).round() as i64,
+            ((x2 - 0.5) * w).round() as i64,
+        ];
+        let label = match item.label.trim() {
+            "character" => "character",
+            "text" => "text",
+            _ => "object",
+        };
+        let mut obj = serde_json::Map::new();
+        obj.insert("label".to_owned(), serde_json::json!(label));
+        obj.insert("caption".to_owned(), serde_json::json!(item.caption.trim()));
+        if label == "text" && !item.text.trim().is_empty() {
+            obj.insert("text".to_owned(), serde_json::json!(item.text.trim()));
+        }
+        obj.insert("bbox".to_owned(), serde_json::json!(bbox_abs));
+        items.push(serde_json::Value::Object(obj));
+    }
+    let mut summary = serde_json::Map::new();
+    summary.insert(
+        "caption".to_owned(),
+        serde_json::json!(layout.summary.trim()),
+    );
+    let canvas = if layout.canvas.trim().is_empty() {
+        "single"
+    } else {
+        layout.canvas.trim()
+    };
+    let mut root = serde_json::Map::new();
+    root.insert("summary".to_owned(), serde_json::Value::Object(summary));
+    root.insert("canvas".to_owned(), serde_json::json!(canvas));
+    if !layout.meta.is_empty() {
+        root.insert("meta".to_owned(), serde_json::json!(layout.meta));
+    }
+    if !layout.palette.is_empty() {
+        root.insert("palette".to_owned(), serde_json::json!(layout.palette));
+    }
+    root.insert("items".to_owned(), serde_json::Value::Array(items));
+    root.insert(
+        "bbox_coord_space".to_owned(),
+        serde_json::json!("abs_centralized"),
+    );
+    root.insert("bbox_format".to_owned(), serde_json::json!("yxyx"));
+    serde_json::to_string(&serde_json::Value::Object(root)).unwrap_or_default()
+}
+
+/// 解析已有的 MOSS 画框 JSON（兼容 `abs_centralized` 与 `[0, 1]` 归一化坐标）。
+pub fn parse_layout_json(text: &str, width: i64, height: i64) -> Option<MossLayout> {
+    let trimmed = text.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+    let obj = value.as_object()?;
+    if !obj.contains_key("summary") && !obj.contains_key("items") {
+        return None;
+    }
+    let w = width.max(64) as f64;
+    let h = height.max(64) as f64;
+    let summary = match obj.get("summary") {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Object(s)) => s
+            .get("caption")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        _ => String::new(),
+    };
+    let canvas = obj
+        .get("canvas")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("single")
+        .to_owned();
+    let meta = obj
+        .get("meta")
+        .and_then(serde_json::Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let palette = obj
+        .get("palette")
+        .and_then(serde_json::Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let declared_abs = obj
+        .get("bbox_coord_space")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|s| s == "abs_centralized");
+    let raw_items = obj
+        .get("items")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut items = Vec::with_capacity(raw_items.len());
+    for (idx, raw) in raw_items.into_iter().enumerate() {
+        let Some(item_obj) = raw.as_object() else {
+            continue;
+        };
+        let label = item_obj
+            .get("label")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("object")
+            .to_owned();
+        let caption = item_obj
+            .get("caption")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let text_val = item_obj
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let coords = item_obj
+            .get("bbox")
+            .and_then(serde_json::Value::as_array)
+            .filter(|a| a.len() == 4)
+            .and_then(|a| {
+                Some([
+                    a[0].as_f64()?,
+                    a[1].as_f64()?,
+                    a[2].as_f64()?,
+                    a[3].as_f64()?,
+                ])
+            })
+            .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let is_abs = declared_abs || coords.iter().any(|c| *c < 0.0 || *c > 1.0);
+        let mut bbox = if is_abs {
+            [
+                (coords[0] / h + 0.5).clamp(0.0, 1.0),
+                (coords[1] / w + 0.5).clamp(0.0, 1.0),
+                (coords[2] / h + 0.5).clamp(0.0, 1.0),
+                (coords[3] / w + 0.5).clamp(0.0, 1.0),
+            ]
+        } else {
+            [
+                coords[0].clamp(0.0, 1.0),
+                coords[1].clamp(0.0, 1.0),
+                coords[2].clamp(0.0, 1.0),
+                coords[3].clamp(0.0, 1.0),
+            ]
+        };
+        if bbox[0] > bbox[2] {
+            bbox.swap(0, 2);
+        }
+        if bbox[1] > bbox[3] {
+            bbox.swap(1, 3);
+        }
+        items.push(MossLayoutItem {
+            id: format!("box_{}", idx + 1),
+            label,
+            caption,
+            text: text_val,
+            bbox,
+        });
+    }
+    Some(MossLayout {
+        canvas,
+        meta,
+        palette,
+        summary,
+        items,
+        ..Default::default()
+    })
 }
 
 /// `/mossed/build` 不应用覆盖提示词 / 触发词 / 随机池：预览侧按节点语义补上覆盖与触发词合并。
@@ -937,5 +1165,68 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(layout.layout.unwrap().items[0].bbox, [0.1, 0.2, 0.9, 0.8]);
+    }
+
+    #[test]
+    fn compile_and_parse_layout_json_abs_centralized_yxyx() {
+        let layout = MossLayout {
+            summary: "公园草坪野餐".to_owned(),
+            canvas: "single".to_owned(),
+            meta: vec!["日常".to_owned()],
+            palette: vec!["#F8D48E".to_owned()],
+            items: vec![
+                MossLayoutItem {
+                    id: "bg".to_owned(),
+                    label: "object".to_owned(),
+                    caption: "背景草地".to_owned(),
+                    text: String::new(),
+                    bbox: [0.0, 0.0, 1.0, 1.0],
+                },
+                MossLayoutItem {
+                    id: "t1".to_owned(),
+                    label: "text".to_owned(),
+                    caption: "标题".to_owned(),
+                    text: "HELLO".to_owned(),
+                    bbox: [0.25, 0.25, 0.75, 0.75],
+                },
+            ],
+            ..Default::default()
+        };
+        let compiled = compile_layout_json(&layout, 880, 1184);
+        let v: serde_json::Value = serde_json::from_str(&compiled).unwrap();
+        assert_eq!(v["bbox_coord_space"], "abs_centralized");
+        assert_eq!(v["bbox_format"], "yxyx");
+        assert_eq!(v["summary"]["caption"], "公园草坪野餐");
+        assert_eq!(
+            v["items"][0]["bbox"],
+            serde_json::json!([-592, -440, 592, 440])
+        );
+        assert_eq!(v["items"][1]["text"], "HELLO");
+        assert_eq!(
+            v["items"][1]["bbox"],
+            serde_json::json!([-296, -220, 296, 220])
+        );
+
+        let parsed = parse_layout_json(&compiled, 880, 1184).unwrap();
+        assert_eq!(parsed.summary, "公园草坪野餐");
+        assert_eq!(parsed.meta, vec!["日常"]);
+        assert_eq!(parsed.items.len(), 2);
+        assert_eq!(parsed.items[0].bbox, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(parsed.items[1].text, "HELLO");
+        assert!((parsed.items[1].bbox[0] - 0.25).abs() < 0.002);
+        assert!((parsed.items[1].bbox[3] - 0.75).abs() < 0.002);
+    }
+
+    #[test]
+    fn parse_layout_json_accepts_normalized_and_rejects_plain_text() {
+        assert!(parse_layout_json("一个女孩在草地上", 880, 1184).is_none());
+        let parsed = parse_layout_json(
+            r#"{"summary":"测试","items":[{"label":"character","caption":"女孩","bbox":[0.1,0.2,0.9,0.8]}]}"#,
+            880,
+            1184,
+        )
+        .unwrap();
+        assert_eq!(parsed.items[0].bbox, [0.1, 0.2, 0.9, 0.8]);
+        assert_eq!(parsed.items[0].label, "character");
     }
 }

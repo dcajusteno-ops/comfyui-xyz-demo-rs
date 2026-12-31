@@ -227,6 +227,13 @@ impl XyzApp {
                 self.state.moss_tab.editorial.active_picker =
                     Some(crate::screens::moss_editorial::MossPicker::Motifs);
             }
+            "layout" => {
+                self.state.moss_tab.editorial.layout =
+                    xyz_core::moss_editorial::default_blank_layout("3:4");
+                self.state.moss_tab.editorial.layout_selected = 1;
+                self.state.moss_tab.editorial.active_picker =
+                    Some(crate::screens::moss_editorial::MossPicker::Layout);
+            }
             "pose" => {
                 self.state.moss_tab.params.editorial.enabled = true;
                 self.state.moss_tab.editorial.active_picker =
@@ -236,6 +243,24 @@ impl XyzApp {
                 self.state.moss_tab.params.editorial.enabled = true;
                 self.state.moss_tab.params.editorial.pose_id = "full_sexy_P001_front".to_owned();
                 self.state.moss_tab.params.editorial.pose_mode = "精准深度".to_owned();
+            }
+            "bypass" => {
+                self.state.moss_tab.params.editorial.enabled = true;
+                self.state.moss_tab.params.editorial.pose_id = "full_sexy_P001_front".to_owned();
+                self.state.moss_tab.params.editorial.pose_mode = "仅转画框".to_owned();
+            }
+            "json" => {
+                let sample = xyz_core::moss_editorial::compile_layout_json(
+                    &xyz_core::moss_editorial::default_blank_layout("3:4"),
+                    880,
+                    1184,
+                );
+                self.state.moss_tab.params.base.ensure_prompt_blocks();
+                self.state
+                    .moss_tab
+                    .params
+                    .base
+                    .set_positive_edit_text(sample);
             }
             _ => {}
         }
@@ -1928,7 +1953,8 @@ impl XyzApp {
                             !ed.outfits.loading
                                 && (ed.outfits.data.is_some() || ed.outfits.error.is_some())
                         }
-                        Some(crate::screens::moss_editorial::MossPicker::Motifs) => true,
+                        Some(crate::screens::moss_editorial::MossPicker::Motifs)
+                        | Some(crate::screens::moss_editorial::MossPicker::Layout) => true,
                         Some(crate::screens::moss_editorial::MossPicker::Pose) => {
                             !ed.poses.loading
                                 && (!ed.poses.items.is_empty() || ed.poses.error.is_some())
@@ -1943,7 +1969,7 @@ impl XyzApp {
                             || self.state.moss_tab.params.editorial.character_is_keep())
                         && picker_ready
                         && (!self.state.moss_tab.params.editorial.enabled
-                            || self.state.moss_tab.params.editorial.pose_id.is_empty()
+                            || !self.state.moss_tab.params.editorial.uses_pose_control()
                             || (!ed.pose_preview.loading
                                 && (ed.pose_preview.has_image || ed.pose_preview.error.is_some())))
                         && (!self.state.moss_tab.params.editorial.enabled

@@ -13,8 +13,8 @@ use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{button_sized, checkbox, ButtonKind, ButtonSize, ToastKind, UiCtx};
 
 use crate::screens::prompt::{
-    lint_context, prompt_field, prompt_lint_badge, prompt_tag_blocks, EditorSide, PromptFieldKey,
-    TagBlockTarget,
+    is_structured_or_long_prompt, lint_context, prompt_field, prompt_lint_badge, prompt_tag_blocks,
+    EditorSide, PromptFieldKey, TagBlockTarget,
 };
 use crate::state::AppState;
 
@@ -79,12 +79,15 @@ pub fn prompt_blocks_editor(
                 text = next;
                 edited = true;
             }
-            let mut expanded = state.prompt.lint_expanded(target);
-            if let Some(next) = prompt_lint_badge(ui, cx, &text, &lint_ctx, &mut expanded, None) {
-                text = next;
-                edited = true;
+            if !is_structured_or_long_prompt(&text) {
+                let mut expanded = state.prompt.lint_expanded(target);
+                if let Some(next) = prompt_lint_badge(ui, cx, &text, &lint_ctx, &mut expanded, None)
+                {
+                    text = next;
+                    edited = true;
+                }
+                state.prompt.set_lint_expanded(target, expanded);
             }
-            state.prompt.set_lint_expanded(target, expanded);
             if edited {
                 blocks.prompt = text;
                 *positive_prompt = blocks.compose();
