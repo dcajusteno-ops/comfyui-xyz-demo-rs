@@ -152,6 +152,7 @@ pub struct MossEditorialState {
     pub layout_error: Option<String>,
     pub layout_status: String,
     pub layout_show_bg: bool,
+    pub layout_text_tab: usize,
 }
 
 impl Default for MossEditorialState {
@@ -191,6 +192,7 @@ impl Default for MossEditorialState {
             layout_error: None,
             layout_status: String::new(),
             layout_show_bg: true,
+            layout_text_tab: 0,
         }
     }
 }
@@ -3427,39 +3429,133 @@ fn layout_role_zh(label: &str) -> &'static str {
     }
 }
 
-const TEXT_FONT_PRESETS: [(&str, &str); 10] = [
-    ("粗黑体", "现代粗黑体无衬线字体"),
+const TEXT_FONT_PRESETS: [(&str, &str); 14] = [
+    ("粗黑体", "厚重现代粗黑体无衬线字体"),
     ("手写体", "灵动自然手写体"),
-    ("毛笔书法", "豪放毛笔书法字体"),
-    ("复古宋体", "复古优雅衬线宋体"),
+    ("毛笔书法", "豪放苍劲毛笔书法字体"),
+    ("复古宋体", "优雅复古衬线宋体"),
     ("圆体", "圆润可爱圆体字"),
     ("杂志刊头", "高级时尚杂志刊头大字"),
-    ("霓虹灯管", "发光霓虹灯管艺术字"),
-    ("像素风", "复古8-bit像素字体"),
-    ("英文花体", "华丽英文花体签名"),
-    ("漫画拟声", "张力十足的日式漫画音效字"),
+    ("漫画拟声", "张力十足的日式漫画拟声字"),
+    ("轻小说标题", "跳跃动感的日系轻小说封面标题字"),
+    ("奇幻哥特", "华丽中世纪哥特尖角字体"),
+    ("机甲科幻", "锐利硬朗的未来科幻机甲字体"),
+    ("街头涂鸦", "张扬不羁的街头喷漆涂鸦字"),
+    ("英文花体", "优雅连笔英文花体签名"),
+    ("像素体", "复古8-bit点阵像素字体"),
+    ("气泡膨胀", "饱满Q弹的3D膨胀气泡字"),
 ];
 
-const TEXT_COLOR_PRESETS: [(&str, &str); 8] = [
-    ("纯白", "纯白色字面"),
-    ("鎏金", "鎏金金属光泽"),
-    ("银铬", "银色镀铬质感"),
-    ("渐变霓虹", "青紫渐变霓虹色"),
-    ("绯红", "高饱和绯红色"),
-    ("冰蓝", "通透冰蓝色"),
-    ("水彩晕染", "柔和水彩晕染色彩"),
-    ("粉笔", "复古粉笔手绘质感"),
+const TEXT_MATERIAL_PRESETS: [(&str, &str); 14] = [
+    ("纯白", "纯净高对比白色字面"),
+    ("鎏金烫金", "反射光泽的鎏金金属烫金质感"),
+    ("液态铬银", "水银般高反光镜面液态铬金属"),
+    ("全息镭射", "随视角变幻的青紫粉全息镭射幻彩膜"),
+    ("色散玻璃", "高透棱镜水晶玻璃与彩虹色散折射"),
+    ("冰晶霜花", "晶莹剔透的冰块结晶与霜花纹理"),
+    ("磨砂毛玻璃", "半透明磨砂玻璃拟态质感"),
+    ("荧光霓虹", "通电发光的玻璃霓虹灯管"),
+    ("水彩晕染", "柔和水彩渗透晕染笔触"),
+    ("粉笔蜡笔", "粗糙复古粉笔与蜡笔手绘质感"),
+    ("刺绣织物", "密实彩线平针刺绣缝制质感"),
+    ("玫瑰金压凹", "细腻棉纸上的玫瑰金压凹烫印"),
+    ("珠宝镶嵌", "镶嵌晶莹宝石与藤蔓浮雕"),
+    ("果冻亚克力", "通透软润的糖果色亚克力果冻质感"),
 ];
 
-const TEXT_EFFECT_PRESETS: [(&str, &str); 7] = [
-    ("粗描边", "黑色粗描边"),
-    ("柔和投影", "柔和立体投影"),
-    ("外发光", "霓虹柔和外发光"),
-    ("微倾斜", "微倾斜动感排版"),
-    ("竖排", "传统竖排文字排版"),
-    ("印章底", "红色印章底框"),
-    ("胶带底", "撕纸胶带底衬"),
+const TEXT_EFFECT_PRESETS: [(&str, &str); 14] = [
+    ("3D立体", "强透视3D立体挤压倒角结构"),
+    ("粗描边", "干净利落的黑色漫画粗描边"),
+    ("多重描边", "双色偏移多重发光描边"),
+    ("镂空剪纸", "负空间镂空模版字体"),
+    ("外发光", "柔和扩散的背光外发光"),
+    ("RGB故障", "故障艺术RGB色散分离与扫描线"),
+    ("波普网点", "复古波普半调网点阴影"),
+    ("Riso叠印", "孔版印刷错位叠印与粗颗粒肌理"),
+    ("柔和投影", "立体柔和弥散投影"),
+    ("火焰电弧", "跃动火焰能量与细碎电弧缠绕"),
+    ("星光碎钻", "细闪星芒与高光粒子点缀"),
+    ("水墨飞白", "飞白墨迹与宣纸墨滴飞溅"),
+    ("做旧磨砂", "微弱斑驳的复古做旧印刷磨损"),
+    ("剪影融合", "文字内部嵌入画面光影与角色剪影"),
 ];
+
+const TEXT_LAYOUT_PRESETS: [(&str, &str); 12] = [
+    ("竖排", "传统日系竖排标题排版"),
+    ("微倾斜", "微倾斜动感张力排版"),
+    ("穿插交叠", "笔画前后穿插与人物图像交叠"),
+    ("不对称", "时尚不对称错落网格排版"),
+    ("印章红底", "传统朱砂红色印章方框底衬"),
+    ("撕纸胶带", "手帐风撕纸纸胶带底衬"),
+    ("贴纸白边", "厚实白色模切贴纸外边框"),
+    ("金属铭牌", "拉丝金属铭牌装饰框底板"),
+    ("对话框", "经典漫画斜切对话气泡框"),
+    ("角标丝带", "飘带横幅与装饰徽章底纹"),
+    ("中英副标", "大号主标题搭配精致小号英文副标"),
+    ("双层对比", "高饱和撞色双层文字堆叠"),
+];
+
+const TEXT_COMBO_PRESETS: [(&str, &str); 10] = [
+    (
+        "轻小说封面",
+        "跳跃动感的日系轻小说封面标题字，双色偏移多重发光描边，高饱和撞色双层文字堆叠，细闪星芒与高光粒子点缀",
+    ),
+    (
+        "游戏Logo",
+        "锐利硬朗的未来科幻机甲字体，反射光泽的鎏金金属烫金质感，强透视3D立体挤压倒角结构，双色偏移多重发光描边",
+    ),
+    (
+        "赛博霓虹",
+        "发光霓虹灯管艺术字，随视角变幻的青紫粉全息镭射幻彩膜，故障艺术RGB色散分离与扫描线，柔和扩散的背光外发光",
+    ),
+    (
+        "Y2K液态金属",
+        "饱满Q弹的3D膨胀气泡字，水银般高反光镜面液态铬金属，随视角变幻的青紫粉全息镭射幻彩膜，强透视3D立体挤压倒角结构",
+    ),
+    (
+        "国潮水墨烫金",
+        "豪放苍劲毛笔书法字体，反射光泽的鎏金金属烫金质感，飞白墨迹与宣纸墨滴飞溅，传统朱砂红色印章方框底衬",
+    ),
+    (
+        "清透冰晶",
+        "优雅复古衬线宋体，高透棱镜水晶玻璃与彩虹色散折射，晶莹剔透的冰块结晶与霜花纹理，立体柔和弥散投影",
+    ),
+    (
+        "复古Riso海报",
+        "厚重现代粗黑体无衬线字体，孔版印刷错位叠印与粗颗粒肌理，复古波普半调网点阴影，微弱斑驳的复古做旧印刷磨损",
+    ),
+    (
+        "街头涂鸦贴纸",
+        "张扬不羁的街头喷漆涂鸦字，厚实白色模切贴纸外边框，微倾斜动感张力排版，干净利落的黑色漫画粗描边",
+    ),
+    (
+        "奇幻RPG标题",
+        "华丽中世纪哥特尖角字体，镶嵌晶莹宝石与藤蔓浮雕，反射光泽的鎏金金属烫金质感，柔和扩散的背光外发光",
+    ),
+    (
+        "手帐刺绣治愈",
+        "灵动自然手写体，密实彩线平针刺绣缝制质感，手帐风撕纸纸胶带底衬，柔和水彩渗透晕染笔触",
+    ),
+];
+
+fn apply_style_combo(caption: &mut String, combo: &str) {
+    let mut parts: Vec<String> = caption
+        .split(['，', ',', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for piece in combo
+        .split(['，', ','])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !parts.iter().any(|p| p == piece) {
+            parts.push(piece.to_owned());
+        }
+    }
+    *caption = parts.join("，");
+}
 
 fn toggle_style_phrase(caption: &mut String, phrase: &str) {
     let mut parts: Vec<String> = caption
@@ -3489,6 +3585,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     }
     let mut drag = state.moss_tab.editorial.layout_drag;
     let mut show_bg = state.moss_tab.editorial.layout_show_bg;
+    let mut text_tab = state.moss_tab.editorial.layout_text_tab.min(4);
     let loading = state.moss_tab.editorial.layout_loading;
     let error = state.moss_tab.editorial.layout_error.clone();
     let mut status = state.moss_tab.editorial.layout_status.clone();
@@ -4045,47 +4142,117 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                         ui.available_width(),
                                                     );
                                                     ui.add_space(5.0);
-                                                    for (group_title, presets) in [
-                                                        ("字体风格", &TEXT_FONT_PRESETS[..]),
-                                                        ("色彩材质", &TEXT_COLOR_PRESETS[..]),
-                                                        ("排版特效", &TEXT_EFFECT_PRESETS[..]),
-                                                    ] {
-                                                        ui.horizontal_wrapped(|ui| {
-                                                            ui.spacing_mut().item_spacing =
-                                                                Vec2::new(4.0, 3.0);
-                                                            ui.label(
-                                                                RichText::new(group_title)
-                                                                    .font(fonts::bold(10.5))
-                                                                    .color(theme.muted()),
-                                                            );
-                                                            for (short, phrase) in presets {
-                                                                let active = item
-                                                                    .caption
+                                                    let tabs: [(&str, &[(&str, &str)]); 5] = [
+                                                        ("字体", &TEXT_FONT_PRESETS[..]),
+                                                        ("材质", &TEXT_MATERIAL_PRESETS[..]),
+                                                        ("特效", &TEXT_EFFECT_PRESETS[..]),
+                                                        ("版式", &TEXT_LAYOUT_PRESETS[..]),
+                                                        ("一键组合", &TEXT_COMBO_PRESETS[..]),
+                                                    ];
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.spacing_mut().item_spacing =
+                                                            Vec2::new(4.0, 3.0);
+                                                        for (idx, (title, presets)) in
+                                                            tabs.iter().enumerate()
+                                                        {
+                                                            let active_cnt = if idx < 4 {
+                                                                presets
+                                                                    .iter()
+                                                                    .filter(|(_, p)| {
+                                                                        item.caption
+                                                                            .split(['，', ',', '\n'])
+                                                                            .any(|s| s.trim() == *p)
+                                                                    })
+                                                                    .count()
+                                                            } else {
+                                                                0
+                                                            };
+                                                            let label = if active_cnt > 0 {
+                                                                format!("{title} ({active_cnt})")
+                                                            } else {
+                                                                (*title).to_owned()
+                                                            };
+                                                            if chip_button(
+                                                                ui,
+                                                                cx,
+                                                                &label,
+                                                                text_tab == idx,
+                                                            ) {
+                                                                text_tab = idx;
+                                                            }
+                                                        }
+                                                    });
+                                                    ui.add_space(3.0);
+                                                    let (_, cur_presets) = tabs[text_tab];
+                                                    let is_combo = text_tab == 4;
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.spacing_mut().item_spacing =
+                                                            Vec2::new(4.0, 3.0);
+                                                        for (short, phrase) in cur_presets {
+                                                            let active = if is_combo {
+                                                                false
+                                                            } else {
+                                                                item.caption
                                                                     .split(['，', ',', '\n'])
-                                                                    .any(|p| p.trim() == *phrase);
-                                                                if chip_button(
-                                                                    ui, cx, short, active,
-                                                                ) {
+                                                                    .any(|p| p.trim() == *phrase)
+                                                            };
+                                                            let resp = button_sized(
+                                                                ui,
+                                                                cx,
+                                                                if active {
+                                                                    ButtonKind::Primary
+                                                                } else {
+                                                                    ButtonKind::Secondary
+                                                                },
+                                                                ButtonSize::Sm,
+                                                                short,
+                                                                None,
+                                                                true,
+                                                            )
+                                                            .on_hover_text(*phrase);
+                                                            if resp.clicked() {
+                                                                if is_combo {
+                                                                    apply_style_combo(
+                                                                        &mut item.caption,
+                                                                        phrase,
+                                                                    );
+                                                                } else {
                                                                     toggle_style_phrase(
                                                                         &mut item.caption,
                                                                         phrase,
                                                                     );
                                                                 }
                                                             }
-                                                        });
-                                                    }
+                                                        }
+                                                    });
                                                     muted_label(
                                                         ui,
                                                         &theme,
-                                                        "说明：MOSS 画框 JSON 无独立字体字段，点击上方标签写入描述词控风格；如需精准 TTF 字体/色值/描边，请使用左侧「文字特效」页签。",
+                                                        "共 64 项插画文字渲染预设（悬停看完整词）；MOSS JSON 无独立字体字段，精准 TTF 字体/色值/描边请用左侧「文字特效」页签。",
                                                     );
                                                 }
                                                 ui.add_space(4.0);
-                                                ui.label(
-                                                    RichText::new("区域描述（caption）")
-                                                        .font(fonts::regular(11.0))
-                                                        .color(theme.muted()),
-                                                );
+                                                ui.horizontal(|ui| {
+                                                    ui.label(
+                                                        RichText::new("区域描述（caption）")
+                                                            .font(fonts::regular(11.0))
+                                                            .color(theme.muted()),
+                                                    );
+                                                    if !item.caption.is_empty()
+                                                        && button_sized(
+                                                            ui,
+                                                            cx,
+                                                            ButtonKind::Secondary,
+                                                            ButtonSize::Sm,
+                                                            "清空描述",
+                                                            None,
+                                                            true,
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        item.caption.clear();
+                                                    }
+                                                });
                                                 ui.add(
                                                     egui::TextEdit::multiline(&mut item.caption)
                                                         .desired_rows(5)
@@ -4234,6 +4401,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     state.moss_tab.editorial.layout_selected = selected;
     state.moss_tab.editorial.layout_drag = drag;
     state.moss_tab.editorial.layout_show_bg = show_bg;
+    state.moss_tab.editorial.layout_text_tab = text_tab;
     state.moss_tab.editorial.layout_status = status;
 
     if do_fetch {
@@ -4379,11 +4547,19 @@ mod tests {
     #[test]
     fn toggle_style_phrase_adds_and_removes_cleanly() {
         let mut cap = "画面标题文字".to_owned();
-        toggle_style_phrase(&mut cap, "豪放毛笔书法字体");
-        assert_eq!(cap, "画面标题文字，豪放毛笔书法字体");
-        toggle_style_phrase(&mut cap, "纯白色字面");
-        assert_eq!(cap, "画面标题文字，豪放毛笔书法字体，纯白色字面");
-        toggle_style_phrase(&mut cap, "豪放毛笔书法字体");
-        assert_eq!(cap, "画面标题文字，纯白色字面");
+        toggle_style_phrase(&mut cap, "豪放苍劲毛笔书法字体");
+        assert_eq!(cap, "画面标题文字，豪放苍劲毛笔书法字体");
+        toggle_style_phrase(&mut cap, "纯净高对比白色字面");
+        assert_eq!(
+            cap,
+            "画面标题文字，豪放苍劲毛笔书法字体，纯净高对比白色字面"
+        );
+        toggle_style_phrase(&mut cap, "豪放苍劲毛笔书法字体");
+        assert_eq!(cap, "画面标题文字，纯净高对比白色字面");
+        apply_style_combo(&mut cap, "纯净高对比白色字面，飞白墨迹与宣纸墨滴飞溅");
+        assert_eq!(
+            cap,
+            "画面标题文字，纯净高对比白色字面，飞白墨迹与宣纸墨滴飞溅"
+        );
     }
 }
