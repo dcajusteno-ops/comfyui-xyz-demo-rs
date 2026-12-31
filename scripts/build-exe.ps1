@@ -1,5 +1,6 @@
 ﻿# 构建 Rust 版单文件 exe（对齐 Go 版 scripts/build-exe.ps1 的产物位置与命名）。
-# 用法：在仓库根目录执行  powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 [-SkipDistSync]
+# 注意：assets\dist\data\prompt-library\ 已由 scripts\import-obsidian-kb.py 从 comfyui-Obsidian 导入；打包请带 -SkipDistSync，以免被旧源项目 dist 覆盖。
+# 用法：在仓库根目录执行  powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -SkipDistSync
 # 前置：Rust 工具链（cargo）；assets\dist 由源项目 vite build 产物同步（默认自动从同级 comfyui-xyz-demo 同步）。
 param(
   [switch]$SkipDistSync

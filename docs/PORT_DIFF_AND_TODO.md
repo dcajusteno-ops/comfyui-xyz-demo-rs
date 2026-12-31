@@ -291,6 +291,7 @@
 | P2-200 | 插画文字渲染预设库升级 280 项 + 配色页签 + 跨分类搜索（S3.37） | 拆至 `screens/moss_text_presets.rs`，扩展为 6 大分类共 280 项（字体 40 / 材质 60 / 特效 44 / 版式 40 / 配色 40 / 一键组合 56），覆盖矿物玉石/金属/有机/织物/甜品/自然元素/复古流派/东方美学/潮流配色，并新增跨分类实时搜索框与零重名单测。 | 有意改进（用户确认） |
 | P2-201 | 未选场景本地拼装 + 画框 8 向缩放与比例解锁 + 姿势深度纠偏（S3.38） | ① 未选场景时 `替换提示词/追加提示词/复制/存入仓库/从当前素材融合` 改为本地纯 Rust 拼装（支持中文自然语言与 JSON，不回退默认母题），`workflow.rs` 在姿势深度开启且未选场景时向 `MOSSEditorialBuilder` 传合法默认母题占位（避免枚举校验报错）；② 画框编辑器支持 8 向边角缩放 + 自由画布比例覆盖下拉 + `铺满画布` / `居中` 快捷按钮；③ `宽松深度` 说明改实测真相并将 `设为 0.30` 改为 `推荐参数 (1.15 / 0.80)`。 | 对齐（修复） |
 | P2-202 | 修复多行提示词标签块高度溢出重叠（S3.39） | `is_structured_or_long_prompt` 新增 `trimmed.contains('\n')` 隐藏多行自然语言重复标签块；`prompt_tag_blocks` 对含 `\n` 的词强制走 `LayoutJob` 计算真实多行高度，根治胶囊上下溢出遮挡输入框与 lint 徽标。 | 对齐（修复） |
+| P2-203 | 提示词内置主词库替换为 Obsidian 统一知识库（55,581 条 / 18 分类；S3.40） | 新增 `scripts/import-obsidian-kb.py`（只读 `F:\demo\comfyui-Obsidian`）替换 `assets/dist/data/prompt-library/all_prompts_merged.cleaned.json`（17,222 → 55,581 条，9.58 MiB 紧凑 JSON，省略 `search_text`/`preview`/`extra_id`；`负向提示词` 映射 `negative_default`，`R18` 保持 `r18`）并更新 `manifest.cleaned.json`；本机 `data/prompts_state.json` 去重至 16.9 KB（`customEntries` 7,002→3，模板 1→25 保留 `MOSS · 风堇`），`wheel::default_sectors` 追加 18 类统一分类名（保留旧名兼容）。实测内置词库 Rust 内存 **16.81 MB**（原 17,222 条约 4–8 MB 预算），单测预算更新为 `10–32 MB`。打包需带 `-SkipDistSync` 避免旧源项目 dist 覆盖词库。 | 有意升级（用户确认方案 B） |
 
 ## 4. 工程备注
 

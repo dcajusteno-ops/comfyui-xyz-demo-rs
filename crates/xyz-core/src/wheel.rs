@@ -81,18 +81,35 @@ fn sector(id: &str, label: &str, categories: &[&str]) -> WheelSector {
     }
 }
 
-/// 默认扇区（对齐 `DEFAULT_WHEEL_SECTORS`）。
+/// 默认扇区（对齐 `DEFAULT_WHEEL_SECTORS`；同时兼容旧 79 类词库与 Obsidian 18 类统一词库）。
 pub fn default_sectors() -> Vec<WheelSector> {
     vec![
         sector(
             "character",
             "角色",
-            &["人物", "person", "人物&角色", "hair", "头发", "头发&发饰"],
+            &[
+                "人物",
+                "person",
+                "人物&角色",
+                "hair",
+                "头发",
+                "头发&发饰",
+                "人物与角色",
+                "发型与身体",
+            ],
         ),
         sector(
             "clothing",
             "服饰",
-            &["服饰", "clothes", "衣服", "服装", "裙子", "裤子"],
+            &[
+                "服饰",
+                "clothes",
+                "衣服",
+                "服装",
+                "裙子",
+                "裤子",
+                "服装与鞋袜",
+            ],
         ),
         sector(
             "accessory",
@@ -109,9 +126,14 @@ pub fn default_sectors() -> Vec<WheelSector> {
                 "袜子",
                 "袜子&腿饰",
                 "socks",
+                "物品与配饰",
             ],
         ),
-        sector("action", "动作", &["动作", "action", "表情动作"]),
+        sector(
+            "action",
+            "动作",
+            &["动作", "action", "表情动作", "动作与姿势"],
+        ),
         sector(
             "expression",
             "表情",
@@ -124,20 +146,47 @@ pub fn default_sectors() -> Vec<WheelSector> {
                 "眼",
                 "眼睛",
                 "头部",
+                "表情与五官",
             ],
         ),
         sector(
             "scene",
             "场景",
-            &["场景", "scene", "环境", "env", "背景", "背景建筑"],
+            &[
+                "场景",
+                "scene",
+                "环境",
+                "env",
+                "背景",
+                "背景建筑",
+                "环境与场景",
+            ],
         ),
-        sector("style", "画风", &["style", "艺术风格", "风格", "画面"]),
-        sector("lighting", "光影", &["光影效果", "摄影", "画面效果"]),
-        sector("prop", "物品", &["物品", "goods"]),
+        sector(
+            "style",
+            "画风",
+            &["style", "艺术风格", "风格", "画面", "画风与画师"],
+        ),
+        sector(
+            "lighting",
+            "光影",
+            &["光影效果", "摄影", "画面效果", "光影与色彩", "构图与镜头"],
+        ),
+        sector("prop", "物品", &["物品", "goods", "物品与配饰"]),
         sector(
             "pose",
             "姿势",
-            &["姿势", "视角", "镜头", "手", "腿", "身体", "胸部"],
+            &[
+                "姿势",
+                "视角",
+                "镜头",
+                "手",
+                "腿",
+                "身体",
+                "胸部",
+                "动作与姿势",
+                "构图与镜头",
+            ],
         ),
     ]
 }
@@ -473,6 +522,10 @@ mod tests {
         assert_eq!(sectors[0].id, "character");
         assert_eq!(sectors[0].label, "角色");
         assert!(sectors[0].categories.contains(&"头发&发饰".to_owned()));
+        assert!(sectors[0].categories.contains(&"人物与角色".to_owned()));
+        assert!(sectors[0].categories.contains(&"发型与身体".to_owned()));
+        assert!(sectors[1].categories.contains(&"服装与鞋袜".to_owned()));
+        assert!(sectors[6].categories.contains(&"画风与画师".to_owned()));
         assert_eq!(sectors[9].id, "pose");
         assert!(sectors.iter().all(|s| s.enabled && !s.allow_r18));
     }

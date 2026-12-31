@@ -6060,7 +6060,18 @@ mod tests {
         };
         let mut entries: Vec<PromptEntry> = serde_json::from_str(&text).unwrap();
         strip_dictionary_search_text(&mut entries);
-        assert_eq!(entries.len(), 17222);
+        assert!(
+            entries.len() >= 55_000,
+            "expected unified Obsidian KB (>=55k entries), got {}",
+            entries.len()
+        );
+        let neg_count = entries
+            .iter()
+            .filter(|e| e.scope == "negative_default")
+            .count();
+        let r18_count = entries.iter().filter(|e| e.scope == "r18").count();
+        assert!(neg_count > 0, "expected negative_default scope tags");
+        assert!(r18_count > 0, "expected r18 scope tags");
         let mut bytes = entries.capacity() * std::mem::size_of::<PromptEntry>();
         for entry in &entries {
             bytes += entry.id.capacity()
@@ -6077,10 +6088,13 @@ mod tests {
                     .unwrap_or(0);
         }
         let mb = bytes as f64 / (1024.0 * 1024.0);
-        eprintln!("dictionary memory: {mb:.2} MB ({} entries)", entries.len());
+        eprintln!(
+            "dictionary memory: {mb:.2} MB ({} entries, r18={r18_count}, neg={neg_count})",
+            entries.len()
+        );
         assert!(
-            (4.0..=8.0).contains(&mb),
-            "dictionary memory {mb:.2} MB out of 4-8 MB budget"
+            (10.0..=32.0).contains(&mb),
+            "dictionary memory {mb:.2} MB out of 10-32 MB budget"
         );
     }
 
