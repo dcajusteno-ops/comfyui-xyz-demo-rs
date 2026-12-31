@@ -2589,7 +2589,7 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
         "选择角色".to_owned()
     };
 
-    let (outcome, _) = modal(
+    let (outcome, btn_close) = modal(
         ctx,
         cx,
         Id::unique("mossed-picker-chars"),
@@ -2951,8 +2951,177 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
             state.sync_primary_char_from_selected();
             state.moss_tab.editorial.active_picker = None;
         }
-    } else if outcome.closed {
+    } else if outcome.closed || btn_close == Some(true) {
         state.moss_tab.editorial.active_picker = None;
+    }
+}
+
+struct BuiltinLayoutPreset {
+    label: &'static str,
+    suggested_aspect: &'static str,
+    summary: &'static str,
+    bg_caption: &'static str,
+    chars: &'static [(&'static str, [f64; 4])],
+}
+
+const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 7] = [
+    BuiltinLayoutPreset {
+        label: "单人床边近景",
+        suggested_aspect: "3:4",
+        summary: "单张完整的高水准现代日系二次元半身近景插画，非分镜、非多宫格、非拼图。温暖柔和的室内床边私密光影，暖金色逆光勾勒发丝与肩颈高光，肤色细腻通透，背景柔和虚化。",
+        bg_caption: "温馨昏暖的室内卧室床边环境，柔软凌乱的浅色床品与抱枕，窗边薄纱窗帘透入柔和暖光，浅景深散景光斑。",
+        chars: &[(
+            "画面主体成年女性角色（{CHAR_A}）：半身倚坐于床边，姿态放松柔美，衣衫微微滑落显露精致锁骨与肩颈线条，脸颊轻泛红晕，眼神温柔微醺望向镜头，唇微张，肢体比例与双手自然准确。",
+            [0.10, 0.18, 0.96, 0.82],
+        )],
+    },
+    BuiltinLayoutPreset {
+        label: "单人回眸侧影",
+        suggested_aspect: "3:4",
+        summary: "单张完整的现代日系二次元特写插画，非分镜、非多宫格、非拼图。低饱和柔光逆光氛围，人物回眸凝视镜头，轮廓光细腻清晰，强调优雅肩背线条与神态情绪。",
+        bg_caption: "静谧柔和的室内窗边与床头环境，暖调侧逆光打在墙面与白纱窗帘上，微弱光晕与柔和虚化。",
+        chars: &[(
+            "画面主体成年女性角色（{CHAR_A}）：微侧背对镜头后轻回头回眸凝望，发丝随动作垂落肩背，肩带松垮滑落展现出柔和的背部与肩颈曲线，面颊微红，神情含羞带媚。",
+            [0.10, 0.22, 0.95, 0.78],
+        )],
+    },
+    BuiltinLayoutPreset {
+        label: "双人亲吻近景",
+        suggested_aspect: "4:3",
+        summary: "单张完整的高水准现代日系二次元半身近景插画，非分镜、非多宫格、非拼图。画面中央为两个成年女性角色面对面侧脸亲吻，两人发色、瞳色与服装区分清晰不串色。温暖柔和的午后逆光，浅景深虚化。",
+        bg_caption: "柔和温暖的室内窗边环境，浅米色薄纱窗帘被微风吹动，午后金色阳光倾泻而入，柔和散景光斑。",
+        chars: &[
+            (
+                "画面左侧的成年女性角色（{CHAR_A}）：面向右侧精致侧脸，上半身微微前倾，双唇轻柔贴合右侧女性亲吻，双眼轻闭，双颊泛起淡红晕，一只手纤细手指轻抚对方脸颊与下颌。",
+                [0.14, 0.08, 0.96, 0.58],
+            ),
+            (
+                "画面右侧的成年女性角色（{CHAR_B}）：面向左侧清晰侧脸，双眼轻闭睫毛纤长，与左侧女性双唇紧密相触亲吻，另一只手轻搭在对方肩头与衣领边缘，姿态亲密自然。",
+                [0.16, 0.42, 0.96, 0.92],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "双人靠肩拥抱",
+        suggested_aspect: "4:3",
+        summary: "单张完整的现代日系二次元半身插画，非分镜、非多宫格、非拼图。两个成年女性角色亲密相拥依偎，两人发色与衣着差异鲜明不串色。暖色床头灯与窗光交融，氛围温柔亲昵。",
+        bg_caption: "安静私密的室内卧室背景，柔软靠垫与浅色被褥，柔和昏黄的暖色床头灯光晕。",
+        chars: &[
+            (
+                "画面左侧的成年女性角色（{CHAR_A}）：温柔倚坐，双臂自然环抱右侧女性腰肩，下巴轻靠在对方肩窝附近，微闭双眸露出安心又动情的微笑，发丝散落。",
+                [0.12, 0.10, 0.96, 0.60],
+            ),
+            (
+                "画面右侧的成年女性角色（{CHAR_B}）：轻靠在左侧女性怀中，头部微偏脸颊贴近对方，双颊微红，一手轻握对方手腕或衣襟，肩部服饰轻柔滑落。",
+                [0.14, 0.40, 0.96, 0.90],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "双人贴身特写",
+        suggested_aspect: "1:1",
+        summary: "单张完整的现代日系二次元高密度近景特写，非分镜、非多宫格、非拼图。两个成年女性角色脸庞与上半身极其贴近，鼻息相闻、视线交缠，高光细腻通透，情绪张力拉满。",
+        bg_caption: "深邃柔和的暗暖色室内背景，强虚化散景光斑突出前景人物高光与轮廓。",
+        chars: &[
+            (
+                "画面左侧的成年女性角色（{CHAR_A}）：近景侧颜微抬头，微张双唇眼神专注凝视右侧女性，耳垂与双颊泛红，手指轻触对方唇边或下颌，发丝交织。",
+                [0.06, 0.06, 0.98, 0.58],
+            ),
+            (
+                "画面右侧的成年女性角色（{CHAR_B}）：近景低头微微俯近，眼神迷离温柔回望对方，锁骨与肩部受暖色侧逆光勾勒，呼吸感与皮肤质感细腻真实。",
+                [0.08, 0.42, 0.98, 0.94],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "双人坐姿互动",
+        suggested_aspect: "4:3",
+        summary: "单张完整的现代日系二次元中景插画，非分镜、非多宫格、非拼图。两个成年女性角色于床沿/沙发亲密对坐互动，人物位置清晰分开不融合，解剖与手部动作自然准确。",
+        bg_caption: "优雅私密的室内沙发与床铺环境，落地纱帘与暖色台灯营造柔焦氛围，木质边几虚化在后景。",
+        chars: &[
+            (
+                "画面左侧的成年女性角色（{CHAR_A}）：端坐微前倾，一手轻抚右侧女性腰侧或手背，另一手撑在软垫上，目光温柔热烈，脸带微红。",
+                [0.16, 0.06, 0.95, 0.56],
+            ),
+            (
+                "画面右侧的成年女性角色（{CHAR_B}）：略微侧坐靠向左侧女性，双腿自然斜收，手指轻搭对方肩颈，唇角轻扬略显羞涩，衣着质感与褶皱真实自然。",
+                [0.14, 0.44, 0.95, 0.94],
+            ),
+        ],
+    },
+    BuiltinLayoutPreset {
+        label: "三人合影布局",
+        suggested_aspect: "16:9",
+        summary: "单张完整的现代日系二次元横幅插画，非分镜、非多宫格、非拼图。三个成年女性角色并排亲密互动，三人发色、瞳色、服装区分鲜明不串色，光影统一柔和。",
+        bg_caption: "宽敞明亮的室内卧室/客厅宽景，柔软沙发与长窗薄纱，午后阳光均匀柔和洒落。",
+        chars: &[
+            (
+                "画面左侧的成年女性角色（{CHAR_A}）：侧身靠向中央角色，一手搭在其肩头，微笑望向镜头。",
+                [0.14, 0.03, 0.95, 0.39],
+            ),
+            (
+                "画面中央的成年女性角色（{CHAR_B}）：居中主体位置，表情温柔带微红，与左右两位角色自然亲密接触。",
+                [0.10, 0.31, 0.95, 0.69],
+            ),
+            (
+                "画面右侧的成年女性角色（{CHAR_C}）：微倾身贴近中央角色，姿态优雅松弛，发丝与衣褶细节清晰。",
+                [0.14, 0.61, 0.95, 0.97],
+            ),
+        ],
+    },
+];
+
+fn format_char_slot(chars: &[MossCharacter], idx: usize, fallback: &str) -> String {
+    if let Some(c) = chars.get(idx) {
+        let name = if c.zh.is_empty() { &c.id } else { &c.zh };
+        let work = if c.work_zh.is_empty() {
+            &c.work
+        } else {
+            &c.work_zh
+        };
+        if work.is_empty() {
+            format!("{name} ({})", c.id)
+        } else {
+            format!("来自《{work}》的 {name} ({})", c.id)
+        }
+    } else {
+        fallback.to_owned()
+    }
+}
+
+fn apply_builtin_layout_preset(
+    preset: &BuiltinLayoutPreset,
+    chars: &[MossCharacter],
+) -> MossLayout {
+    let slot_a = format_char_slot(chars, 0, "角色 A：请填写发色、瞳色、体型与衣着状态");
+    let slot_b = format_char_slot(chars, 1, "角色 B：请填写发色、瞳色、体型与衣着状态");
+    let slot_c = format_char_slot(chars, 2, "角色 C：请填写发色、瞳色、体型与衣着状态");
+    let mut items = vec![MossLayoutItem {
+        id: "bg_1".to_owned(),
+        label: "object".to_owned(),
+        caption: preset.bg_caption.to_owned(),
+        text: String::new(),
+        bbox: [0.0, 0.0, 1.0, 1.0],
+    }];
+    for (idx, (tmpl, bbox)) in preset.chars.iter().enumerate() {
+        let caption = tmpl
+            .replace("{CHAR_A}", &slot_a)
+            .replace("{CHAR_B}", &slot_b)
+            .replace("{CHAR_C}", &slot_c);
+        items.push(MossLayoutItem {
+            id: format!("char_{}", idx + 1),
+            label: "character".to_owned(),
+            caption,
+            text: String::new(),
+            bbox: *bbox,
+        });
+    }
+    MossLayout {
+        aspect: preset.suggested_aspect.to_owned(),
+        canvas: "single".to_owned(),
+        summary: preset.summary.to_owned(),
+        items,
+        ..Default::default()
     }
 }
 
@@ -4034,6 +4203,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     let mut do_apply_json = false;
     let mut do_apply_plain = false;
     let mut do_close = false;
+    let mut preset_pick: Option<usize> = None;
     let modal_w = (ctx.content_rect().width() - 56.0).clamp(860.0, 1180.0);
     let body_h = (ctx.content_rect().height() - 230.0).clamp(380.0, 620.0);
 
@@ -4552,6 +4722,35 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                             }
                                         });
                                         ui.add_space(6.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                            ui.label(
+                                                RichText::new("构图模板")
+                                                    .font(fonts::bold(10.5))
+                                                    .color(theme.muted()),
+                                            );
+                                            for (idx, p) in BUILTIN_LAYOUT_PRESETS.iter().enumerate()
+                                            {
+                                                if button_sized(
+                                                    ui,
+                                                    cx,
+                                                    ButtonKind::Secondary,
+                                                    ButtonSize::Sm,
+                                                    p.label,
+                                                    None,
+                                                    true,
+                                                )
+                                                .on_hover_text(format!(
+                                                    "套用「{}」（推荐画幅 {}，自动填入已选角色）",
+                                                    p.label, p.suggested_aspect
+                                                ))
+                                                .clicked()
+                                                {
+                                                    preset_pick = Some(idx);
+                                                }
+                                            }
+                                        });
+                                        ui.add_space(6.0);
                                         if !layout.items.is_empty() {
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
@@ -5029,6 +5228,19 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     state.moss_tab.editorial.layout_aspect_override = aspect_override;
     state.moss_tab.editorial.layout_status = status;
 
+    if let Some(pidx) = preset_pick {
+        if let Some(preset) = BUILTIN_LAYOUT_PRESETS.get(pidx) {
+            let eff_chars = state.effective_chars();
+            state.moss_tab.editorial.layout = apply_builtin_layout_preset(preset, &eff_chars);
+            state.moss_tab.editorial.layout_selected = 1;
+            state.moss_tab.editorial.layout_aspect_override = preset.suggested_aspect.to_owned();
+            state.moss_tab.editorial.layout_error = None;
+            state.moss_tab.editorial.layout_status = format!(
+                "已载入「{}」（推荐画幅 {}），修改角色/细节后即可直接出图",
+                preset.label, preset.suggested_aspect
+            );
+        }
+    }
     if do_fetch {
         state.fetch_moss_layout(ctx);
     }
@@ -5267,5 +5479,31 @@ mod tests {
         assert!(state.prompt.prompts.templates[0]
             .positive
             .contains("abs_centralized"));
+    }
+
+    #[test]
+    fn builtin_layout_presets_autofill_selected_characters() {
+        let chars = vec![
+            MossCharacter {
+                id: "furina".to_owned(),
+                zh: "芙宁娜".to_owned(),
+                work_zh: "原神".to_owned(),
+                ..Default::default()
+            },
+            MossCharacter {
+                id: "lumine".to_owned(),
+                zh: "荧".to_owned(),
+                work_zh: "原神".to_owned(),
+                ..Default::default()
+            },
+        ];
+        let kiss = &BUILTIN_LAYOUT_PRESETS[2];
+        let layout = apply_builtin_layout_preset(kiss, &chars);
+        assert_eq!(layout.items.len(), 3);
+        assert!(layout.items[1].caption.contains("芙宁娜"));
+        assert!(layout.items[2].caption.contains("荧"));
+        assert!(!layout.items[1].caption.contains("{CHAR_A}"));
+        assert!(!layout.items[2].caption.contains("{CHAR_B}"));
+        assert_eq!(layout.aspect, "4:3");
     }
 }

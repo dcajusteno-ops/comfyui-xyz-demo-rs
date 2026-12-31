@@ -448,6 +448,7 @@ pub struct PromptSidebarState {
     pub form_en: String,
     pub form_zh: String,
     pub confirm_delete: Option<(String, bool)>,
+    pub renaming_template: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -4486,6 +4487,10 @@ fn sidebar_body(
     let loading = state.prompt.prompts_loading && !state.prompt.prompts.loaded;
     let mut select_text: Option<(String, bool)> = None;
     let mut delete_request: Option<(String, bool)> = None;
+    let mut start_rename: Option<(String, String)> = None;
+    let mut commit_rename: Option<(String, String)> = None;
+    let mut cancel_rename = false;
+    let mut rename_state = state.prompt.sidebar.renaming_template.clone();
     let list_height = (height - 330.0).max(120.0);
     ScrollArea::vertical()
         .id_salt("prompt-sidebar-list")
@@ -4612,31 +4617,104 @@ fn sidebar_body(
                             }
                             SidebarItem::Template(template) => {
                                 let card_painter = painter.with_clip_rect(rect);
-                                card_painter.text(
-                                    egui::pos2(rect.left() + 10.0, rect.top() + 16.0),
-                                    egui::Align2::LEFT_CENTER,
-                                    ellipsize(
+                                let is_renaming = rename_state
+                                    .as_ref()
+                                    .is_some_and(|(id, _)| id == &template.id);
+                                if is_renaming {
+                                    let edit_rect = Rect::from_min_size(
+                                        egui::pos2(rect.left() + 8.0, rect.top() + 5.0),
+                                        Vec2::new((card_w - 64.0).max(60.0), 22.0),
+                                    );
+                                    if let Some((_, draft)) = rename_state.as_mut() {
+                                        let resp = ui.put(
+                                            edit_rect,
+                                            egui::TextEdit::singleline(draft)
+                                                .font(fonts::regular(12.0))
+                                                .hint_text("模板名称"),
+                                        );
+                                        if resp.lost_focus()
+                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                        {
+                                            commit_rename =
+                                                Some((template.id.clone(), draft.clone()));
+                                        }
+                                        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                            cancel_rename = true;
+                                        }
+                                    }
+                                    let ok_rect = Rect::from_min_size(
+                                        egui::pos2(rect.right() - 48.0, rect.top() + 6.0),
+                                        Vec2::splat(20.0),
+                                    );
+                                    if small_icon_button(
                                         ui,
-                                        &template.name,
+                                        cx,
+                                        ok_rect,
+                                        "Check",
+                                        theme.accent(),
+                                        "保存名称",
+                                    ) {
+                                        if let Some((_, draft)) = &rename_state {
+                                            commit_rename =
+                                                Some((template.id.clone(), draft.clone()));
+                                        }
+                                    }
+                                    let cancel_rect = Rect::from_min_size(
+                                        egui::pos2(rect.right() - 26.0, rect.top() + 6.0),
+                                        Vec2::splat(20.0),
+                                    );
+                                    if small_icon_button(
+                                        ui,
+                                        cx,
+                                        cancel_rect,
+                                        "X",
+                                        theme.muted(),
+                                        "取消",
+                                    ) {
+                                        cancel_rename = true;
+                                    }
+                                } else {
+                                    card_painter.text(
+                                        egui::pos2(rect.left() + 10.0, rect.top() + 16.0),
+                                        egui::Align2::LEFT_CENTER,
+                                        ellipsize(
+                                            ui,
+                                            &template.name,
+                                            fonts::bold(13.0),
+                                            card_w - 20.0 - 44.0,
+                                        ),
                                         fonts::bold(13.0),
-                                        card_w - 20.0 - 22.0,
-                                    ),
-                                    fonts::bold(13.0),
-                                    theme.text(),
-                                );
-                                let del_rect = Rect::from_min_size(
-                                    egui::pos2(rect.right() - 26.0, rect.top() + 6.0),
-                                    Vec2::splat(20.0),
-                                );
-                                if small_icon_button(
-                                    ui,
-                                    cx,
-                                    del_rect,
-                                    "Trash2",
-                                    theme.muted(),
-                                    "删除模板",
-                                ) {
-                                    delete_request = Some((template.id.clone(), true));
+                                        theme.text(),
+                                    );
+                                    let edit_rect = Rect::from_min_size(
+                                        egui::pos2(rect.right() - 48.0, rect.top() + 6.0),
+                                        Vec2::splat(20.0),
+                                    );
+                                    if small_icon_button(
+                                        ui,
+                                        cx,
+                                        edit_rect,
+                                        "Pencil",
+                                        theme.muted(),
+                                        "修改名称",
+                                    ) {
+                                        start_rename =
+                                            Some((template.id.clone(), template.name.clone()));
+                                    }
+                                    let del_rect = Rect::from_min_size(
+                                        egui::pos2(rect.right() - 26.0, rect.top() + 6.0),
+                                        Vec2::splat(20.0),
+                                    );
+                                    if small_icon_button(
+                                        ui,
+                                        cx,
+                                        del_rect,
+                                        "Trash2",
+                                        theme.muted(),
+                                        "删除模板",
+                                    ) {
+                                        delete_request = Some((template.id.clone(), true));
+                                    }
                                 }
                                 card_painter.text(
                                     egui::pos2(rect.left() + 10.0, rect.top() + 38.0),
@@ -4720,6 +4798,31 @@ fn sidebar_body(
                 });
             });
         });
+    state.prompt.sidebar.renaming_template = rename_state;
+    if let Some((id, name)) = start_rename {
+        state.prompt.sidebar.renaming_template = Some((id, name));
+    }
+    if cancel_rename {
+        state.prompt.sidebar.renaming_template = None;
+    }
+    if let Some((id, new_name)) = commit_rename {
+        let trimmed = new_name.trim().to_owned();
+        if !trimmed.is_empty() {
+            if let Some(tpl) = state
+                .prompt
+                .prompts
+                .templates
+                .iter_mut()
+                .find(|t| t.id == id)
+            {
+                tpl.name = trimmed.clone();
+                state.persist_prompts(ctx);
+                let now = ui.input(|i| i.time);
+                state.push_toast(ToastKind::Success, "已修改模板名称", trimmed, now);
+            }
+        }
+        state.prompt.sidebar.renaming_template = None;
+    }
     if let Some((text, positive)) = select_text {
         state.prompt_sidebar_select(ctx, &text, positive);
     }
