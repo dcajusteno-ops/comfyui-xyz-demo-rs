@@ -11,7 +11,10 @@
 
 use egui::{Align, Context, Id, Layout, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::{json, Value};
+use std::path::Path;
+use std::time::SystemTime;
 use xyz_core::moss::MossGenerationParams;
 use xyz_core::moss_editorial::{
     compile_layout_json, compile_layout_plain_text, default_blank_layout, moss_aspect_for_base,
@@ -164,6 +167,9 @@ pub struct MossEditorialState {
     pub layout_aspect_override: String,
     pub selected_chars: Vec<MossCharacter>,
     pub char_picker_multi: bool,
+    pub layout_presets: Vec<LayoutPreset>,
+    pub layout_presets_mtime: Option<SystemTime>,
+    pub layout_presets_loaded: bool,
 }
 
 impl Default for MossEditorialState {
@@ -208,7 +214,28 @@ impl Default for MossEditorialState {
             layout_aspect_override: String::new(),
             selected_chars: Vec::new(),
             char_picker_multi: false,
+            layout_presets: Vec::new(),
+            layout_presets_mtime: None,
+            layout_presets_loaded: false,
         }
+    }
+}
+
+impl MossEditorialState {
+    /// 从 data/moss_layout_presets.json 加载画框构图模板；文件新增/修改后自动重载，
+    /// 缺失或解析失败时回退到编译期内置默认模板。
+    pub fn refresh_layout_presets(&mut self, data_dir: &Path) {
+        let path = data_dir.join(LAYOUT_PRESETS_FILE);
+        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if self.layout_presets_loaded
+            && self.layout_presets_mtime == mtime
+            && !self.layout_presets.is_empty()
+        {
+            return;
+        }
+        self.layout_presets = load_layout_presets(&path);
+        self.layout_presets_mtime = mtime;
+        self.layout_presets_loaded = true;
     }
 }
 
@@ -2956,230 +2983,94 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     }
 }
 
-struct BuiltinLayoutPreset {
-    label: &'static str,
-    nsfw: bool,
-    suggested_aspect: &'static str,
-    summary: &'static str,
-    bg_caption: &'static str,
-    chars: &'static [(&'static str, [f64; 4])],
+const LAYOUT_PRESETS_FILE: &str = "moss_layout_presets.json";
+const DEFAULT_LAYOUT_PRESETS_JSON: &str = include_str!("../../../../data/moss_layout_presets.json");
+
+#[derive(Debug, Clone, Deserialize)]
+struct LayoutPresetChar {
+    caption: String,
+    bbox: [f64; 4],
 }
 
-const BUILTIN_LAYOUT_PRESETS: [BuiltinLayoutPreset; 13] = [
-    BuiltinLayoutPreset {
-        label: "单人床边近景",
-        nsfw: false,
-        suggested_aspect: "3:4",
-        summary: "单张完整的高水准现代日系二次元半身近景插画，非分镜、非多宫格、非拼图。温暖柔和的室内床边私密光影，暖金色逆光勾勒发丝与肩颈高光，肤色细腻通透，背景柔和虚化。",
-        bg_caption: "温馨昏暖的室内卧室床边环境，柔软凌乱的浅色床品与抱枕，窗边薄纱窗帘透入柔和暖光，浅景深散景光斑。",
-        chars: &[(
-            "画面主体成年女性角色（{CHAR_A}）：半身倚坐于床边，姿态放松柔美，衣衫微微滑落显露精致锁骨与肩颈线条，脸颊轻泛红晕，眼神温柔微醺望向镜头，唇微张，肢体比例与双手自然准确。",
-            [0.10, 0.18, 0.96, 0.82],
-        )],
-    },
-    BuiltinLayoutPreset {
-        label: "单人回眸侧影",
-        nsfw: false,
-        suggested_aspect: "3:4",
-        summary: "单张完整的现代日系二次元特写插画，非分镜、非多宫格、非拼图。低饱和柔光逆光氛围，人物回眸凝视镜头，轮廓光细腻清晰，强调优雅肩背线条与神态情绪。",
-        bg_caption: "静谧柔和的室内窗边与床头环境，暖调侧逆光打在墙面与白纱窗帘上，微弱光晕与柔和虚化。",
-        chars: &[(
-            "画面主体成年女性角色（{CHAR_A}）：微侧背对镜头后轻回头回眸凝望，发丝随动作垂落肩背，肩带松垮滑落展现出柔和的背部与肩颈曲线，面颊微红，神情含羞带媚。",
-            [0.10, 0.22, 0.95, 0.78],
-        )],
-    },
-    BuiltinLayoutPreset {
-        label: "双人亲吻近景",
-        nsfw: false,
-        suggested_aspect: "4:3",
-        summary: "单张完整的高水准现代日系二次元半身近景插画，非分镜、非多宫格、非拼图。画面中央为两个成年女性角色面对面侧脸亲吻，两人发色、瞳色与服装区分清晰不串色。温暖柔和的午后逆光，浅景深虚化。",
-        bg_caption: "柔和温暖的室内窗边环境，浅米色薄纱窗帘被微风吹动，午后金色阳光倾泻而入，柔和散景光斑。",
-        chars: &[
-            (
-                "画面左侧的成年女性角色（{CHAR_A}）：面向右侧精致侧脸，上半身微微前倾，双唇轻柔贴合右侧女性亲吻，双眼轻闭，双颊泛起淡红晕，一只手纤细手指轻抚对方脸颊与下颌。",
-                [0.14, 0.08, 0.96, 0.58],
-            ),
-            (
-                "画面右侧的成年女性角色（{CHAR_B}）：面向左侧清晰侧脸，双眼轻闭睫毛纤长，与左侧女性双唇紧密相触亲吻，另一只手轻搭在对方肩头与衣领边缘，姿态亲密自然。",
-                [0.16, 0.42, 0.96, 0.92],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "双人靠肩拥抱",
-        nsfw: false,
-        suggested_aspect: "4:3",
-        summary: "单张完整的现代日系二次元半身插画，非分镜、非多宫格、非拼图。两个成年女性角色亲密相拥依偎，两人发色与衣着差异鲜明不串色。暖色床头灯与窗光交融，氛围温柔亲昵。",
-        bg_caption: "安静私密的室内卧室背景，柔软靠垫与浅色被褥，柔和昏黄的暖色床头灯光晕。",
-        chars: &[
-            (
-                "画面左侧的成年女性角色（{CHAR_A}）：温柔倚坐，双臂自然环抱右侧女性腰肩，下巴轻靠在对方肩窝附近，微闭双眸露出安心又动情的微笑，发丝散落。",
-                [0.12, 0.10, 0.96, 0.60],
-            ),
-            (
-                "画面右侧的成年女性角色（{CHAR_B}）：轻靠在左侧女性怀中，头部微偏脸颊贴近对方，双颊微红，一手轻握对方手腕或衣襟，肩部服饰轻柔滑落。",
-                [0.14, 0.40, 0.96, 0.90],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "双人贴身特写",
-        nsfw: false,
-        suggested_aspect: "1:1",
-        summary: "单张完整的现代日系二次元高密度近景特写，非分镜、非多宫格、非拼图。两个成年女性角色脸庞与上半身极其贴近，鼻息相闻、视线交缠，高光细腻通透，情绪张力拉满。",
-        bg_caption: "深邃柔和的暗暖色室内背景，强虚化散景光斑突出前景人物高光与轮廓。",
-        chars: &[
-            (
-                "画面左侧的成年女性角色（{CHAR_A}）：近景侧颜微抬头，微张双唇眼神专注凝视右侧女性，耳垂与双颊泛红，手指轻触对方唇边或下颌，发丝交织。",
-                [0.06, 0.06, 0.98, 0.58],
-            ),
-            (
-                "画面右侧的成年女性角色（{CHAR_B}）：近景低头微微俯近，眼神迷离温柔回望对方，锁骨与肩部受暖色侧逆光勾勒，呼吸感与皮肤质感细腻真实。",
-                [0.08, 0.42, 0.98, 0.94],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "双人坐姿互动",
-        nsfw: false,
-        suggested_aspect: "4:3",
-        summary: "单张完整的现代日系二次元中景插画，非分镜、非多宫格、非拼图。两个成年女性角色于床沿/沙发亲密对坐互动，人物位置清晰分开不融合，解剖与手部动作自然准确。",
-        bg_caption: "优雅私密的室内沙发与床铺环境，落地纱帘与暖色台灯营造柔焦氛围，木质边几虚化在后景。",
-        chars: &[
-            (
-                "画面左侧的成年女性角色（{CHAR_A}）：端坐微前倾，一手轻抚右侧女性腰侧或手背，另一手撑在软垫上，目光温柔热烈，脸带微红。",
-                [0.16, 0.06, 0.95, 0.56],
-            ),
-            (
-                "画面右侧的成年女性角色（{CHAR_B}）：略微侧坐靠向左侧女性，双腿自然斜收，手指轻搭对方肩颈，唇角轻扬略显羞涩，衣着质感与褶皱真实自然。",
-                [0.14, 0.44, 0.95, 0.94],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "三人合影布局",
-        nsfw: false,
-        suggested_aspect: "16:9",
-        summary: "单张完整的现代日系二次元横幅插画，非分镜、非多宫格、非拼图。三个成年女性角色并排亲密互动，三人发色、瞳色、服装区分鲜明不串色，光影统一柔和。",
-        bg_caption: "宽敞明亮的室内卧室/客厅宽景，柔软沙发与长窗薄纱，午后阳光均匀柔和洒落。",
-        chars: &[
-            (
-                "画面左侧的成年女性角色（{CHAR_A}）：侧身靠向中央角色，一手搭在其肩头，微笑望向镜头。",
-                [0.14, 0.03, 0.95, 0.39],
-            ),
-            (
-                "画面中央的成年女性角色（{CHAR_B}）：居中主体位置，表情温柔带微红，与左右两位角色自然亲密接触。",
-                [0.10, 0.31, 0.95, 0.69],
-            ),
-            (
-                "画面右侧的成年女性角色（{CHAR_C}）：微倾身贴近中央角色，姿态优雅松弛，发丝与衣褶细节清晰。",
-                [0.14, 0.61, 0.95, 0.97],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "男女床边缠绵（NSFW）",
-        nsfw: true,
-        suggested_aspect: "4:3",
-        summary: "单张完整的高水准现代日系二次元成人向半身插画，非分镜、非多宫格、非拼图。一对成年男女角色在凌乱床铺上亲密缠绵，男性在左上方俯身贴近，女性在下方仰躺迎合，两人发色、瞳色与体型区分清晰不串色。昏暖床头灯光勾勒肌肤高光与薄汗质感，画面暧昧情欲张力十足，人物比例与双手解剖结构自然准确。",
-        bg_caption: "昏暖昏暗的室内卧室大床环境，凌乱起皱的浅色床单与枕头，床头暖黄灯光与窗外微弱夜色，浅景深柔和虚化。",
-        chars: &[
-            (
-                "画面左上方的成年男性角色（{CHAR_A}）：短发微乱，肩背线条结实，上身赤裸或衬衫完全敞开，俯身撑在女性上方，一手撑在枕边，另一只手轻抚女性脸颊与颈侧，低头亲吻她的唇角与脖颈，眼神炽热专注，肌肉与皮肤在暖光下带细腻高光。",
-                [0.04, 0.16, 0.86, 0.74],
-            ),
-            (
-                "画面下方偏右的成年女性角色（{CHAR_B}）：仰躺于凌乱床单上，长发散开，黑色蕾丝内衣肩带滑落肩头，大片白皙肩颈与锁骨裸露，双颊潮红，眼神迷离微睁望向男性，双唇微张，双臂抬起环住男性颈后，腰身微微弓起迎合，肌肤透出薄汗光泽。",
-                [0.30, 0.30, 0.98, 0.92],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "男女骑坐缠绵（NSFW）",
-        nsfw: true,
-        suggested_aspect: "1:1",
-        summary: "单张完整的高水准现代日系二次元成人向近景插画，非分镜、非多宫格、非拼图。一对成年男女角色面对面贴近，女性跨坐在男性腿上，两人额头几乎相抵、视线交缠，裸露的肩背与胸膛在暖光下形成细腻高光与阴影，情欲氛围浓烈，人物比例与肢体结构自然准确。",
-        bg_caption: "暗暖色私密卧室背景，凌乱床单与靠枕，昏黄床头灯从侧后方打来，强虚化散景光斑突出前景人物轮廓。",
-        chars: &[
-            (
-                "画面下方的成年男性角色（{CHAR_A}）：靠坐于床头，上身赤裸，胸膛与手臂线条清晰，双手扶在女性腰侧与臀侧，仰头凝视女性，喉结微动，呼吸急促，皮肤带薄汗高光。",
-                [0.18, 0.22, 0.98, 0.86],
-            ),
-            (
-                "画面上方居中的成年女性角色（{CHAR_B}）：跨坐在男性腿上，上身微微前倾，长发垂落肩前，吊带睡裙肩带滑落，露出大片光滑肩背与锁骨，双臂环住男性脖颈，低头与男性鼻尖相抵、双唇微张，脸颊潮红，腰肢轻摆贴合对方。",
-                [0.02, 0.12, 0.78, 0.78],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "男女侧卧相拥（NSFW）",
-        nsfw: true,
-        suggested_aspect: "4:3",
-        summary: "单张完整的高水准现代日系二次元成人向中景插画，非分镜、非多宫格、非拼图。一对成年男女角色在晨光床铺上侧卧相拥，男性从身后环抱女性，两人身体曲线紧密贴合，被子半掩腰际，裸露的肩背在柔和晨光中泛着细腻光泽，氛围慵懒私密，人物与肢体结构自然准确。",
-        bg_caption: "清晨柔和光线透入的卧室床铺，起皱的白色被单与蓬松枕头，薄纱窗帘透入淡金色晨光，背景柔和虚化。",
-        chars: &[
-            (
-                "画面后方的成年男性角色（{CHAR_A}）：侧躺于女性身后，赤裸上身，一条手臂从后方环过女性腰际将她搂进怀里，下巴轻抵在女性肩窝，闭眼轻吻她的后颈与肩头，手臂肌肉线条与皮肤质感细腻。",
-                [0.08, 0.24, 0.88, 0.86],
-            ),
-            (
-                "画面前方的成年女性角色（{CHAR_B}）：侧卧于男性怀中，长发散落枕上，裸露的肩背与手臂线条柔美，被子半掩至腰际，肩头微缩，脸颊泛红，回头与男性对视或轻闭双眼，一手覆在男性环腰的手背上，肌肤泛着晨光柔泽。",
-                [0.14, 0.14, 0.96, 0.72],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "女女丝滑缠绵（NSFW）",
-        nsfw: true,
-        suggested_aspect: "4:3",
-        summary: "单张完整的高水准现代日系二次元成人向半身插画，非分镜、非多宫格、非拼图。两个成年女性角色在床铺上亲密交缠，一人在上方俯身贴近，一人在下方仰躺迎合，两人发色、瞳色与内衣颜色区分鲜明不串色。昏暖灯光勾勒裸露肩背与肌肤高光，情欲张力十足，人物与双手结构自然准确。",
-        bg_caption: "昏暖私密的室内卧室床铺，凌乱柔软的浅色床单与蕾丝枕套，暖色床头灯从侧面洒下柔和光晕，浅景深虚化。",
-        chars: &[
-            (
-                "画面上方偏左的成年女性角色（{CHAR_A}）：俯身撑在对方上方，长发垂落，黑色蕾丝吊带睡裙肩带滑落，露出光滑肩背与锁骨，一手撑在枕边，另一只手轻抚下方女性的腰侧与大腿外侧，低头亲吻她的脖颈与锁骨，眼神迷离专注，双颊潮红。",
-                [0.04, 0.14, 0.86, 0.70],
-            ),
-            (
-                "画面下方偏右的成年女性角色（{CHAR_B}）：仰躺于床单上，长发铺散，酒红色真丝睡衣松垮敞开滑落肩头，大片白皙肩颈与胸口线条裸露，腰肢轻弓，双手抬起环住上方女性的肩背与发丝，仰头微张双唇，眼尾泛红，肌肤带薄汗光泽。",
-                [0.28, 0.34, 0.98, 0.92],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "女女骑坐互动（NSFW）",
-        nsfw: true,
-        suggested_aspect: "1:1",
-        summary: "单张完整的高水准现代日系二次元成人向近景插画，非分镜、非多宫格、非拼图。两个成年女性角色面对面贴近，一人跨坐在另一人腿上，双手交握、额头相抵，裸露的肩背与腿部线条在暖光下柔和细腻，氛围暧昧炙热，人物与肢体结构自然准确。",
-        bg_caption: "暗暖色私密卧室背景，柔软沙发或床沿，昏黄灯光从侧后方勾勒人物轮廓，强虚化散景光斑。",
-        chars: &[
-            (
-                "画面下方的成年女性角色（{CHAR_A}）：靠坐于软垫上，半褪的丝绸睡袍滑落肩头，露出精致锁骨与肩线，双手扶在上方女性的腰侧，仰头凝视对方，双唇微张，脸颊泛红，肌肤带细腻柔光。",
-                [0.20, 0.24, 0.98, 0.88],
-            ),
-            (
-                "画面上方的成年女性角色（{CHAR_B}）：跨坐在对方腿上，上身微倾，长发垂落，细吊带内衣肩带滑落，露出大片光滑背部与腰线，双手捧住下方女性的脸颊与后颈，额头相抵、鼻尖轻蹭，眼神迷离温柔，腰肢贴近轻摆。",
-                [0.02, 0.10, 0.80, 0.78],
-            ),
-        ],
-    },
-    BuiltinLayoutPreset {
-        label: "女女浴缸湿身（NSFW）",
-        nsfw: true,
-        suggested_aspect: "4:3",
-        summary: "单张完整的高水准现代日系二次元成人向中景插画，非分镜、非多宫格、非拼图。两个成年女性角色共浴于雾气氤氲的浴缸中，一人从后方环抱另一人，两人身体贴近，湿润的发丝贴在肩颈，裸露的肩背与水面泡沫交叠，暖色灯光与蒸汽营造暧昧氛围，人物与肢体结构自然准确。",
-        bg_caption: "雾气弥漫的暖色浴室，白色浴缸中浮着细腻泡沫与花瓣，水面反射暖黄灯光，瓷砖墙面与烛光虚化在后景。",
-        chars: &[
-            (
-                "画面后方的成年女性角色（{CHAR_A}）：坐于浴缸中从后方环抱前方女性，湿漉漉的长发贴在肩头，上身裸露浸在泡沫边缘，双臂环过对方胸前与腰际，低头轻吻对方肩头与颈侧，眼神温柔炽热，湿润肌肤泛着水光。",
-                [0.06, 0.22, 0.90, 0.82],
-            ),
-            (
-                "画面前方的成年女性角色（{CHAR_B}）：靠坐在浴缸中，湿润发丝垂落肩前，裸露的肩颈与锁骨沾着水珠，水面泡沫半掩胸口，身体向后贴近对方怀抱，一手轻搭在对方环过来的手臂上，仰头微侧脸与对方贴近，双颊被热气熏得泛红，双唇微张。",
-                [0.16, 0.12, 0.98, 0.72],
-            ),
-        ],
-    },
-];
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct LayoutPreset {
+    label: String,
+    #[serde(default)]
+    nsfw: bool,
+    #[serde(default = "default_layout_aspect")]
+    suggested_aspect: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    bg_caption: String,
+    #[serde(default)]
+    chars: Vec<LayoutPresetChar>,
+}
+
+fn default_layout_aspect() -> String {
+    "4:3".to_owned()
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct LayoutPresetFile {
+    #[serde(default)]
+    presets: Vec<LayoutPreset>,
+}
+
+fn parse_layout_presets(text: &str) -> Vec<LayoutPreset> {
+    serde_json::from_str::<LayoutPresetFile>(text)
+        .map(|file| {
+            file.presets
+                .into_iter()
+                .filter(|p| !p.label.trim().is_empty() && !p.chars.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn load_layout_presets(path: &Path) -> Vec<LayoutPreset> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let parsed = parse_layout_presets(&text);
+        if !parsed.is_empty() {
+            return parsed;
+        }
+    }
+    parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON)
+}
+
+fn apply_layout_preset(preset: &LayoutPreset, chars: &[MossCharacter]) -> MossLayout {
+    let slot_a = format_char_slot(chars, 0, "角色 A：请填写发色、瞳色、体型与衣着状态");
+    let slot_b = format_char_slot(chars, 1, "角色 B：请填写发色、瞳色、体型与衣着状态");
+    let slot_c = format_char_slot(chars, 2, "角色 C：请填写发色、瞳色、体型与衣着状态");
+    let mut items = vec![MossLayoutItem {
+        id: "bg_1".to_owned(),
+        label: "object".to_owned(),
+        caption: preset.bg_caption.clone(),
+        text: String::new(),
+        bbox: [0.0, 0.0, 1.0, 1.0],
+    }];
+    for (idx, ch) in preset.chars.iter().enumerate() {
+        let caption = ch
+            .caption
+            .replace("{CHAR_A}", &slot_a)
+            .replace("{CHAR_B}", &slot_b)
+            .replace("{CHAR_C}", &slot_c);
+        items.push(MossLayoutItem {
+            id: format!("char_{}", idx + 1),
+            label: "character".to_owned(),
+            caption,
+            text: String::new(),
+            bbox: ch.bbox,
+        });
+    }
+    MossLayout {
+        aspect: preset.suggested_aspect.clone(),
+        canvas: "single".to_owned(),
+        summary: preset.summary.clone(),
+        items,
+        ..Default::default()
+    }
+}
 
 fn format_char_slot(chars: &[MossCharacter], idx: usize, fallback: &str) -> String {
     if let Some(c) = chars.get(idx) {
@@ -3196,42 +3087,6 @@ fn format_char_slot(chars: &[MossCharacter], idx: usize, fallback: &str) -> Stri
         }
     } else {
         fallback.to_owned()
-    }
-}
-
-fn apply_builtin_layout_preset(
-    preset: &BuiltinLayoutPreset,
-    chars: &[MossCharacter],
-) -> MossLayout {
-    let slot_a = format_char_slot(chars, 0, "角色 A：请填写发色、瞳色、体型与衣着状态");
-    let slot_b = format_char_slot(chars, 1, "角色 B：请填写发色、瞳色、体型与衣着状态");
-    let slot_c = format_char_slot(chars, 2, "角色 C：请填写发色、瞳色、体型与衣着状态");
-    let mut items = vec![MossLayoutItem {
-        id: "bg_1".to_owned(),
-        label: "object".to_owned(),
-        caption: preset.bg_caption.to_owned(),
-        text: String::new(),
-        bbox: [0.0, 0.0, 1.0, 1.0],
-    }];
-    for (idx, (tmpl, bbox)) in preset.chars.iter().enumerate() {
-        let caption = tmpl
-            .replace("{CHAR_A}", &slot_a)
-            .replace("{CHAR_B}", &slot_b)
-            .replace("{CHAR_C}", &slot_c);
-        items.push(MossLayoutItem {
-            id: format!("char_{}", idx + 1),
-            label: "character".to_owned(),
-            caption,
-            text: String::new(),
-            bbox: *bbox,
-        });
-    }
-    MossLayout {
-        aspect: preset.suggested_aspect.to_owned(),
-        canvas: "single".to_owned(),
-        summary: preset.summary.to_owned(),
-        items,
-        ..Default::default()
     }
 }
 
@@ -4242,6 +4097,11 @@ fn hit_test_bbox_drag(rect: Rect, pos: egui::Pos2) -> Option<LayoutDragKind> {
 }
 
 fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
+    state
+        .moss_tab
+        .editorial
+        .refresh_layout_presets(&state.data_dir);
+    let presets = state.moss_tab.editorial.layout_presets.clone();
     let theme = cx.theme.clone();
     let (res_w, res_h) = state.moss_tab.params.base.resolved_size();
     let base_aspect = moss_aspect_for_base(&state.moss_tab.params.base);
@@ -4836,12 +4696,11 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                             (false, "构图模板"),
                                             (true, "NSFW 构图模板（仅限成年角色）"),
                                         ] {
-                                            let entries: Vec<(usize, &BuiltinLayoutPreset)> =
-                                                BUILTIN_LAYOUT_PRESETS
-                                                    .iter()
-                                                    .enumerate()
-                                                    .filter(|(_, p)| p.nsfw == nsfw_group)
-                                                    .collect();
+                                            let entries: Vec<(usize, &LayoutPreset)> = presets
+                                                .iter()
+                                                .enumerate()
+                                                .filter(|(_, p)| p.nsfw == nsfw_group)
+                                                .collect();
                                             if entries.is_empty() {
                                                 continue;
                                             }
@@ -4851,6 +4710,9 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                     RichText::new(group_label)
                                                         .font(fonts::bold(10.5))
                                                         .color(theme.muted()),
+                                                )
+                                                .on_hover_text(
+                                                    "模板来自 data/moss_layout_presets.json，可直接编辑该文件增删模板（保存后重新打开面板即生效）",
                                                 );
                                                 for (idx, p) in entries {
                                                     let hover = if p.nsfw {
@@ -4869,7 +4731,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                         cx,
                                                         ButtonKind::Secondary,
                                                         ButtonSize::Sm,
-                                                        p.label,
+                                                        &p.label,
                                                         None,
                                                         true,
                                                     )
@@ -5360,9 +5222,9 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     state.moss_tab.editorial.layout_status = status;
 
     if let Some(pidx) = preset_pick {
-        if let Some(preset) = BUILTIN_LAYOUT_PRESETS.get(pidx) {
+        if let Some(preset) = presets.get(pidx) {
             let eff_chars = state.effective_chars();
-            state.moss_tab.editorial.layout = apply_builtin_layout_preset(preset, &eff_chars);
+            state.moss_tab.editorial.layout = apply_layout_preset(preset, &eff_chars);
             state.moss_tab.editorial.layout_selected = 1;
             state.moss_tab.editorial.layout_aspect_override = preset.suggested_aspect.to_owned();
             state.moss_tab.editorial.layout_error = None;
@@ -5612,9 +5474,8 @@ mod tests {
             .contains("abs_centralized"));
     }
 
-    #[test]
-    fn builtin_layout_presets_autofill_selected_characters() {
-        let chars = vec![
+    fn preset_test_chars() -> Vec<MossCharacter> {
+        vec![
             MossCharacter {
                 id: "furina".to_owned(),
                 zh: "芙宁娜".to_owned(),
@@ -5627,9 +5488,21 @@ mod tests {
                 work_zh: "原神".to_owned(),
                 ..Default::default()
             },
-        ];
-        let kiss = &BUILTIN_LAYOUT_PRESETS[2];
-        let layout = apply_builtin_layout_preset(kiss, &chars);
+        ]
+    }
+
+    #[test]
+    fn layout_presets_load_from_data_file_and_autofill_selected_characters() {
+        let chars = preset_test_chars();
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/moss_layout_presets.json");
+        let presets = load_layout_presets(&path);
+        assert_eq!(presets.len(), 27);
+        let kiss = presets
+            .iter()
+            .find(|p| p.label == "双人亲吻近景")
+            .expect("data file should contain 双人亲吻近景");
+        let layout = apply_layout_preset(kiss, &chars);
         assert_eq!(layout.items.len(), 3);
         assert!(layout.items[1].caption.contains("芙宁娜"));
         assert!(layout.items[2].caption.contains("荧"));
@@ -5639,32 +5512,30 @@ mod tests {
     }
 
     #[test]
-    fn builtin_nsfw_presets_cover_male_female_and_female_female() {
-        let chars = vec![
-            MossCharacter {
-                id: "furina".to_owned(),
-                zh: "芙宁娜".to_owned(),
-                work_zh: "原神".to_owned(),
-                ..Default::default()
-            },
-            MossCharacter {
-                id: "lumine".to_owned(),
-                zh: "荧".to_owned(),
-                work_zh: "原神".to_owned(),
-                ..Default::default()
-            },
-        ];
-        let nsfw: Vec<&BuiltinLayoutPreset> =
-            BUILTIN_LAYOUT_PRESETS.iter().filter(|p| p.nsfw).collect();
-        assert_eq!(nsfw.len(), 6);
-        assert!(nsfw
+    fn nsfw_layout_presets_cover_male_female_and_female_female() {
+        let chars = preset_test_chars();
+        let presets = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON);
+        assert_eq!(presets.len(), 27);
+        let nsfw: Vec<&LayoutPreset> = presets.iter().filter(|p| p.nsfw).collect();
+        assert_eq!(nsfw.len(), 20);
+        let male_female = nsfw
             .iter()
-            .any(|p| p.chars.iter().any(|(c, _)| c.contains("成年男性角色"))));
-        assert!(nsfw
+            .filter(|p| {
+                p.chars.iter().any(|c| c.caption.contains("成年男性角色"))
+                    && p.chars.iter().any(|c| c.caption.contains("成年女性角色"))
+            })
+            .count();
+        let female_female = nsfw
             .iter()
-            .any(|p| p.chars.iter().all(|(c, _)| c.contains("成年女性角色"))));
+            .filter(|p| {
+                p.chars.len() >= 2 && p.chars.iter().all(|c| c.caption.contains("成年女性角色"))
+            })
+            .count();
+        assert_eq!(male_female, 10);
+        assert_eq!(female_female, 10);
         for preset in &nsfw {
-            let layout = apply_builtin_layout_preset(preset, &chars);
+            assert!(preset.label.ends_with("（NSFW）"));
+            let layout = apply_layout_preset(preset, &chars);
             assert_eq!(layout.items.len(), 3);
             assert_eq!(layout.items[0].label, "object");
             assert!(layout.items[1].caption.contains("芙宁娜"));
@@ -5672,6 +5543,34 @@ mod tests {
             assert!(!layout.items[1].caption.contains("{CHAR_"));
             assert!(!layout.items[2].caption.contains("{CHAR_"));
             assert!(layout.summary.contains("成年"));
+            assert_eq!(layout.canvas, "single");
         }
+    }
+
+    #[test]
+    fn layout_presets_prefer_external_data_file_and_reload_on_change() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-tmp")
+            .join(format!("moss-layout-presets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut editorial = MossEditorialState::default();
+        editorial.refresh_layout_presets(&dir);
+        assert_eq!(editorial.layout_presets.len(), 27);
+
+        let custom = r#"{"presets":[{"label":"自定义模板","suggested_aspect":"1:1","summary":"单张完整插画，成年角色。","bg_caption":"简洁背景","chars":[{"caption":"成年女性角色（{CHAR_A}）","bbox":[0.1,0.1,0.9,0.9]}]}]}"#;
+        std::fs::write(dir.join(LAYOUT_PRESETS_FILE), custom).unwrap();
+        editorial.refresh_layout_presets(&dir);
+        assert_eq!(editorial.layout_presets.len(), 1);
+        assert_eq!(editorial.layout_presets[0].label, "自定义模板");
+        assert_eq!(
+            editorial.layout_presets[0].chars[0].bbox,
+            [0.1, 0.1, 0.9, 0.9]
+        );
+
+        std::fs::write(dir.join(LAYOUT_PRESETS_FILE), "{ broken json").unwrap();
+        editorial.refresh_layout_presets(&dir);
+        assert_eq!(editorial.layout_presets.len(), 27);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

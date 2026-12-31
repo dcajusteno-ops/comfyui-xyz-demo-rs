@@ -442,6 +442,7 @@ pub struct AppState {
     pub notification_log: Vec<NotificationRecord>,
     pub pending_welcome: bool,
     pub simple_lora: crate::screens::lora_chips::SimpleLoraState,
+    pub data_dir: std::path::PathBuf,
 }
 
 pub type QueueEntry = (String, i64);
@@ -543,6 +544,7 @@ impl AppState {
             notification_log: Vec::new(),
             pending_welcome: false,
             simple_lora: crate::screens::lora_chips::SimpleLoraState::default(),
+            data_dir: std::path::PathBuf::from("data"),
         }
     }
 

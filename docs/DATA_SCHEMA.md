@@ -20,6 +20,7 @@ data/
 ├─ icons/                   启动器提取的图标缓存（<md5>.png）
 ├─ backups/                 写前备份（同文件 5 分钟一次、保留 30 份）
 ├─ window-state.json        窗口尺寸记忆
+├─ moss_layout_presets.json MOSS 画框布局内置构图模板（运行时可编辑，S3.46）
 ├─ noobai-state.json        NoobAI 用户状态（按需生成）
 ├─ noobai-settings.json     NoobAI 面板设置（按需生成）
 ├─ noobai-generation.json   NoobAI 生图设置（按需生成）
@@ -179,6 +180,34 @@ data/
 ```
 
 - 每 2 秒采样窗口矩形，变化即原子写；最小化（坐标 -32000）跳过；加载时按主屏 95%/92% 钳制，最小 1100×700。
+
+---
+
+## 8.1 `data/moss_layout_presets.json`
+
+MOSS 画框布局编辑器的「构图模板」数据文件（S3.46，可运行时编辑，无需重新编译）。
+
+```json
+{
+  "version": 1,
+  "presets": [
+    {
+      "label": "男女床边缠绵（NSFW）",
+      "nsfw": true,
+      "suggested_aspect": "4:3",
+      "summary": "单张完整的……插画，非分镜、非多宫格、非拼图。……",
+      "bg_caption": "背景物体框描述（铺满画布）",
+      "chars": [
+        { "caption": "人物框描述（{CHAR_A} 自动替换为已选角色）", "bbox": [0.04, 0.16, 0.86, 0.74] }
+      ]
+    }
+  ]
+}
+```
+
+- 字段：`label` 模板名（显示在按钮上）；`nsfw` 是否归入「NSFW 构图模板（仅限成年角色）」组；`suggested_aspect` 推荐画幅（`1:1` / `4:3` / `3:4` / `16:9`）；`summary` 全局 summary；`bg_caption` 背景框描述；`chars[]` 人物框列表（`caption` 支持 `{CHAR_A}`/`{CHAR_B}`/`{CHAR_C}` 占位符，`bbox` 为归一化 `[y1, x1, y2, x2]`，左上原点）。
+- 加载：桌面端按 `data/moss_layout_presets.json` 的 mtime 缓存，文件新增/修改后重新打开画框布局面板即生效；文件缺失或解析失败时回退到编译期内置默认（`include_str!` 同一份文件）。
+- 约束：`label` 非空、`chars` 非空才会显示；`nsfw=true` 的模板请确保 `caption`/`summary` 明确标注成年角色。
 
 ---
 

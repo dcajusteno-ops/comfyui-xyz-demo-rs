@@ -177,7 +177,10 @@ impl XyzApp {
         if loaded.is_empty() {
             eprintln!("[xyz] 系统字体未加载，使用 egui 内置字体");
         }
-        let state = AppState::new(api, runtime.clone(), initial_dark);
+        let mut state = AppState::new(api, runtime.clone(), initial_dark);
+        if let Some(dir) = window_state_file.parent() {
+            state.data_dir = dir.to_path_buf();
+        }
         state.theme.apply(&cc.egui_ctx);
         state.request_ui_state(&cc.egui_ctx);
         spawn_connection_monitor(

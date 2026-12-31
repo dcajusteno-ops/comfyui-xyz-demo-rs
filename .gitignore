@@ -1,6 +1,7 @@
 /target/
 /.scratch/
-/data/
+/data/*
+!/data/moss_layout_presets.json
 /.webview2/
 *.log
 test-results/
