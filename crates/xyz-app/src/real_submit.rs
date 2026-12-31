@@ -1439,18 +1439,27 @@ fn real_submit_moss_editorial() {
         "本机缺少 MOSSImageControl 节点"
     );
 
-    // 1) 无姿势：仅 MOSSEditorialBuilder（跳过 TIPO/分块）
+    // 1) 无姿势：不插 MOSSEditorialBuilder，直接走用户主输入框提示词
+    {
+        harness
+            .state
+            .moss_tab
+            .params
+            .base
+            .set_positive_edit_text("1girl, park picnic, gentle sunlight".to_owned());
+        harness.state.moss_tab.params.base.tipo = None;
+    }
     let prompt = xyz_core::workflow::build_moss_prompt(
         &harness.state.moss_tab.params,
         &harness.state.wildcards,
         show_text,
     );
-    assert_eq!(prompt["editorial"].class_type, "MOSSEditorialBuilder");
+    assert!(!prompt.contains_key("editorial"));
     assert!(!prompt.contains_key("tipo"));
     assert!(!prompt.contains_key("pose_control"));
-    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·无姿势");
+    let result = run_moss_editorial_case(&mut harness, "MOSS 独立提示词·无姿势");
     eprintln!(
-        "[MOSS 场景换装·无姿势] {} texts={:?}",
+        "[MOSS 独立提示词·无姿势] {} texts={:?}",
         result.title(),
         result.texts
     );
@@ -1470,16 +1479,15 @@ fn real_submit_moss_editorial() {
         show_text,
     );
     assert!(!prompt.contains_key("pose_control"));
-    assert_eq!(prompt["editorial"].inputs["姿势参考"], pose.id);
-    assert_eq!(prompt["editorial"].inputs["姿势模式"], "仅转画框");
-    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·仅转画框");
+    assert!(!prompt.contains_key("editorial"));
+    let result = run_moss_editorial_case(&mut harness, "MOSS 仅转画框·旁路深度");
     eprintln!(
-        "[MOSS 场景换装·仅转画框] {} texts={:?}",
+        "[MOSS 仅转画框·旁路深度] {} texts={:?}",
         result.title(),
         result.texts
     );
 
-    // 3) 精准深度：自动查找并添加深度 LoRA，插入 MOSSImageControl
+    // 3) 精准深度：自动查找并添加深度 LoRA，插入 MOSSEditorialBuilder（覆盖提示词=用户输入）+ MOSSImageControl
     {
         let params = &mut harness.state.moss_tab.params;
         params.editorial.pose_mode = "精准深度".to_owned();
@@ -1515,7 +1523,7 @@ fn real_submit_moss_editorial() {
         .cloned()
         .expect("缺少深度控制 LoRA");
     assert!((depth_lora.strength - 1.0).abs() < 1e-6);
-    eprintln!("[MOSS 场景换装] depth lora = {}", depth_lora.name);
+    eprintln!("[MOSS 姿势深度控制] depth lora = {}", depth_lora.name);
     let prompt = xyz_core::workflow::build_moss_prompt(
         &harness.state.moss_tab.params,
         &harness.state.wildcards,
@@ -1531,9 +1539,9 @@ fn real_submit_moss_editorial() {
         json!(["editorial", 4])
     );
     assert_eq!(prompt["9"].inputs["positive"], json!(["pose_control", 0]));
-    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·精准深度");
+    let result = run_moss_editorial_case(&mut harness, "MOSS 姿势深度控制·精准深度");
     eprintln!(
-        "[MOSS 场景换装·精准深度] {} texts={:?}",
+        "[MOSS 姿势深度控制·精准深度] {} texts={:?}",
         result.title(),
         result.texts
     );
@@ -1596,63 +1604,7 @@ fn real_submit_moss_editorial() {
         result.texts
     );
 
-    // 5) 自定义画框：写回带 _ctx/_ctx_key 的 layoutData，工作流携带自定义标题与描述
-    {
-        harness.state.default_tab.params.draw_text = None;
-        harness.state.watermark_auto = false;
-        let params = &mut harness.state.moss_tab.params;
-        params.base.draw_text = None;
-        params.editorial.pose_id.clear();
-        params.editorial.pose_mode = "精准深度".to_owned();
-        params.editorial.override_prompt.clear();
-        params.editorial.trigger_input.clear();
-        params.editorial.output_mode = "MOSS画框JSON".to_owned();
-        params.base.loras.clear();
-        harness.state.moss_tab.editorial.pose_detail = None;
-        let layout = xyz_core::moss_editorial::MossLayout {
-            summary: "自定义全局：雨夜霓虹街头，人物位于画面中央。".to_owned(),
-            items: vec![
-                xyz_core::moss_editorial::MossLayoutItem {
-                    id: "custom_character_1".to_owned(),
-                    label: "character".to_owned(),
-                    caption: "画面中央的少女，霓虹灯光映在侧脸。".to_owned(),
-                    text: String::new(),
-                    bbox: [0.08, 0.16, 0.94, 0.84],
-                },
-                xyz_core::moss_editorial::MossLayoutItem {
-                    id: "custom_text_2".to_owned(),
-                    label: "text".to_owned(),
-                    caption: "顶部清晰醒目的中文排版标题。".to_owned(),
-                    text: "MOSS 自定义标题".to_owned(),
-                    bbox: [0.05, 0.12, 0.16, 0.88],
-                },
-            ],
-            ..Default::default()
-        };
-        let aspect = xyz_core::moss_editorial::moss_aspect_for_base(&params.base);
-        let data = xyz_core::moss_editorial::layout_data_json(&layout, &params.editorial, aspect);
-        assert!(data.contains("_ctx_key"));
-        assert!(data.contains("MOSS 自定义标题"));
-        params.editorial.layout_data = data;
-    }
-    let prompt = xyz_core::workflow::build_moss_prompt(
-        &harness.state.moss_tab.params,
-        &harness.state.wildcards,
-        show_text,
-    );
-    let layout_input = prompt["editorial"].inputs["画框布局数据"]
-        .as_str()
-        .unwrap_or("");
-    assert!(
-        layout_input.contains("MOSS 自定义标题") && layout_input.contains("_ctx_key"),
-        "工作流未携带自定义画框：{layout_input}"
-    );
-    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·自定义画框");
-    eprintln!(
-        "[MOSS 场景换装·自定义画框] {} texts={:?}",
-        result.title(),
-        result.texts
-    );
+    // 5) 清理：去掉自定义画框测试（方案 A 已移除画框拖拽编辑器）
 }
 
 #[test]

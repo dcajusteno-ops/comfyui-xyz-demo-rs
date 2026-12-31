@@ -212,30 +212,32 @@ impl XyzApp {
 
     fn apply_moss_editorial_shot_hook(&mut self, mode: &str) {
         self.state.active_tab = TabId::Moss;
-        self.state.moss_tab.params.editorial.enabled = true;
         let tab = std::env::var("XYZ_SHOTS_MOSS_EDITORIAL_TAB").unwrap_or_default();
-        if mode == "pose" {
-            self.state.moss_tab.editorial.pose_picker_open = true;
-        } else if mode == "action" {
-            self.state.moss_tab.params.editorial.pose_id = "full_sexy_P001_front".to_owned();
-            self.state.moss_tab.params.editorial.pose_mode = "精准深度".to_owned();
-        } else if mode == "scene" || mode == "panel" || !tab.is_empty() {
-            self.state.moss_tab.editorial.modal_open = true;
-            self.state.moss_tab.editorial.modal_tab = match tab.as_str() {
-                "chars" => crate::screens::moss_editorial::MossEditorialTab::Chars,
-                "outfits" => crate::screens::moss_editorial::MossEditorialTab::Outfits,
-                "layout" => crate::screens::moss_editorial::MossEditorialTab::Layout,
-                "pose" => crate::screens::moss_editorial::MossEditorialTab::Pose,
-                _ => crate::screens::moss_editorial::MossEditorialTab::Motifs,
-            };
-            if tab == "pose" {
-                self.state.moss_tab.editorial.pose_picker_open = false;
-                if self.state.moss_tab.params.editorial.pose_id.is_empty() {
-                    self.state.moss_tab.params.editorial.pose_id =
-                        "full_sexy_P001_front".to_owned();
-                    self.state.moss_tab.params.editorial.pose_mode = "精准深度".to_owned();
-                }
+        let target = if !tab.is_empty() { tab.as_str() } else { mode };
+        match target {
+            "chars" => {
+                self.state.moss_tab.editorial.active_picker =
+                    Some(crate::screens::moss_editorial::MossPicker::Chars);
             }
+            "outfits" => {
+                self.state.moss_tab.editorial.active_picker =
+                    Some(crate::screens::moss_editorial::MossPicker::Outfits);
+            }
+            "motifs" => {
+                self.state.moss_tab.editorial.active_picker =
+                    Some(crate::screens::moss_editorial::MossPicker::Motifs);
+            }
+            "pose" => {
+                self.state.moss_tab.params.editorial.enabled = true;
+                self.state.moss_tab.editorial.active_picker =
+                    Some(crate::screens::moss_editorial::MossPicker::Pose);
+            }
+            "action" => {
+                self.state.moss_tab.params.editorial.enabled = true;
+                self.state.moss_tab.params.editorial.pose_id = "full_sexy_P001_front".to_owned();
+                self.state.moss_tab.params.editorial.pose_mode = "精准深度".to_owned();
+            }
+            _ => {}
         }
     }
 
@@ -1917,24 +1919,21 @@ impl XyzApp {
                     options_ready
                 } else {
                     let ed = &self.state.moss_tab.editorial;
-                    let tab_ready = match ed.modal_tab {
-                        crate::screens::moss_editorial::MossEditorialTab::Chars => {
+                    let picker_ready = match ed.active_picker {
+                        Some(crate::screens::moss_editorial::MossPicker::Chars) => {
                             !ed.chars.loading
                                 && (!ed.chars.loaded_key.is_empty() || ed.chars.error.is_some())
                         }
-                        crate::screens::moss_editorial::MossEditorialTab::Outfits => {
+                        Some(crate::screens::moss_editorial::MossPicker::Outfits) => {
                             !ed.outfits.loading
                                 && (ed.outfits.data.is_some() || ed.outfits.error.is_some())
                         }
-                        crate::screens::moss_editorial::MossEditorialTab::Motifs => true,
-                        crate::screens::moss_editorial::MossEditorialTab::Layout => {
-                            !ed.layout.loading
-                                && (ed.layout.layout.is_some() || ed.layout.error.is_some())
-                        }
-                        crate::screens::moss_editorial::MossEditorialTab::Pose => {
+                        Some(crate::screens::moss_editorial::MossPicker::Motifs) => true,
+                        Some(crate::screens::moss_editorial::MossPicker::Pose) => {
                             !ed.poses.loading
                                 && (!ed.poses.items.is_empty() || ed.poses.error.is_some())
                         }
+                        None => true,
                     };
                     options_ready
                         && ed.manifest_loaded
@@ -1942,16 +1941,13 @@ impl XyzApp {
                         && (ed.char_detail.is_some()
                             || ed.char_error.is_some()
                             || self.state.moss_tab.params.editorial.character_is_keep())
-                        && (!ed.modal_open
-                            || (tab_ready
-                                && !ed.build.loading
-                                && (ed.build.ok || ed.build.error.is_some())))
-                        && (!ed.pose_picker_open
-                            || (!ed.poses.loading && !ed.poses.items.is_empty()))
-                        && (self.state.moss_tab.params.editorial.pose_id.is_empty()
+                        && picker_ready
+                        && (!self.state.moss_tab.params.editorial.enabled
+                            || self.state.moss_tab.params.editorial.pose_id.is_empty()
                             || (!ed.pose_preview.loading
                                 && (ed.pose_preview.has_image || ed.pose_preview.error.is_some())))
-                        && (!self.state.moss_tab.params.editorial.uses_pose_control()
+                        && (!self.state.moss_tab.params.editorial.enabled
+                            || !self.state.moss_tab.params.editorial.uses_pose_control()
                             || (!ed.depth_lora_lookup
                                 && (xyz_core::moss_editorial::MossEditorialParams::has_depth_lora(
                                     &self.state.moss_tab.params.base.loras,

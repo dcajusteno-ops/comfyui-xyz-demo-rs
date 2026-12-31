@@ -138,6 +138,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         missing.push("SkipLayerGuidanceDiTSimple".to_owned());
     }
     if state.moss_tab.params.editorial.enabled
+        && state.moss_tab.params.editorial.uses_pose_control()
         && !options.moss_editorial_available
         && !missing.iter().any(|n| n == "MOSSEditorialBuilder")
     {
@@ -176,12 +177,10 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         ui.add_space(8.0);
     }
 
-    // MOSS 场景换装入口 + 动作控制卡片
-    moss_editorial::entry_card(ui, cx, state, &mut changed);
-    if state.moss_tab.params.editorial.enabled {
-        ui.add_space(8.0);
-        moss_editorial::action_control_card(ui, cx, state, &mut changed);
-    }
+    // MOSS 素材快速拼装 + 独立姿势深度控制（方案 A）
+    moss_editorial::builder_card(ui, cx, state, &mut changed);
+    ui.add_space(8.0);
+    moss_editorial::pose_control_card(ui, cx, state, &mut changed);
     ui.add_space(8.0);
 
     // 模型卡

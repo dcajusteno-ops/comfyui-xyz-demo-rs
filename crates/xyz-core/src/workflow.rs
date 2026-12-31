@@ -1519,14 +1519,17 @@ pub fn build_moss_prompt(
     );
 
     let editorial = &params.editorial;
-    let positive_text = if editorial.enabled {
+    let pose_control_active = editorial.enabled && editorial.uses_pose_control();
+    let positive_text = if pose_control_active {
+        // 方案 A：姿势控制与提示词解耦——MOSSEditorialBuilder 仅借用 depth_map / strength 输出，
+        // 覆盖提示词固定传入 Moss 主页面正向提示词（100% 由用户控制，禁用随机池）。
         let aspect = crate::moss_editorial::moss_aspect_for_base(base);
         let seed32 = resolved_seed.rem_euclid(1i64 << 32);
         prompt.insert(
             "editorial".to_owned(),
             node(
                 "MOSSEditorialBuilder",
-                "MOSS 场景换装",
+                "MOSS 姿势深度源",
                 json!({
                     "随机种子": seed32,
                     "每次重随机": base.randomize_seed,
@@ -1535,13 +1538,13 @@ pub fn build_moss_prompt(
                     "画幅": aspect,
                     "服装": editorial.costume,
                     "单品": editorial.item,
-                    "覆盖提示词": editorial.override_prompt,
-                    "角色随机池": editorial.character_pool,
-                    "角色随机作品": editorial.character_work,
-                    "场景随机池": editorial.scene_pool,
-                    "LORA服装触发词": editorial.lora_outfit_triggers,
+                    "覆盖提示词": positive_prompt,
+                    "角色随机池": "关闭",
+                    "角色随机作品": "",
+                    "场景随机池": "关闭",
+                    "LORA服装触发词": false,
                     "输出模式": editorial.output_mode,
-                    "画框布局数据": editorial.layout_data,
+                    "画框布局数据": "",
                     "画布宽度": res_w.clone(),
                     "画布高度": res_h.clone(),
                     "姿势参考": editorial.pose_id,
@@ -1549,7 +1552,7 @@ pub fn build_moss_prompt(
                     "姿势对齐人物框": editorial.pose_align_box,
                     "姿势控制强度": editorial.pose_strength,
                     "画面风格": editorial.art_style,
-                    "触发词输入": editorial.trigger_input,
+                    "触发词输入": "",
                 }),
             ),
         );
@@ -1558,7 +1561,7 @@ pub fn build_moss_prompt(
                 "editorial_preview".to_owned(),
                 node(
                     "ShowText|pysssss",
-                    "场景换装提示词预览",
+                    "姿势控制提示词预览",
                     json!({ "text": link("editorial", 0) }),
                 ),
             );
@@ -1622,7 +1625,7 @@ pub fn build_moss_prompt(
             }),
         ),
     );
-    let (positive_cond, negative_cond) = if editorial.enabled && editorial.uses_pose_control() {
+    let (positive_cond, negative_cond) = if pose_control_active {
         prompt.insert(
             "pose_control".to_owned(),
             node(
@@ -4578,56 +4581,25 @@ mod anima_tests {
         params.base.seed = 592895979334803.0;
         params.base.randomize_seed = false;
         params.base.resolution = Some(ResolutionParams::new(RATIO_STANDARD_V, 1.33, 16));
+        params.base.positive_prompt = "用户自定义正向提示词".to_owned();
+        params.base.tipo = None;
         params.editorial = MossEditorialParams {
             enabled: true,
             character: "miku".to_owned(),
             motif: "moss_cyborg_neon_eye".to_owned(),
             costume: "tailored_suit".to_owned(),
             item: "lib:ol_denim_tee".to_owned(),
-            character_pool: "关闭".to_owned(),
-            scene_pool: "关闭".to_owned(),
-            output_mode: "MOSS画框JSON".to_owned(),
-            layout_data: "{\"items\":[]}".to_owned(),
+            pose_id: String::new(),
+            output_mode: "中文自然语言".to_owned(),
             art_style: "90年代复古动画".to_owned(),
-            trigger_input: "trig".to_owned(),
             ..Default::default()
         };
+        // 未选择姿势时，不插入 MOSSEditorialBuilder / MOSSImageControl，直接使用用户主输入框提示词
         let prompt = build_moss_prompt(&params, &BTreeMap::new(), true);
-        assert!(!prompt.contains_key("tipo"));
-        assert!(!prompt.contains_key("tipo_preview"));
+        assert!(!prompt.contains_key("editorial"));
+        assert!(!prompt.contains_key("editorial_preview"));
         assert!(!prompt.contains_key("pose_control"));
-        assert_eq!(prompt["editorial"].class_type, "MOSSEditorialBuilder");
-        let ed = &prompt["editorial"].inputs;
-        assert_eq!(
-            ed["随机种子"].as_i64(),
-            Some(592895979334803i64.rem_euclid(1i64 << 32))
-        );
-        assert_eq!(ed["每次重随机"], false);
-        assert_eq!(ed["角色"], "miku");
-        assert_eq!(ed["母题"], "moss_cyborg_neon_eye");
-        assert_eq!(ed["画幅"], "3:4");
-        assert_eq!(ed["服装"], "tailored_suit");
-        assert_eq!(ed["单品"], "lib:ol_denim_tee");
-        assert_eq!(ed["覆盖提示词"], "");
-        assert_eq!(ed["角色随机池"], "关闭");
-        assert_eq!(ed["场景随机池"], "关闭");
-        assert_eq!(ed["LORA服装触发词"], false);
-        assert_eq!(ed["输出模式"], "MOSS画框JSON");
-        assert_eq!(ed["画框布局数据"], "{\"items\":[]}");
-        assert_eq!(ed["画布宽度"], json!(["resolution", 0]));
-        assert_eq!(ed["画布高度"], json!(["resolution", 1]));
-        assert_eq!(ed["姿势参考"], "");
-        assert_eq!(ed["姿势模式"], "精准深度");
-        assert_eq!(ed["姿势对齐人物框"], false);
-        assert_eq!(ed["姿势控制强度"], 0.85);
-        assert_eq!(ed["画面风格"], "90年代复古动画");
-        assert_eq!(ed["触发词输入"], "trig");
-        assert_eq!(prompt["5"].inputs["text"], json!(["editorial", 0]));
-        assert_eq!(prompt["editorial_preview"].class_type, "ShowText|pysssss");
-        assert_eq!(
-            prompt["editorial_preview"].inputs["text"],
-            json!(["editorial", 0])
-        );
+        assert_eq!(prompt["5"].inputs["text"], "用户自定义正向提示词");
         assert_eq!(prompt["9"].inputs["positive"], json!(["5", 0]));
         assert_eq!(prompt["9"].inputs["negative"], json!(["6", 0]));
         assert_eq!(prompt["999_save"].inputs["images"], json!(["10", 0]));
@@ -4640,6 +4612,7 @@ mod anima_tests {
         let mut params = moss_params();
         params.base.seed = 42.0;
         params.base.randomize_seed = false;
+        params.base.positive_prompt = "手写纯净提示词".to_owned();
         params.base.resolution = Some(ResolutionParams::new(RATIO_STANDARD_V, 1.33, 16));
         params.editorial = MossEditorialParams {
             enabled: true,
@@ -4652,6 +4625,13 @@ mod anima_tests {
         };
         let prompt = build_moss_prompt(&params, &BTreeMap::new(), false);
         assert!(!prompt.contains_key("editorial_preview"));
+        assert!(!prompt.contains_key("tipo"));
+        assert_eq!(prompt["editorial"].class_type, "MOSSEditorialBuilder");
+        assert_eq!(prompt["editorial"].inputs["覆盖提示词"], "手写纯净提示词");
+        assert_eq!(prompt["editorial"].inputs["角色随机池"], "关闭");
+        assert_eq!(prompt["editorial"].inputs["场景随机池"], "关闭");
+        assert_eq!(prompt["editorial"].inputs["姿势对齐人物框"], true);
+        assert_eq!(prompt["editorial"].inputs["姿势控制强度"], 0.85);
         assert_eq!(prompt["pose_control"].class_type, "MOSSImageControl");
         let pc = &prompt["pose_control"].inputs;
         assert_eq!(pc["positive"], json!(["5", 0]));
@@ -4663,14 +4643,16 @@ mod anima_tests {
         assert_eq!(pc["end_percent"], 0.65);
         assert_eq!(prompt["9"].inputs["positive"], json!(["pose_control", 0]));
         assert_eq!(prompt["9"].inputs["negative"], json!(["pose_control", 1]));
-        assert_eq!(prompt["editorial"].inputs["姿势对齐人物框"], true);
 
+        // 「仅转画框」旁路深度控制，不插入 MOSSEditorialBuilder / MOSSImageControl，直用用户提示词
+        params.base.tipo = None;
         params.editorial.pose_mode = "仅转画框".to_owned();
         let prompt = build_moss_prompt(&params, &BTreeMap::new(), false);
+        assert!(!prompt.contains_key("editorial"));
         assert!(!prompt.contains_key("pose_control"));
+        assert_eq!(prompt["5"].inputs["text"], "手写纯净提示词");
         assert_eq!(prompt["9"].inputs["positive"], json!(["5", 0]));
         assert_eq!(prompt["9"].inputs["negative"], json!(["6", 0]));
-        assert_eq!(prompt["editorial"].inputs["姿势模式"], "仅转画框");
     }
 
     #[test]
@@ -4680,9 +4662,12 @@ mod anima_tests {
         let mut params = moss_params();
         params.base.seed = 7.0;
         params.base.randomize_seed = false;
+        params.base.positive_prompt = "海报提示词".to_owned();
         params.base.resolution = Some(ResolutionParams::new(RATIO_ULTRAWIDE_H, 1.0, 16));
         params.editorial = MossEditorialParams {
             enabled: true,
+            pose_id: "full_sexy_P001_front".to_owned(),
+            pose_mode: "精准深度".to_owned(),
             ..Default::default()
         };
         let mut draw = DrawTextParams {

@@ -17,7 +17,7 @@ pub const MOSS_EDITORIAL_KEEP_CHARACTER: &str = "保持母题原样";
 pub const MOSS_EDITORIAL_AUTO_COSTUME: &str = "自动（跟随母题）";
 pub const MOSS_EDITORIAL_KEEP_COSTUME: &str = "保持母题原样";
 pub const MOSS_EDITORIAL_DEFAULT_ART_STYLE: &str = "跟随母题（默认）";
-pub const MOSS_EDITORIAL_DEFAULT_OUTPUT_MODE: &str = "MOSS画框JSON";
+pub const MOSS_EDITORIAL_DEFAULT_OUTPUT_MODE: &str = "中文自然语言";
 pub const MOSS_EDITORIAL_OUTPUT_MODES: [&str; 2] = ["MOSS画框JSON", "中文自然语言"];
 pub const MOSS_EDITORIAL_POSE_MODES: [&str; 3] = ["精准深度", "宽松深度", "仅转画框"];
 pub const MOSS_EDITORIAL_DEFAULT_POSE_MODE: &str = "精准深度";
@@ -199,9 +199,14 @@ impl MossEditorialParams {
         *self != before
     }
 
+    /// 是否已选定姿势（不论精准/宽松/仅转画框）。
+    pub fn pose_active(&self) -> bool {
+        !self.pose_id.trim().is_empty()
+    }
+
     /// 是否需要在工作流中插入 `MOSSImageControl` 动作控制节点。
     pub fn uses_pose_control(&self) -> bool {
-        !self.pose_id.trim().is_empty() && self.pose_mode != "仅转画框"
+        self.pose_active() && self.pose_mode != "仅转画框"
     }
 
     pub fn character_is_keep(&self) -> bool {
@@ -710,7 +715,7 @@ mod tests {
         assert_eq!(params.character, "miku");
         assert_eq!(params.motif, MOSS_EDITORIAL_DEFAULT_MOTIF);
         assert_eq!(params.costume, MOSS_EDITORIAL_AUTO_COSTUME);
-        assert_eq!(params.output_mode, "MOSS画框JSON");
+        assert_eq!(params.output_mode, "中文自然语言");
         assert_eq!(params.pose_mode, "精准深度");
         assert_eq!(params.pose_strength, 0.85);
         assert_eq!(params.pose_end_percent, 0.65);
@@ -726,7 +731,7 @@ mod tests {
         params.normalize();
         assert_eq!(params.character, "miku");
         assert_eq!(params.costume, MOSS_EDITORIAL_AUTO_COSTUME);
-        assert_eq!(params.output_mode, "MOSS画框JSON");
+        assert_eq!(params.output_mode, "中文自然语言");
         assert_eq!(params.pose_mode, "精准深度");
         assert_eq!(params.pose_strength, 2.0);
         assert_eq!(params.pose_end_percent, 0.0);
@@ -746,7 +751,7 @@ mod tests {
         let value = serde_json::to_value(&params).unwrap();
         assert_eq!(value["poseId"], "full_sexy_P001_front");
         assert_eq!(value["poseStrength"], 1.25);
-        assert_eq!(value["outputMode"], "MOSS画框JSON");
+        assert_eq!(value["outputMode"], "中文自然语言");
         assert_eq!(value["loraOutfitTriggers"], false);
         let parsed: MossEditorialParams =
             serde_json::from_value(serde_json::json!({"enabled": true})).unwrap();
