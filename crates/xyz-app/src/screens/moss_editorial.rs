@@ -170,6 +170,7 @@ pub struct MossEditorialState {
     pub layout_presets: Vec<LayoutPreset>,
     pub layout_presets_mtime: Option<SystemTime>,
     pub layout_presets_loaded: bool,
+    pub layout_preset_cat: String,
 }
 
 impl Default for MossEditorialState {
@@ -217,6 +218,7 @@ impl Default for MossEditorialState {
             layout_presets: Vec::new(),
             layout_presets_mtime: None,
             layout_presets_loaded: false,
+            layout_preset_cat: String::new(),
         }
     }
 }
@@ -2996,6 +2998,8 @@ struct LayoutPresetChar {
 pub(crate) struct LayoutPreset {
     label: String,
     #[serde(default)]
+    category: String,
+    #[serde(default)]
     nsfw: bool,
     #[serde(default = "default_layout_aspect")]
     suggested_aspect: String,
@@ -3026,6 +3030,31 @@ fn parse_layout_presets(text: &str) -> Vec<LayoutPreset> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// 推导构图模板所属分类：优先使用 JSON 中显式指定的 `category`，否则按标签与 `nsfw` 标志自动归类。
+fn layout_preset_category(p: &LayoutPreset) -> &str {
+    let explicit = p.category.trim();
+    if !explicit.is_empty() {
+        return explicit;
+    }
+    if p.nsfw {
+        if p.label.starts_with("男女") {
+            "男女"
+        } else if p.label.starts_with("女女") {
+            "女女"
+        } else if p.label.starts_with("男男") {
+            "男男"
+        } else {
+            "成人向"
+        }
+    } else if p.label.starts_with("单人") || p.chars.len() == 1 {
+        "单人"
+    } else if p.label.starts_with("三人") || p.chars.len() >= 3 {
+        "三人+"
+    } else {
+        "双人"
+    }
 }
 
 fn load_layout_presets(path: &Path) -> Vec<LayoutPreset> {
@@ -4138,6 +4167,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     let loading = state.moss_tab.editorial.layout_loading;
     let error = state.moss_tab.editorial.layout_error.clone();
     let mut status = state.moss_tab.editorial.layout_status.clone();
+    let mut preset_cat = state.moss_tab.editorial.layout_preset_cat.clone();
 
     // 底图候选：优先深度预览（仅在非旁路模式），其次当前场景母题缩略图
     let bg_tex = if show_bg {
@@ -4692,29 +4722,88 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                             }
                                         });
                                         ui.add_space(6.0);
-                                        for (nsfw_group, group_label) in [
-                                            (false, "构图模板"),
-                                            (true, "NSFW 构图模板（仅限成年角色）"),
-                                        ] {
-                                            let entries: Vec<(usize, &LayoutPreset)> = presets
-                                                .iter()
-                                                .enumerate()
-                                                .filter(|(_, p)| p.nsfw == nsfw_group)
-                                                .collect();
-                                            if entries.is_empty() {
-                                                continue;
+                                        if !presets.is_empty() {
+                                            // 按固定顺序收集出现过的分类 + 各分类数量（支持 JSON 自定义 category）
+                                            let mut cats: Vec<(String, usize)> = Vec::new();
+                                            for p in &presets {
+                                                let cat = layout_preset_category(p);
+                                                if let Some((_, cnt)) =
+                                                    cats.iter_mut().find(|(k, _)| k == cat)
+                                                {
+                                                    *cnt += 1;
+                                                } else {
+                                                    cats.push((cat.to_owned(), 1));
+                                                }
+                                            }
+                                            const ALL_KEY: &str = "__all__";
+                                            const REGULAR_KEY: &str = "常规";
+                                            let regular_cnt =
+                                                presets.iter().filter(|p| !p.nsfw).count();
+                                            // 默认选「常规」（若不存在常规项则选首个分类）
+                                            let valid_cat = preset_cat == ALL_KEY
+                                                || (preset_cat == REGULAR_KEY && regular_cnt > 0)
+                                                || cats.iter().any(|(k, _)| k == &preset_cat);
+                                            if !valid_cat {
+                                                preset_cat = if regular_cnt > 0 {
+                                                    REGULAR_KEY.to_owned()
+                                                } else {
+                                                    cats.first()
+                                                        .map(|(k, _)| k.clone())
+                                                        .unwrap_or_else(|| ALL_KEY.to_owned())
+                                                };
                                             }
                                             ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
                                                 ui.label(
-                                                    RichText::new(group_label)
+                                                    RichText::new("构图模板")
                                                         .font(fonts::bold(10.5))
                                                         .color(theme.muted()),
                                                 )
                                                 .on_hover_text(
-                                                    "模板来自 data/moss_layout_presets.json，可直接编辑该文件增删模板（保存后重新打开面板即生效）",
+                                                    "模板来自 data/moss_layout_presets.json，支持可选 \"category\" 字段自定义分类",
                                                 );
-                                                for (idx, p) in entries {
+                                                if regular_cnt > 0
+                                                    && chip_button(
+                                                        ui,
+                                                        cx,
+                                                        &format!("常规 ({regular_cnt})"),
+                                                        preset_cat == REGULAR_KEY,
+                                                    )
+                                                {
+                                                    preset_cat = REGULAR_KEY.to_owned();
+                                                }
+                                                for (cat, cnt) in &cats {
+                                                    if chip_button(
+                                                        ui,
+                                                        cx,
+                                                        &format!("{cat} ({cnt})"),
+                                                        preset_cat == *cat,
+                                                    ) {
+                                                        preset_cat = cat.clone();
+                                                    }
+                                                }
+                                                if chip_button(
+                                                    ui,
+                                                    cx,
+                                                    &format!("全部 ({})", presets.len()),
+                                                    preset_cat == ALL_KEY,
+                                                ) {
+                                                    preset_cat = ALL_KEY.to_owned();
+                                                }
+                                            });
+                                            ui.add_space(4.0);
+                                            let visible: Vec<(usize, &LayoutPreset)> = presets
+                                                .iter()
+                                                .enumerate()
+                                                .filter(|(_, p)| match preset_cat.as_str() {
+                                                    ALL_KEY => true,
+                                                    REGULAR_KEY => !p.nsfw,
+                                                    other => layout_preset_category(p) == other,
+                                                })
+                                                .collect();
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                                for (idx, p) in visible {
                                                     let hover = if p.nsfw {
                                                         format!(
                                                             "套用成人向「{}」（推荐画幅 {}，自动填入已选角色；请确认角色均为成年人）",
@@ -5219,6 +5308,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     state.moss_tab.editorial.layout_text_tab = text_tab;
     state.moss_tab.editorial.layout_text_query = text_query;
     state.moss_tab.editorial.layout_aspect_override = aspect_override;
+    state.moss_tab.editorial.layout_preset_cat = preset_cat;
     state.moss_tab.editorial.layout_status = status;
 
     if let Some(pidx) = preset_pick {
@@ -5572,5 +5662,20 @@ mod tests {
         editorial.refresh_layout_presets(&dir);
         assert_eq!(editorial.layout_presets.len(), 27);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layout_preset_category_groups_by_explicit_or_prefix() {
+        let presets = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON);
+        assert_eq!(layout_preset_category(&presets[0]), "单人");
+        assert_eq!(layout_preset_category(&presets[2]), "双人");
+        assert_eq!(layout_preset_category(&presets[6]), "三人+");
+        assert_eq!(layout_preset_category(&presets[7]), "男女");
+        assert_eq!(layout_preset_category(&presets[17]), "女女");
+
+        let custom = parse_layout_presets(
+            r#"{"presets":[{"label":"测试","category":"自建分组","chars":[{"caption":"x","bbox":[0,0,1,1]}]}]}"#,
+        );
+        assert_eq!(layout_preset_category(&custom[0]), "自建分组");
     }
 }
