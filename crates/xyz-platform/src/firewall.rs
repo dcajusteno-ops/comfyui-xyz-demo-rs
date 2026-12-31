@@ -7,29 +7,35 @@ use std::time::Duration;
 pub fn try_add_rule(port: u16) {
     thread::spawn(move || {
         let port = port.to_string();
-        let _ = Command::new("netsh")
-            .args([
-                "advfirewall",
-                "firewall",
-                "add",
-                "rule",
-                &format!("name=ComfyUI XYZ Web {port}"),
-                "dir=in",
-                "action=allow",
-                "protocol=TCP",
-                &format!("localport={port}"),
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map(|mut child| {
-                for _ in 0..100 {
-                    if let Ok(Some(_)) = child.try_wait() {
-                        return;
-                    }
-                    thread::sleep(Duration::from_millis(100));
+        let mut cmd = Command::new("netsh");
+        cmd.args([
+            "advfirewall",
+            "firewall",
+            "add",
+            "rule",
+            &format!("name=ComfyUI XYZ Web {port}"),
+            "dir=in",
+            "action=allow",
+            "protocol=TCP",
+            &format!("localport={port}"),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let _ = cmd.spawn().map(|mut child| {
+            for _ in 0..100 {
+                if let Ok(Some(_)) = child.try_wait() {
+                    return;
                 }
-                let _ = child.kill();
-            });
+                thread::sleep(Duration::from_millis(100));
+            }
+            let _ = child.kill();
+        });
     });
 }
