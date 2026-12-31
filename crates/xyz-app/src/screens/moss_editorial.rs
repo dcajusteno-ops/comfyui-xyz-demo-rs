@@ -2812,25 +2812,40 @@ fn text_card(
         overlay_hover |= lock_resp.hovered();
         hit.lock = lock_resp.clicked();
     }
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.text(
-        egui::pos2(rect.left() + 8.0, rect.top() + 15.0),
+    let title_right = if fav.is_some() {
+        rect.right() - 26.0
+    } else {
+        rect.right() - 8.0
+    };
+    let title_rect = Rect::from_min_max(
+        egui::pos2(rect.left() + 10.0, rect.top() + 5.0),
+        egui::pos2(title_right, rect.top() + 26.0),
+    );
+    ui.painter().with_clip_rect(title_rect).text(
+        egui::pos2(title_rect.left(), title_rect.center().y),
         egui::Align2::LEFT_CENTER,
         title,
         fonts::bold(12.0),
         theme.text(),
     );
+    let sub_right = if lock.is_some() {
+        rect.right() - 56.0
+    } else {
+        rect.right() - 10.0
+    };
     let sub_rect = Rect::from_min_max(
-        egui::pos2(rect.left() + 8.0, rect.top() + 26.0),
-        egui::pos2(rect.right() - 6.0, rect.bottom() - 4.0),
+        egui::pos2(rect.left() + 10.0, rect.top() + 28.0),
+        egui::pos2(sub_right, rect.bottom() - 6.0),
     );
-    painter.with_clip_rect(sub_rect).text(
-        egui::pos2(sub_rect.left(), sub_rect.top() + 2.0),
-        egui::Align2::LEFT_TOP,
-        subtitle,
+    let galley = ui.painter().layout(
+        subtitle.to_owned(),
         fonts::regular(10.5),
         theme.muted(),
+        sub_rect.width().max(24.0),
     );
+    ui.painter()
+        .with_clip_rect(sub_rect)
+        .galley(sub_rect.left_top(), galley, theme.muted());
     hit.clicked = resp.clicked() && !overlay_hover && !hit.star && !hit.lock;
     hit
 }
@@ -2852,395 +2867,498 @@ fn chars_tab(
     let mut work = chars.work.clone();
     let mut reload = false;
     let inner_w = ui.available_width();
-    let left_w = 188.0_f32.min((inner_w * 0.27).max(140.0));
-    let right_w = (inner_w - left_w - 10.0).max(220.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        ui.allocate_ui_with_layout(
-            Vec2::new(left_w, body_h),
-            Layout::top_down(Align::LEFT),
-            |ui| {
-                ui.set_width(left_w);
-                ui.set_min_height(body_h);
-                let works_h = (body_h - 4.0).max(160.0);
-                ScrollArea::vertical()
-                    .id_salt("mossed-chars-works")
-                    .max_height(works_h)
-                    .min_scrolled_height(works_h)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.set_width(left_w);
-                        let fav_sel = work == "__fav__";
-                        let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(left_w, 28.0), Sense::click());
-                        if fav_sel {
-                            rounded_rect(ui.painter(), rect, 6, theme.accent_soft(), None);
-                        }
-                        ui.painter().text(
-                            egui::pos2(rect.left() + 8.0, rect.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            format!("★ 收藏  {}", favs.characters.len()),
-                            fonts::regular(12.0),
-                            if fav_sel {
-                                theme.accent()
-                            } else {
-                                theme.text()
-                            },
-                        );
-                        if resp.clicked() {
-                            work = if work == "__fav__" {
-                                String::new()
-                            } else {
-                                "__fav__".to_owned()
-                            };
-                            reload = true;
-                        }
-                        ui.add_space(4.0);
-                        let total_label = if chars.all_total > 0 {
-                            chars.all_total
-                        } else {
-                            chars.total
-                        };
-                        let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(left_w, 26.0), Sense::click());
-                        if work.is_empty() {
-                            rounded_rect(ui.painter(), rect, 6, theme.accent_soft(), None);
-                        }
-                        ui.painter().text(
-                            egui::pos2(rect.left() + 8.0, rect.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            format!("全部作品  {total_label}"),
-                            fonts::regular(12.0),
-                            if work.is_empty() {
-                                theme.accent()
-                            } else {
-                                theme.text()
-                            },
-                        );
-                        if resp.clicked() {
-                            work.clear();
-                            reload = true;
-                        }
-                        ui.add_space(4.0);
-                        let mut works = chars.works.clone();
-                        works.sort_by(|a, b| {
-                            let fa = favs.works.iter().position(|w| w == &a.en);
-                            let fb = favs.works.iter().position(|w| w == &b.en);
-                            match (fa, fb) {
-                                (Some(ia), Some(ib)) => ia.cmp(&ib),
-                                (Some(_), None) => std::cmp::Ordering::Less,
-                                (None, Some(_)) => std::cmp::Ordering::Greater,
-                                (None, None) => b.count.cmp(&a.count),
-                            }
+    let left_w = 196.0_f32.min((inner_w * 0.28).max(150.0));
+    let right_w = (inner_w - left_w - 12.0).max(240.0);
+    ui.allocate_ui_with_layout(
+        Vec2::new(inner_w, body_h),
+        Layout::left_to_right(Align::Min),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            ui.allocate_ui_with_layout(
+                Vec2::new(left_w, body_h),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    egui::Frame::new()
+                        .fill(theme.surface_alt())
+                        .stroke(Stroke::new(1.0, theme.border()))
+                        .corner_radius(8)
+                        .inner_margin(egui::Margin::same(6))
+                        .show(ui, |ui| {
+                            let inner_left_w = (left_w - 14.0).max(120.0);
+                            let works_h = (body_h - 14.0).max(160.0);
+                            ui.set_width(inner_left_w);
+                            ui.set_min_height(works_h);
+                            ScrollArea::vertical()
+                                .id_salt("mossed-chars-works")
+                                .max_height(works_h)
+                                .min_scrolled_height(works_h)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(inner_left_w);
+                                        let fav_sel = work == "__fav__";
+                                        let (rect, resp) = ui.allocate_exact_size(
+                                            Vec2::new(inner_left_w, 28.0),
+                                            Sense::click(),
+                                        );
+                                        if fav_sel {
+                                            rounded_rect(
+                                                ui.painter(),
+                                                rect,
+                                                6,
+                                                theme.accent_soft(),
+                                                None,
+                                            );
+                                        } else if resp.hovered() {
+                                            rounded_rect(
+                                                ui.painter(),
+                                                rect,
+                                                6,
+                                                theme.surface(),
+                                                None,
+                                            );
+                                        }
+                                        ui.painter().text(
+                                            egui::pos2(rect.left() + 8.0, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            format!("★ 收藏  {}", favs.characters.len()),
+                                            fonts::regular(12.0),
+                                            if fav_sel {
+                                                theme.accent()
+                                            } else {
+                                                theme.text()
+                                            },
+                                        );
+                                        if resp.clicked() {
+                                            work = if work == "__fav__" {
+                                                String::new()
+                                            } else {
+                                                "__fav__".to_owned()
+                                            };
+                                            reload = true;
+                                        }
+                                        ui.add_space(3.0);
+                                        let total_label = if chars.all_total > 0 {
+                                            chars.all_total
+                                        } else {
+                                            chars.total
+                                        };
+                                        let (rect, resp) = ui.allocate_exact_size(
+                                            Vec2::new(inner_left_w, 27.0),
+                                            Sense::click(),
+                                        );
+                                        if work.is_empty() {
+                                            rounded_rect(
+                                                ui.painter(),
+                                                rect,
+                                                6,
+                                                theme.accent_soft(),
+                                                None,
+                                            );
+                                        } else if resp.hovered() {
+                                            rounded_rect(
+                                                ui.painter(),
+                                                rect,
+                                                6,
+                                                theme.surface(),
+                                                None,
+                                            );
+                                        }
+                                        ui.painter().text(
+                                            egui::pos2(rect.left() + 8.0, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            format!("全部作品  {total_label}"),
+                                            fonts::bold(12.0),
+                                            if work.is_empty() {
+                                                theme.accent()
+                                            } else {
+                                                theme.text()
+                                            },
+                                        );
+                                        if resp.clicked() {
+                                            work.clear();
+                                            reload = true;
+                                        }
+                                        ui.add_space(4.0);
+                                        let sep_y = ui.cursor().top();
+                                        let sep_rect = ui.available_rect_before_wrap();
+                                        ui.painter().line_segment(
+                                            [
+                                                egui::pos2(sep_rect.left() + 4.0, sep_y),
+                                                egui::pos2(
+                                                    sep_rect.left() + inner_left_w - 4.0,
+                                                    sep_y,
+                                                ),
+                                            ],
+                                            Stroke::new(1.0, theme.border()),
+                                        );
+                                        ui.add_space(5.0);
+                                        let mut works = chars.works.clone();
+                                        works.sort_by(|a, b| {
+                                            let fa = favs.works.iter().position(|w| w == &a.en);
+                                            let fb = favs.works.iter().position(|w| w == &b.en);
+                                            match (fa, fb) {
+                                                (Some(ia), Some(ib)) => ia.cmp(&ib),
+                                                (Some(_), None) => std::cmp::Ordering::Less,
+                                                (None, Some(_)) => std::cmp::Ordering::Greater,
+                                                (None, None) => b.count.cmp(&a.count),
+                                            }
+                                        });
+                                        for item in works {
+                                            let selected = work == item.en;
+                                            let is_fav = favs.works.contains(&item.en);
+                                            let (rect, resp) = ui.allocate_exact_size(
+                                                Vec2::new(inner_left_w, 26.0),
+                                                Sense::click(),
+                                            );
+                                            if selected {
+                                                rounded_rect(
+                                                    ui.painter(),
+                                                    rect,
+                                                    6,
+                                                    theme.accent_soft(),
+                                                    None,
+                                                );
+                                            } else if resp.hovered() {
+                                                rounded_rect(
+                                                    ui.painter(),
+                                                    rect,
+                                                    6,
+                                                    theme.surface(),
+                                                    None,
+                                                );
+                                            }
+                                            let star_rect = Rect::from_min_size(
+                                                egui::pos2(rect.right() - 22.0, rect.top() + 4.0),
+                                                Vec2::splat(18.0),
+                                            );
+                                            ui.painter().text(
+                                                star_rect.center(),
+                                                egui::Align2::CENTER_CENTER,
+                                                "★",
+                                                fonts::regular(11.5),
+                                                if is_fav {
+                                                    theme.accent()
+                                                } else {
+                                                    theme.muted()
+                                                },
+                                            );
+                                            let star_resp = ui.interact(
+                                                star_rect,
+                                                ui.make_persistent_id((
+                                                    "mossed-work-star",
+                                                    &item.en,
+                                                )),
+                                                Sense::click(),
+                                            );
+                                            let label = if item.zh.is_empty() {
+                                                item.en.clone()
+                                            } else {
+                                                item.zh.clone()
+                                            };
+                                            let count_text = item.count.to_string();
+                                            ui.painter().text(
+                                                egui::pos2(rect.right() - 26.0, rect.center().y),
+                                                egui::Align2::RIGHT_CENTER,
+                                                &count_text,
+                                                fonts::regular(10.5),
+                                                theme.muted(),
+                                            );
+                                            let clip = Rect::from_min_max(
+                                                egui::pos2(rect.left() + 6.0, rect.top()),
+                                                egui::pos2(rect.right() - 52.0, rect.bottom()),
+                                            );
+                                            ui.painter().with_clip_rect(clip).text(
+                                                egui::pos2(rect.left() + 8.0, rect.center().y),
+                                                egui::Align2::LEFT_CENTER,
+                                                label,
+                                                fonts::regular(11.5),
+                                                if selected {
+                                                    theme.accent()
+                                                } else {
+                                                    theme.text()
+                                                },
+                                            );
+                                            if star_resp.clicked() {
+                                                actions.toggle_fav = Some((
+                                                    "works".to_owned(),
+                                                    item.en.clone(),
+                                                    !is_fav,
+                                                ));
+                                            } else if resp.clicked() && !star_resp.hovered() {
+                                                work = if work == item.en {
+                                                    String::new()
+                                                } else {
+                                                    item.en.clone()
+                                                };
+                                                if ed.character_pool == "指定作品"
+                                                    && !work.is_empty()
+                                                    && work != "__fav__"
+                                                {
+                                                    ed.character_work = work.clone();
+                                                    actions.changed = true;
+                                                }
+                                                reload = true;
+                                            }
+                                        }
+                                    });
+                                });
                         });
-                        for item in works {
-                            let selected = work == item.en;
-                            let is_fav = favs.works.contains(&item.en);
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::new(left_w, 26.0), Sense::click());
-                            if selected {
-                                rounded_rect(ui.painter(), rect, 6, theme.accent_soft(), None);
-                            } else if resp.hovered() {
-                                rounded_rect(ui.painter(), rect, 6, theme.surface(), None);
-                            }
-                            let star_rect = Rect::from_min_size(
-                                egui::pos2(rect.right() - 22.0, rect.top() + 4.0),
-                                Vec2::splat(18.0),
-                            );
-                            ui.painter().text(
-                                star_rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "★",
-                                fonts::regular(11.5),
-                                if is_fav {
-                                    theme.accent()
-                                } else {
-                                    theme.muted()
-                                },
-                            );
-                            let star_resp = ui.interact(
-                                star_rect,
-                                ui.make_persistent_id(("mossed-work-star", &item.en)),
-                                Sense::click(),
-                            );
-                            let label = if item.zh.is_empty() {
-                                item.en.clone()
-                            } else {
-                                item.zh.clone()
+                },
+            );
+            ui.allocate_ui_with_layout(
+                Vec2::new(right_w, body_h),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_width(right_w);
+                    ui.set_min_height(body_h);
+                    let top_before = ui.cursor().top();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let search_w = (right_w - 205.0).clamp(140.0, 290.0);
+                        let resp = text_input(
+                            ui,
+                            theme,
+                            &mut query,
+                            "搜索角色 / 作品…（全量 2400+）",
+                            search_w,
+                        );
+                        let enter =
+                            resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Secondary,
+                            ButtonSize::Sm,
+                            "搜索",
+                            None,
+                            true,
+                        )
+                        .clicked()
+                            || enter
+                        {
+                            reload = true;
+                        }
+                        let cur_work = if work == "__fav__" {
+                            "★ 收藏".to_owned()
+                        } else if work.is_empty() {
+                            "全部作品".to_owned()
+                        } else {
+                            chars
+                                .works
+                                .iter()
+                                .find(|w| w.en == work)
+                                .map(|w| {
+                                    if w.zh.is_empty() {
+                                        w.en.clone()
+                                    } else {
+                                        w.zh.clone()
+                                    }
+                                })
+                                .unwrap_or_else(|| work.clone())
+                        };
+                        ui.label(
+                            RichText::new(format!("{cur_work} · 共 {} 个", chars.total))
+                                .font(fonts::regular(11.0))
+                                .color(theme.muted()),
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.label(
+                            RichText::new("角色随机池")
+                                .font(fonts::regular(11.0))
+                                .color(theme.muted()),
+                        );
+                        for pool in xyz_core::moss_editorial::MOSS_EDITORIAL_CHARACTER_POOLS {
+                            let active = ed.character_pool == pool;
+                            let label = match pool {
+                                "收藏角色" => "★ 收藏角色",
+                                "指定作品" => "作品内",
+                                other => other,
                             };
-                            let clip = Rect::from_min_max(
-                                egui::pos2(rect.left() + 6.0, rect.top()),
-                                egui::pos2(rect.right() - 26.0, rect.bottom()),
-                            );
-                            ui.painter().with_clip_rect(clip).text(
-                                egui::pos2(rect.left() + 8.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                format!("{label}  {}", item.count),
-                                fonts::regular(11.5),
-                                if selected {
-                                    theme.accent()
+                            if chip_button(ui, cx, label, active) {
+                                ed.character_pool = if active {
+                                    "关闭".to_owned()
                                 } else {
-                                    theme.text()
-                                },
-                            );
-                            if star_resp.clicked() {
-                                actions.toggle_fav =
-                                    Some(("works".to_owned(), item.en.clone(), !is_fav));
-                            } else if resp.clicked() && !star_resp.hovered() {
-                                work = if work == item.en {
-                                    String::new()
-                                } else {
-                                    item.en.clone()
+                                    pool.to_owned()
                                 };
                                 if ed.character_pool == "指定作品"
+                                    && ed.character_work.is_empty()
                                     && !work.is_empty()
                                     && work != "__fav__"
                                 {
                                     ed.character_work = work.clone();
-                                    actions.changed = true;
-                                }
-                                reload = true;
-                            }
-                        }
-                    });
-            },
-        );
-        ui.allocate_ui_with_layout(
-            Vec2::new(right_w, 0.0),
-            Layout::top_down(Align::LEFT),
-            |ui| {
-                ui.set_width(right_w);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let search_w = (right_w - 190.0).clamp(120.0, 260.0);
-                    let resp = text_input(
-                        ui,
-                        theme,
-                        &mut query,
-                        "搜索角色 / 作品…（全量 2400+）",
-                        search_w,
-                    );
-                    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if button_sized(
-                        ui,
-                        cx,
-                        ButtonKind::Secondary,
-                        ButtonSize::Sm,
-                        "搜索",
-                        None,
-                        true,
-                    )
-                    .clicked()
-                        || enter
-                    {
-                        reload = true;
-                    }
-                    let cur_work = if work == "__fav__" {
-                        "★ 收藏".to_owned()
-                    } else if work.is_empty() {
-                        "全部作品".to_owned()
-                    } else {
-                        chars
-                            .works
-                            .iter()
-                            .find(|w| w.en == work)
-                            .map(|w| {
-                                if w.zh.is_empty() {
-                                    w.en.clone()
-                                } else {
-                                    w.zh.clone()
-                                }
-                            })
-                            .unwrap_or_else(|| work.clone())
-                    };
-                    ui.label(
-                        RichText::new(format!("{cur_work}　共 {} 个", chars.total))
-                            .font(fonts::regular(11.0))
-                            .color(theme.muted()),
-                    );
-                });
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.label(
-                        RichText::new("🎲 角色随机池")
-                            .font(fonts::regular(11.0))
-                            .color(theme.muted()),
-                    );
-                    for pool in xyz_core::moss_editorial::MOSS_EDITORIAL_CHARACTER_POOLS {
-                        let active = ed.character_pool == pool;
-                        let label = match pool {
-                            "收藏角色" => "★ 收藏角色",
-                            "指定作品" => "作品内",
-                            other => other,
-                        };
-                        if chip_button(ui, cx, label, active) {
-                            ed.character_pool = if active {
-                                "关闭".to_owned()
-                            } else {
-                                pool.to_owned()
-                            };
-                            if ed.character_pool == "指定作品"
-                                && ed.character_work.is_empty()
-                                && !work.is_empty()
-                                && work != "__fav__"
-                            {
-                                ed.character_work = work.clone();
-                            }
-                            actions.changed = true;
-                        }
-                    }
-                    let hint = if ed.character_pool == "关闭" {
-                        "池：不随机".to_owned()
-                    } else if ed.character_pool == "收藏角色" {
-                        let n = favs.characters.len();
-                        if n > 0 {
-                            format!("池：{n} 人")
-                        } else {
-                            "池：⚠ 空 → 回退全库".to_owned()
-                        }
-                    } else {
-                        chars
-                            .works
-                            .iter()
-                            .find(|w| w.en == ed.character_work)
-                            .map(|w| {
-                                format!(
-                                    "池：{}（{} 人）",
-                                    if w.zh.is_empty() {
-                                        w.en.as_str()
-                                    } else {
-                                        w.zh.as_str()
-                                    },
-                                    w.count
-                                )
-                            })
-                            .unwrap_or_else(|| {
-                                "池：⚠ 未选作品（点左栏作品设定）→ 回退全库".to_owned()
-                            })
-                    };
-                    ui.label(
-                        RichText::new(hint)
-                            .font(fonts::regular(11.0))
-                            .color(theme.muted()),
-                    );
-                });
-                if let Some(err) = &chars.error {
-                    ui.label(
-                        RichText::new(format!("角色加载失败：{err}"))
-                            .font(fonts::regular(11.5))
-                            .color(theme.warning()),
-                    );
-                }
-                ui.add_space(4.0);
-                let gap = 8.0;
-                let cols = (((right_w + gap) / (108.0 + gap)).floor() as usize).clamp(2, 7);
-                let card_w = ((right_w - gap * (cols as f32 - 1.0)) / cols as f32).max(88.0);
-                let items = chars.items.clone();
-                if items.is_empty() && !chars.loading {
-                    muted_label(ui, theme, "没有匹配的角色");
-                }
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
-                    ui.horizontal_wrapped(|ui| {
-                        for c in &items {
-                            let selected = !ed.character_is_keep() && ed.character == c.id;
-                            let fav = favs.characters.contains(&c.id);
-                            let locked = locks.contains_key(&c.id);
-                            let url = moss_thumb_url(&c.thumb);
-                            let title = if c.zh.is_empty() {
-                                c.id.clone()
-                            } else {
-                                c.zh.clone()
-                            };
-                            let work_label = if c.work_zh.is_empty() {
-                                c.work.clone()
-                            } else {
-                                c.work_zh.clone()
-                            };
-                            let subtitle = if c.n_outfits > 0 {
-                                format!("{work_label} · {} 套", c.n_outfits)
-                            } else {
-                                work_label
-                            };
-                            let hit = image_card(
-                                ui,
-                                state,
-                                &ctx,
-                                theme,
-                                ("mossed-char", &c.id),
-                                card_w,
-                                card_w,
-                                url.as_deref(),
-                                &title,
-                                &subtitle,
-                                selected,
-                                Some(fav),
-                                None,
-                                None,
-                                locked,
-                            );
-                            if hit.star {
-                                actions.toggle_fav =
-                                    Some(("characters".to_owned(), c.id.clone(), !fav));
-                            } else if hit.clicked {
-                                actions.select_char = Some(c.clone());
-                                ed.character = c.id.clone();
-                                if !ed.item.starts_with("lib:") {
-                                    ed.item = locks
-                                        .get(&c.id)
-                                        .map(|id| format!("char:{id}"))
-                                        .unwrap_or_default();
                                 }
                                 actions.changed = true;
                             }
                         }
+                        let hint = if ed.character_pool == "关闭" {
+                            "池：不随机".to_owned()
+                        } else if ed.character_pool == "收藏角色" {
+                            let n = favs.characters.len();
+                            if n > 0 {
+                                format!("池：{n} 人")
+                            } else {
+                                "池为空，将回退全库".to_owned()
+                            }
+                        } else {
+                            chars
+                                .works
+                                .iter()
+                                .find(|w| w.en == ed.character_work)
+                                .map(|w| {
+                                    format!(
+                                        "池：{}（{} 人）",
+                                        if w.zh.is_empty() {
+                                            w.en.as_str()
+                                        } else {
+                                            w.zh.as_str()
+                                        },
+                                        w.count
+                                    )
+                                })
+                                .unwrap_or_else(|| "未选作品，点左栏作品设定".to_owned())
+                        };
+                        ui.label(RichText::new(&hint).font(fonts::regular(11.0)).color(
+                            if ed.character_pool != "关闭" && hint.contains("回退") {
+                                theme.warning()
+                            } else {
+                                theme.muted()
+                            },
+                        ));
                     });
-                });
-                ui.add_space(6.0);
-                let total = chars.total.max(0) as usize;
-                let pages = total.div_ceil(72).max(1);
-                let cur_page = chars.offset / 72 + 1;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    if button_sized(
-                        ui,
-                        cx,
-                        ButtonKind::Secondary,
-                        ButtonSize::Sm,
-                        "上一页",
-                        None,
-                        !chars.loading && chars.offset > 0,
-                    )
-                    .clicked()
-                    {
-                        state.load_moss_chars_page(&ctx, chars.offset.saturating_sub(72));
+                    if let Some(err) = &chars.error {
+                        ui.label(
+                            RichText::new(format!("角色加载失败：{err}"))
+                                .font(fonts::regular(11.5))
+                                .color(theme.warning()),
+                        );
                     }
-                    ui.label(
-                        RichText::new(format!("第 {cur_page} / {pages} 页"))
-                            .font(fonts::regular(11.0))
-                            .color(theme.muted()),
-                    );
-                    if button_sized(
-                        ui,
-                        cx,
-                        ButtonKind::Secondary,
-                        ButtonSize::Sm,
-                        "下一页",
-                        None,
-                        !chars.loading && chars.offset + 72 < total,
-                    )
-                    .clicked()
-                    {
-                        state.load_moss_chars_page(&ctx, chars.offset + 72);
-                    }
-                    if chars.loading {
-                        muted_label(ui, theme, "正在加载角色…");
-                    }
-                });
-            },
-        );
-    });
+                    ui.add_space(6.0);
+                    let header_h = (ui.cursor().top() - top_before).max(52.0);
+                    let footer_h = 34.0;
+                    let grid_h = (body_h - header_h - footer_h).max(160.0);
+                    let grid_w = (right_w - 8.0).max(200.0);
+                    let gap = 8.0;
+                    let cols = (((grid_w + gap) / (112.0 + gap)).floor() as usize).clamp(2, 7);
+                    let card_w = ((grid_w - gap * (cols as f32 - 1.0)) / cols as f32).max(90.0);
+                    let items = chars.items.clone();
+                    ScrollArea::vertical()
+                        .id_salt("mossed-chars-grid")
+                        .max_height(grid_h)
+                        .min_scrolled_height(grid_h)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.set_width(grid_w);
+                            if items.is_empty() && !chars.loading {
+                                muted_label(ui, theme, "没有匹配的角色");
+                            }
+                            ui.scope(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+                                ui.horizontal_wrapped(|ui| {
+                                    for c in &items {
+                                        let selected =
+                                            !ed.character_is_keep() && ed.character == c.id;
+                                        let fav = favs.characters.contains(&c.id);
+                                        let locked = locks.contains_key(&c.id);
+                                        let url = moss_thumb_url(&c.thumb);
+                                        let title = if c.zh.is_empty() {
+                                            c.id.clone()
+                                        } else {
+                                            c.zh.clone()
+                                        };
+                                        let work_label = if c.work_zh.is_empty() {
+                                            c.work.clone()
+                                        } else {
+                                            c.work_zh.clone()
+                                        };
+                                        let subtitle = if c.n_outfits > 0 {
+                                            format!("{work_label} · {} 套", c.n_outfits)
+                                        } else {
+                                            work_label
+                                        };
+                                        let hit = image_card(
+                                            ui,
+                                            state,
+                                            &ctx,
+                                            theme,
+                                            ("mossed-char", &c.id),
+                                            card_w,
+                                            card_w,
+                                            url.as_deref(),
+                                            &title,
+                                            &subtitle,
+                                            selected,
+                                            Some(fav),
+                                            None,
+                                            None,
+                                            locked,
+                                        );
+                                        if hit.star {
+                                            actions.toggle_fav =
+                                                Some(("characters".to_owned(), c.id.clone(), !fav));
+                                        } else if hit.clicked {
+                                            actions.select_char = Some(c.clone());
+                                            ed.character = c.id.clone();
+                                            if !ed.item.starts_with("lib:") {
+                                                ed.item = locks
+                                                    .get(&c.id)
+                                                    .map(|id| format!("char:{id}"))
+                                                    .unwrap_or_default();
+                                            }
+                                            actions.changed = true;
+                                        }
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(6.0);
+                    let total = chars.total.max(0) as usize;
+                    let pages = total.div_ceil(72).max(1);
+                    let cur_page = chars.offset / 72 + 1;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Secondary,
+                            ButtonSize::Sm,
+                            "上一页",
+                            None,
+                            !chars.loading && chars.offset > 0,
+                        )
+                        .clicked()
+                        {
+                            state.load_moss_chars_page(&ctx, chars.offset.saturating_sub(72));
+                        }
+                        ui.label(
+                            RichText::new(format!("第 {cur_page} / {pages} 页"))
+                                .font(fonts::regular(11.0))
+                                .color(theme.muted()),
+                        );
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Secondary,
+                            ButtonSize::Sm,
+                            "下一页",
+                            None,
+                            !chars.loading && chars.offset + 72 < total,
+                        )
+                        .clicked()
+                        {
+                            state.load_moss_chars_page(&ctx, chars.offset + 72);
+                        }
+                        if chars.loading {
+                            muted_label(ui, theme, "正在加载角色…");
+                        }
+                    });
+                },
+            );
+        },
+    );
     if reload {
         state.moss_tab.editorial.chars.query = query;
         state.moss_tab.editorial.chars.work = work;
@@ -3332,7 +3450,7 @@ fn outfits_tab(
                     theme,
                     "mossed-tpl-auto",
                     card_w,
-                    66.0,
+                    80.0,
                     MOSS_EDITORIAL_AUTO_COSTUME,
                     "按角色推荐顺序随机挑一套。",
                     ed.costume == MOSS_EDITORIAL_AUTO_COSTUME,
@@ -3348,7 +3466,7 @@ fn outfits_tab(
                     theme,
                     "mossed-tpl-keep",
                     card_w,
-                    66.0,
+                    80.0,
                     MOSS_EDITORIAL_KEEP_COSTUME,
                     "不换装，保持母题原样。",
                     ed.costume == MOSS_EDITORIAL_KEEP_COSTUME,
@@ -3381,7 +3499,7 @@ fn outfits_tab(
                     theme,
                     ("mossed-tpl", &template.id),
                     card_w,
-                    66.0,
+                    80.0,
                     &title,
                     &template.desc,
                     ed.costume == template.id,
@@ -3624,7 +3742,7 @@ fn outfits_tab(
                     theme,
                     ("mossed-lib-outfit", &outfit.id),
                     card_w,
-                    70.0,
+                    80.0,
                     &title,
                     &tags,
                     ed.item == id,
@@ -3799,7 +3917,7 @@ fn motifs_tab(
                         cx,
                         ButtonKind::Secondary,
                         ButtonSize::Sm,
-                        &format!("↪ 切回场景母题（{cur_name}）"),
+                        &format!("切回场景母题（{cur_name}）"),
                         None,
                         true,
                     )
@@ -3895,9 +4013,9 @@ fn motifs_tab(
             ui,
             cx,
             if filter.multi {
-                "☑ 多选分类"
+                "多选分类：开"
             } else {
-                "☐ 多选分类"
+                "多选分类"
             },
             filter.multi,
         ) {
@@ -3930,7 +4048,7 @@ fn motifs_tab(
             || !filter.aspect.is_empty()
             || !filter.ref_mode.is_empty()
             || filter.fav_only;
-        if has_filters && chip_button(ui, cx, "✕ 清除筛选", false) {
+        if has_filters && chip_button(ui, cx, "清除筛选", false) {
             filter.q.clear();
             filter.tags.clear();
             filter.genres.clear();
@@ -4044,7 +4162,7 @@ fn motifs_tab(
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.label(
-            RichText::new("🎲 场景随机池")
+            RichText::new("场景随机池")
                 .font(fonts::regular(11.0))
                 .color(theme.muted()),
         );
@@ -4052,7 +4170,7 @@ fn motifs_tab(
             let active = ed.scene_pool == pool;
             let label = match pool {
                 "收藏场景" => format!("★ 收藏场景（{}）", favs.motifs.len()),
-                "勾选场景" => format!("☑ 勾选场景 {}", picks.len()),
+                "勾选场景" => format!("勾选场景 {}", picks.len()),
                 other => other.to_owned(),
             };
             if chip_button(ui, cx, &label, active) {
@@ -4072,11 +4190,11 @@ fn motifs_tab(
                 .font(fonts::regular(11.0))
                 .color(theme.border()),
         );
-        if chip_button(ui, cx, "☑ 全选当前", false) && !filtered.is_empty() {
+        if chip_button(ui, cx, "全选当前", false) && !filtered.is_empty() {
             let ids: Vec<String> = filtered.iter().map(|m| m.id.clone()).collect();
             actions.pick_body = Some(json!({ "add": ids }));
         }
-        if chip_button(ui, cx, "⇄ 反选", false) && !filtered.is_empty() {
+        if chip_button(ui, cx, "反选", false) && !filtered.is_empty() {
             let ids: Vec<String> = filtered.iter().map(|m| m.id.clone()).collect();
             let add: Vec<String> = ids
                 .iter()
@@ -4090,27 +4208,29 @@ fn motifs_tab(
                 .collect();
             actions.pick_body = Some(json!({ "add": add, "remove": remove }));
         }
-        if !picks.is_empty() && chip_button(ui, cx, "✕ 清空勾选", false) {
+        if !picks.is_empty() && chip_button(ui, cx, "清空勾选", false) {
             actions.pick_body = Some(json!({ "clear": true }));
         }
         let hint = if ed.scene_pool == "关闭" {
             "池：不随机".to_owned()
         } else if ed.scene_pool == "收藏场景" {
             if favs.motifs.is_empty() {
-                "池：⚠ 空 → 回退全库".to_owned()
+                "池为空，将回退全库".to_owned()
             } else {
                 format!("池：{} 条", favs.motifs.len())
             }
         } else if picks.is_empty() {
-            "池：⚠ 空 → 回退全库".to_owned()
+            "池为空，将回退全库".to_owned()
         } else {
             format!("池：{} 条", picks.len())
         };
-        ui.label(
-            RichText::new(hint)
-                .font(fonts::regular(11.0))
-                .color(theme.muted()),
-        );
+        ui.label(RichText::new(&hint).font(fonts::regular(11.0)).color(
+            if ed.scene_pool != "关闭" && hint.contains("回退") {
+                theme.warning()
+            } else {
+                theme.muted()
+            },
+        ));
     });
     ui.add_space(4.0);
     state.moss_tab.editorial.motif_fav_only = filter.fav_only;
@@ -4223,7 +4343,7 @@ fn pose_tab(
                 cx,
                 ButtonKind::Secondary,
                 ButtonSize::Sm,
-                "↪ 切回场景母题（记住姿势）",
+                "切回场景母题（记住姿势）",
                 None,
                 true,
             )
@@ -4243,7 +4363,7 @@ fn pose_tab(
                 cx,
                 ButtonKind::Secondary,
                 ButtonSize::Sm,
-                &format!("↪ 恢复上次姿势（{last}）"),
+                &format!("恢复上次姿势（{last}）"),
                 None,
                 true,
             )
@@ -4289,47 +4409,51 @@ fn pose_tab(
         .font(fonts::regular(10.5))
         .color(theme.muted()),
     );
-    let mut strength = ed.pose_strength;
-    if f64_slider(ui, theme, &mut strength, 0.0..=2.0, 260.0) {
-        ed.pose_strength = ((strength / 0.05).round() * 0.05).clamp(0.0, 2.0);
-        actions.changed = true;
-    }
-    ui.label(
-        RichText::new(format!(
-            "姿势控制强度：{:.2}（0 = 关闭，1.0 = 训练强度，范围 0–2）",
-            ed.pose_strength
-        ))
-        .font(fonts::regular(10.5))
-        .color(theme.muted()),
-    );
-    let mut end_percent = ed.pose_end_percent;
-    if f64_slider(ui, theme, &mut end_percent, 0.0..=1.0, 260.0) {
-        ed.pose_end_percent = (end_percent.clamp(0.0, 1.0) * 1000.0).round() / 1000.0;
-        actions.changed = true;
-    }
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+    card_frame(theme).show(ui, |ui| {
+        ui.set_width(ui.available_width());
         ui.label(
             RichText::new(format!(
-                "结束步占比（end_percent）：{:.2}（默认 0.65）",
-                ed.pose_end_percent
+                "姿势控制强度：{:.2}（0 = 关闭，1.0 = 训练强度，范围 0–2）",
+                ed.pose_strength
             ))
-            .font(fonts::regular(10.5))
-            .color(theme.muted()),
+            .font(fonts::regular(11.0))
+            .color(theme.text()),
         );
-        if ed.pose_mode == "宽松深度"
-            && button_sized(
-                ui,
-                cx,
-                ButtonKind::Secondary,
-                ButtonSize::Sm,
-                "设为 0.30",
-                None,
-                true,
-            )
-            .clicked()
-        {
-            ed.pose_end_percent = 0.30;
+        let mut strength = ed.pose_strength;
+        if f64_slider(ui, theme, &mut strength, 0.0..=2.0, 260.0) {
+            ed.pose_strength = ((strength / 0.05).round() * 0.05).clamp(0.0, 2.0);
+            actions.changed = true;
+        }
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(
+                RichText::new(format!(
+                    "结束步占比（end_percent）：{:.2}（默认 0.65）",
+                    ed.pose_end_percent
+                ))
+                .font(fonts::regular(11.0))
+                .color(theme.text()),
+            );
+            if ed.pose_mode == "宽松深度"
+                && button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    "设为 0.30",
+                    None,
+                    true,
+                )
+                .clicked()
+            {
+                ed.pose_end_percent = 0.30;
+                actions.changed = true;
+            }
+        });
+        let mut end_percent = ed.pose_end_percent;
+        if f64_slider(ui, theme, &mut end_percent, 0.0..=1.0, 260.0) {
+            ed.pose_end_percent = (end_percent.clamp(0.0, 1.0) * 1000.0).round() / 1000.0;
             actions.changed = true;
         }
     });
@@ -4747,16 +4871,23 @@ fn layout_stage(
                 );
                 if !item.caption.is_empty() {
                     let cap_rect = Rect::from_min_max(
-                        egui::pos2(rect.left() + 4.0, rect.top() + 20.0),
-                        egui::pos2(rect.right() - 4.0, rect.bottom() - 4.0),
+                        egui::pos2(rect.left() + 5.0, rect.top() + 21.0),
+                        egui::pos2(rect.right() - 5.0, rect.bottom() - 5.0),
                     );
-                    ui.painter().with_clip_rect(cap_rect).text(
-                        cap_rect.left_top(),
-                        egui::Align2::LEFT_TOP,
-                        &item.caption,
-                        fonts::regular(10.0),
-                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
-                    );
+                    if cap_rect.width() > 16.0 && cap_rect.height() > 12.0 {
+                        let cap_color = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235);
+                        let galley = ui.painter().layout(
+                            item.caption.clone(),
+                            fonts::regular(10.0),
+                            cap_color,
+                            cap_rect.width(),
+                        );
+                        ui.painter().with_clip_rect(cap_rect).galley(
+                            cap_rect.left_top(),
+                            galley,
+                            cap_color,
+                        );
+                    }
                 }
                 let handle = Rect::from_min_size(
                     egui::pos2(rect.right() - 8.0, rect.bottom() - 8.0),
@@ -5034,17 +5165,25 @@ fn layout_tab(
         format!("深度图生效中（母题已让路 · {}）", ed.pose_id)
     } else if dirty {
         if saved_key.as_deref().is_some_and(|key| key != ctx_key) {
-            "⚠ 角色 / 母题已变，可点「重新融合」".to_owned()
+            "角色 / 母题已变，建议点「重新融合」".to_owned()
         } else {
-            "✎ 已手动编辑（生成时使用自定义画框）".to_owned()
+            "已手动编辑（生成时使用自定义画框）".to_owned()
         }
     } else {
-        "✓ 已自动融合".to_owned()
+        "已自动融合".to_owned()
     };
     ui.label(
         RichText::new(status)
             .font(fonts::regular(11.0))
-            .color(if dirty { theme.accent() } else { theme.muted() }),
+            .color(if dirty {
+                if saved_key.as_deref().is_some_and(|key| key != ctx_key) {
+                    theme.warning()
+                } else {
+                    theme.accent()
+                }
+            } else {
+                theme.muted()
+            }),
     );
     ui.add_space(4.0);
     let inner_w = ui.available_width();
@@ -5054,203 +5193,207 @@ fn layout_tab(
     let content_h = (body_h - 90.0).max(200.0);
     let mut drag = state.moss_tab.editorial.layout_drag;
     let mut stage_changed = false;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        ui.allocate_ui_with_layout(
-            Vec2::new(stage_col_w, content_h),
-            Layout::top_down(Align::LEFT),
-            |ui| {
-                ui.set_width(stage_col_w);
-                stage_changed = layout_stage(
-                    ui,
-                    state,
-                    theme,
-                    l,
-                    ed,
-                    &aspect,
-                    &mut selected,
-                    show_bg,
-                    &mut drag,
-                    stage_col_w,
-                    content_h,
-                    canvas_w,
-                    canvas_h,
-                    manifest_motif.as_ref().map(|m| m.thumb.as_str()),
-                );
-            },
-        );
-        ui.allocate_ui_with_layout(
-            Vec2::new(edit_w, content_h),
-            Layout::top_down(Align::LEFT),
-            |ui| {
-                ui.set_width(edit_w);
-                ScrollArea::vertical()
-                    .id_salt("mossed-layout-editor")
-                    .max_height(content_h)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.set_width(edit_w);
-                        ui.label(
-                            RichText::new("全局场景与光影描述（summary.caption）")
-                                .font(fonts::bold(12.0))
-                                .color(theme.text()),
-                        );
-                        if text_area(ui, theme, &mut l.summary, "可自由修改中文", 3, edit_w)
-                            .changed()
-                        {
-                            mark_dirty = true;
-                        }
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new(format!(
-                                "画框图层（共 {} 个，点击选中编辑）",
-                                l.items.len()
-                            ))
-                            .font(fonts::bold(12.0))
-                            .color(theme.text()),
-                        );
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            for (idx, item) in l.items.iter().enumerate() {
-                                let mut label =
-                                    format!("#{} {}", idx + 1, layout_label_zh(&item.label));
-                                if item.label == "text" && !item.text.is_empty() {
-                                    label.push_str(&format!("「{}」", item.text));
-                                }
-                                if chip_button(ui, cx, &label, idx == selected) {
-                                    selected = idx;
-                                }
-                            }
-                        });
-                        ui.add_space(6.0);
-                        if let Some(item) = l.items.get_mut(selected) {
-                            let mut item_label = item.label.clone();
-                            let opts = vec![
-                                ("character".to_owned(), "character（人物与服装）".to_owned()),
-                                ("object".to_owned(), "object（物体与背景）".to_owned()),
-                                ("text".to_owned(), "text（精准画面文字）".to_owned()),
-                            ];
-                            if combo_labeled(
-                                ui,
-                                theme,
-                                "mossed-layout-item-label",
-                                &mut item_label,
-                                &opts,
-                                edit_w.min(240.0),
-                            ) {
-                                item.label = item_label;
-                                if item.label == "text" && item.text.is_empty() {
-                                    item.text = "自定义标题".to_owned();
-                                }
-                                mark_dirty = true;
-                            }
-                            if item.label == "text" {
-                                ui.label(
-                                    RichText::new("画面精准渲染文字（text）")
-                                        .font(fonts::regular(10.5))
-                                        .color(theme.muted()),
-                                );
-                                if text_input(
-                                    ui,
-                                    theme,
-                                    &mut item.text,
-                                    "输入要在画框内精准呈现的中文或英文文字",
-                                    edit_w,
-                                )
-                                .changed()
-                                {
-                                    mark_dirty = true;
-                                }
-                            }
+    ui.allocate_ui_with_layout(
+        Vec2::new(inner_w, content_h),
+        Layout::left_to_right(Align::Min),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.allocate_ui_with_layout(
+                Vec2::new(stage_col_w, content_h),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_width(stage_col_w);
+                    stage_changed = layout_stage(
+                        ui,
+                        state,
+                        theme,
+                        l,
+                        ed,
+                        &aspect,
+                        &mut selected,
+                        show_bg,
+                        &mut drag,
+                        stage_col_w,
+                        content_h,
+                        canvas_w,
+                        canvas_h,
+                        manifest_motif.as_ref().map(|m| m.thumb.as_str()),
+                    );
+                },
+            );
+            ui.allocate_ui_with_layout(
+                Vec2::new(edit_w, content_h),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_width(edit_w);
+                    ScrollArea::vertical()
+                        .id_salt("mossed-layout-editor")
+                        .max_height(content_h)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.set_width(edit_w);
                             ui.label(
-                                RichText::new("区域中文内容描述（人物名与作品 IP 可保留英文）")
-                                    .font(fonts::regular(10.5))
-                                    .color(theme.muted()),
+                                RichText::new("全局场景与光影描述（summary.caption）")
+                                    .font(fonts::bold(12.0))
+                                    .color(theme.text()),
                             );
-                            if text_area(ui, theme, &mut item.caption, "区域描述", 3, edit_w)
+                            if text_area(ui, theme, &mut l.summary, "可自由修改中文", 3, edit_w)
                                 .changed()
                             {
                                 mark_dirty = true;
                             }
-                            let mut pct = [
-                                (item.bbox[0] * 100.0).round() as i64,
-                                (item.bbox[1] * 100.0).round() as i64,
-                                (item.bbox[2] * 100.0).round() as i64,
-                                (item.bbox[3] * 100.0).round() as i64,
-                            ];
-                            let coord_w = ((edit_w - 12.0) / 2.0).clamp(60.0, 110.0);
-                            let mut coord_changed = false;
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                field(ui, theme, "上边 Y1 (%)", |ui| {
-                                    if number_input(ui, theme, &mut pct[0], 0..=100, coord_w)
-                                        .changed()
-                                    {
-                                        coord_changed = true;
-                                    }
-                                });
-                                field(ui, theme, "左边 X1 (%)", |ui| {
-                                    if number_input(ui, theme, &mut pct[1], 0..=100, coord_w)
-                                        .changed()
-                                    {
-                                        coord_changed = true;
-                                    }
-                                });
-                            });
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                field(ui, theme, "下边 Y2 (%)", |ui| {
-                                    if number_input(ui, theme, &mut pct[2], 0..=100, coord_w)
-                                        .changed()
-                                    {
-                                        coord_changed = true;
-                                    }
-                                });
-                                field(ui, theme, "右边 X2 (%)", |ui| {
-                                    if number_input(ui, theme, &mut pct[3], 0..=100, coord_w)
-                                        .changed()
-                                    {
-                                        coord_changed = true;
-                                    }
-                                });
-                            });
-                            if coord_changed {
-                                let mut y1 = pct[0] as f64 / 100.0;
-                                let mut x1 = pct[1] as f64 / 100.0;
-                                let mut y2 = pct[2] as f64 / 100.0;
-                                let mut x2 = pct[3] as f64 / 100.0;
-                                y1 = y1.clamp(0.0, 1.0);
-                                x1 = x1.clamp(0.0, 1.0);
-                                y2 = y2.clamp(0.0, 1.0);
-                                x2 = x2.clamp(0.0, 1.0);
-                                if y2 < y1 + 0.04 {
-                                    y2 = (y1 + 0.04).min(1.0);
-                                    if y2 < y1 + 0.04 {
-                                        y1 = (y2 - 0.04).max(0.0);
-                                    }
-                                }
-                                if x2 < x1 + 0.04 {
-                                    x2 = (x1 + 0.04).min(1.0);
-                                    if x2 < x1 + 0.04 {
-                                        x1 = (x2 - 0.04).max(0.0);
-                                    }
-                                }
-                                item.bbox = [y1, x1, y2, x2];
-                                mark_dirty = true;
-                            }
-                        }
-                        ui.add_space(6.0);
-                        if !layout_local.log.is_empty() {
-                            muted_label(
-                                ui,
-                                theme,
-                                &format!("融合日志：{}", layout_local.log.join(" · ")),
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(format!(
+                                    "画框图层（共 {} 个，点击选中编辑）",
+                                    l.items.len()
+                                ))
+                                .font(fonts::bold(12.0))
+                                .color(theme.text()),
                             );
-                        }
-                    });
-            },
-        );
-    });
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                for (idx, item) in l.items.iter().enumerate() {
+                                    let mut label =
+                                        format!("#{} {}", idx + 1, layout_label_zh(&item.label));
+                                    if item.label == "text" && !item.text.is_empty() {
+                                        label.push_str(&format!("「{}」", item.text));
+                                    }
+                                    if chip_button(ui, cx, &label, idx == selected) {
+                                        selected = idx;
+                                    }
+                                }
+                            });
+                            ui.add_space(6.0);
+                            if let Some(item) = l.items.get_mut(selected) {
+                                let mut item_label = item.label.clone();
+                                let opts = vec![
+                                    ("character".to_owned(), "character（人物与服装）".to_owned()),
+                                    ("object".to_owned(), "object（物体与背景）".to_owned()),
+                                    ("text".to_owned(), "text（精准画面文字）".to_owned()),
+                                ];
+                                if combo_labeled(
+                                    ui,
+                                    theme,
+                                    "mossed-layout-item-label",
+                                    &mut item_label,
+                                    &opts,
+                                    edit_w.min(240.0),
+                                ) {
+                                    item.label = item_label;
+                                    if item.label == "text" && item.text.is_empty() {
+                                        item.text = "自定义标题".to_owned();
+                                    }
+                                    mark_dirty = true;
+                                }
+                                if item.label == "text" {
+                                    ui.label(
+                                        RichText::new("画面精准渲染文字（text）")
+                                            .font(fonts::regular(10.5))
+                                            .color(theme.muted()),
+                                    );
+                                    if text_input(
+                                        ui,
+                                        theme,
+                                        &mut item.text,
+                                        "输入要在画框内精准呈现的中文或英文文字",
+                                        edit_w,
+                                    )
+                                    .changed()
+                                    {
+                                        mark_dirty = true;
+                                    }
+                                }
+                                ui.label(
+                                    RichText::new("区域中文内容描述（人物名与作品 IP 可保留英文）")
+                                        .font(fonts::regular(10.5))
+                                        .color(theme.muted()),
+                                );
+                                if text_area(ui, theme, &mut item.caption, "区域描述", 3, edit_w)
+                                    .changed()
+                                {
+                                    mark_dirty = true;
+                                }
+                                let mut pct = [
+                                    (item.bbox[0] * 100.0).round() as i64,
+                                    (item.bbox[1] * 100.0).round() as i64,
+                                    (item.bbox[2] * 100.0).round() as i64,
+                                    (item.bbox[3] * 100.0).round() as i64,
+                                ];
+                                let coord_w = ((edit_w - 12.0) / 2.0).clamp(60.0, 110.0);
+                                let mut coord_changed = false;
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    field(ui, theme, "上边 Y1 (%)", |ui| {
+                                        if number_input(ui, theme, &mut pct[0], 0..=100, coord_w)
+                                            .changed()
+                                        {
+                                            coord_changed = true;
+                                        }
+                                    });
+                                    field(ui, theme, "左边 X1 (%)", |ui| {
+                                        if number_input(ui, theme, &mut pct[1], 0..=100, coord_w)
+                                            .changed()
+                                        {
+                                            coord_changed = true;
+                                        }
+                                    });
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    field(ui, theme, "下边 Y2 (%)", |ui| {
+                                        if number_input(ui, theme, &mut pct[2], 0..=100, coord_w)
+                                            .changed()
+                                        {
+                                            coord_changed = true;
+                                        }
+                                    });
+                                    field(ui, theme, "右边 X2 (%)", |ui| {
+                                        if number_input(ui, theme, &mut pct[3], 0..=100, coord_w)
+                                            .changed()
+                                        {
+                                            coord_changed = true;
+                                        }
+                                    });
+                                });
+                                if coord_changed {
+                                    let mut y1 = pct[0] as f64 / 100.0;
+                                    let mut x1 = pct[1] as f64 / 100.0;
+                                    let mut y2 = pct[2] as f64 / 100.0;
+                                    let mut x2 = pct[3] as f64 / 100.0;
+                                    y1 = y1.clamp(0.0, 1.0);
+                                    x1 = x1.clamp(0.0, 1.0);
+                                    y2 = y2.clamp(0.0, 1.0);
+                                    x2 = x2.clamp(0.0, 1.0);
+                                    if y2 < y1 + 0.04 {
+                                        y2 = (y1 + 0.04).min(1.0);
+                                        if y2 < y1 + 0.04 {
+                                            y1 = (y2 - 0.04).max(0.0);
+                                        }
+                                    }
+                                    if x2 < x1 + 0.04 {
+                                        x2 = (x1 + 0.04).min(1.0);
+                                        if x2 < x1 + 0.04 {
+                                            x1 = (x2 - 0.04).max(0.0);
+                                        }
+                                    }
+                                    item.bbox = [y1, x1, y2, x2];
+                                    mark_dirty = true;
+                                }
+                            }
+                            ui.add_space(6.0);
+                            if !layout_local.log.is_empty() {
+                                muted_label(
+                                    ui,
+                                    theme,
+                                    &format!("融合日志：{}", layout_local.log.join(" · ")),
+                                );
+                            }
+                        });
+                },
+            );
+        },
+    );
     state.moss_tab.editorial.layout_drag = drag;
     layout_local.selected = selected;
     layout_local.layout = lay;
@@ -5288,28 +5431,30 @@ fn preview_column(
         apply_preview_overrides(&build.text, &ed.override_prompt, &ed.trigger_input)
     };
     let preview_w = ui.available_width();
-    let scroll_h = (body_h - 46.0).max(120.0);
-    ScrollArea::vertical()
-        .id_salt("mossed-preview-scroll")
-        .max_height(scroll_h)
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_width(preview_w);
-            card_frame(theme).show(ui, |ui| {
-                ui.set_width(preview_w - 28.0);
+    card_frame(theme).show(ui, |ui| {
+        let inner_w = (preview_w - 28.0).max(160.0);
+        let scroll_h = (body_h - 62.0).max(140.0);
+        ui.set_width(inner_w);
+        ui.set_min_height((body_h - 22.0).max(160.0));
+        ScrollArea::vertical()
+            .id_salt("mossed-preview-scroll")
+            .max_height(scroll_h)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_width(inner_w);
                 if ed.character_is_keep() {
                     ui.label(
                         RichText::new("保持母题原样")
-                            .font(fonts::bold(12.0))
+                            .font(fonts::bold(12.5))
                             .color(theme.text()),
                     );
                     muted_label(ui, theme, "不替换角色，保留母题原人物。");
                 } else if let Some(detail) = &char_detail {
                     if detail.id == ed.character.trim() {
                         ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.spacing_mut().item_spacing.x = 10.0;
                             let (img_rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
+                                ui.allocate_exact_size(Vec2::splat(58.0), Sense::hover());
                             if let Some(url) = moss_thumb_url(&detail.thumb) {
                                 state.ensure_image(&ctx, &url);
                                 let tex_id = state.textures.get(&url).map(|h| h.id());
@@ -5350,7 +5495,7 @@ fn preview_column(
                                     } else {
                                         &detail.zh
                                     })
-                                    .font(fonts::bold(12.5))
+                                    .font(fonts::bold(13.0))
                                     .color(theme.text()),
                                 );
                                 ui.label(
@@ -5359,42 +5504,48 @@ fn preview_column(
                                     } else {
                                         &detail.work_zh
                                     })
-                                    .font(fonts::regular(10.5))
+                                    .font(fonts::regular(11.0))
                                     .color(theme.muted()),
                                 );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} · {} 套官方服装",
-                                        detail.id, detail.n_outfits
-                                    ))
-                                    .font(fonts::regular(10.0))
-                                    .color(theme.muted()),
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} · {} 套",
+                                            detail.id, detail.n_outfits
+                                        ))
+                                        .font(fonts::regular(10.0))
+                                        .color(theme.muted()),
+                                    );
+                                    let is_fav = favs.characters.contains(&detail.id);
+                                    if button_sized(
+                                        ui,
+                                        cx,
+                                        if is_fav {
+                                            ButtonKind::Primary
+                                        } else {
+                                            ButtonKind::Secondary
+                                        },
+                                        ButtonSize::Sm,
+                                        if is_fav {
+                                            "★ 已收藏"
+                                        } else {
+                                            "☆ 收藏"
+                                        },
+                                        None,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        actions.toggle_fav = Some((
+                                            "characters".to_owned(),
+                                            detail.id.clone(),
+                                            !is_fav,
+                                        ));
+                                    }
+                                });
                             });
                         });
-                        let is_fav = favs.characters.contains(&detail.id);
-                        if button_sized(
-                            ui,
-                            cx,
-                            if is_fav {
-                                ButtonKind::Primary
-                            } else {
-                                ButtonKind::Secondary
-                            },
-                            ButtonSize::Sm,
-                            if is_fav {
-                                "★ 已收藏"
-                            } else {
-                                "☆ 收藏角色"
-                            },
-                            None,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            actions.toggle_fav =
-                                Some(("characters".to_owned(), detail.id.clone(), !is_fav));
-                        }
                         if locks.contains_key(&detail.id) {
                             ui.label(
                                 RichText::new(format!("官方服装已锁定：{}", locks[&detail.id]))
@@ -5424,267 +5575,146 @@ fn preview_column(
                             .color(theme.text()),
                     );
                 }
-            });
-            if !ed.character_is_keep() {
-                if let Some(outfits) = &outfits {
-                    if !outfits.character.is_empty() {
-                        let char_id = ed.character.trim().to_owned();
-                        let mut selected = locks.get(&char_id).cloned().unwrap_or_default();
-                        let mut opts = vec![("".to_owned(), "不套用".to_owned())];
-                        for o in &outfits.character {
-                            let label = if o.zh.is_empty() {
-                                o.id.clone()
-                            } else {
-                                o.zh.clone()
-                            };
-                            opts.push((o.id.clone(), label));
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.label(
-                                RichText::new("官方服装锁定")
-                                    .font(fonts::regular(11.0))
-                                    .color(theme.muted()),
-                            );
-                            let w = (preview_w - 12.0).min(220.0);
-                            if combo_labeled(
-                                ui,
-                                theme,
-                                "mossed-lock-outfit",
-                                &mut selected,
-                                &opts,
-                                w,
-                            ) {
-                                actions.lock_outfit = Some((char_id.clone(), selected));
+                if !ed.character_is_keep() {
+                    if let Some(outfits) = &outfits {
+                        if !outfits.character.is_empty() {
+                            let char_id = ed.character.trim().to_owned();
+                            let mut selected = locks.get(&char_id).cloned().unwrap_or_default();
+                            let mut opts = vec![("".to_owned(), "不套用".to_owned())];
+                            for o in &outfits.character {
+                                let label = if o.zh.is_empty() {
+                                    o.id.clone()
+                                } else {
+                                    o.zh.clone()
+                                };
+                                opts.push((o.id.clone(), label));
                             }
-                        });
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(
+                                    RichText::new("官方服装锁定")
+                                        .font(fonts::regular(11.0))
+                                        .color(theme.muted()),
+                                );
+                                let w = (preview_w - 12.0).min(220.0);
+                                if combo_labeled(
+                                    ui,
+                                    theme,
+                                    "mossed-lock-outfit",
+                                    &mut selected,
+                                    &opts,
+                                    w,
+                                ) {
+                                    actions.lock_outfit = Some((char_id.clone(), selected));
+                                }
+                            });
+                        }
                     }
                 }
-            }
-            ui.add_space(4.0);
-            let costume_line = if ed.costume == MOSS_EDITORIAL_AUTO_COSTUME {
-                "自动：按角色推荐顺序随机".to_owned()
-            } else if ed.costume == MOSS_EDITORIAL_KEEP_COSTUME {
-                "保持母题原样（不换装）".to_owned()
-            } else if let Some(m) = &manifest {
-                let desc = m
-                    .costume_templates
-                    .iter()
-                    .find(|t| t.id == ed.costume)
-                    .map(|t| t.desc.clone())
-                    .unwrap_or_default();
-                if desc.is_empty() {
-                    m.costume_zh(&ed.costume)
-                } else {
-                    format!("{}：{}", m.costume_zh(&ed.costume), desc)
-                }
-            } else {
-                ed.costume.clone()
-            };
-            ui.label(
-                RichText::new(format!("版型：{costume_line}"))
-                    .font(fonts::regular(11.0))
-                    .color(theme.text()),
-            );
-            let item_line = if ed.lora_outfit_triggers {
-                "LORA 服装触发词模式：单品与版型都不写进提示词，服装由角色 LORA 的触发词决定"
-                    .to_owned()
-            } else if ed.item.is_empty() {
-                "未叠加单品".to_owned()
-            } else if let Some(outfits) = &outfits {
-                let found = if let Some(id) = ed.item.strip_prefix("char:") {
-                    outfits.character.iter().find(|o| o.id == id)
-                } else if let Some(id) = ed.item.strip_prefix("lib:") {
-                    outfits.library.iter().find(|o| o.id == id)
-                } else {
-                    None
-                };
-                if let Some(o) = found {
-                    let tags = if o.tags_zh.is_empty() {
-                        o.tags.join(" · ")
+                ui.add_space(4.0);
+                let costume_line = if ed.costume == MOSS_EDITORIAL_AUTO_COSTUME {
+                    "自动：按角色推荐顺序随机".to_owned()
+                } else if ed.costume == MOSS_EDITORIAL_KEEP_COSTUME {
+                    "保持母题原样（不换装）".to_owned()
+                } else if let Some(m) = &manifest {
+                    let desc = m
+                        .costume_templates
+                        .iter()
+                        .find(|t| t.id == ed.costume)
+                        .map(|t| t.desc.clone())
+                        .unwrap_or_default();
+                    if desc.is_empty() {
+                        m.costume_zh(&ed.costume)
                     } else {
-                        o.tags_zh.join(" · ")
-                    };
-                    format!("{}：{}", o.zh, tags)
-                } else {
-                    ed.item.clone()
-                }
-            } else {
-                ed.item.clone()
-            };
-            ui.label(
-                RichText::new(format!("单品：{item_line}"))
-                    .font(fonts::regular(11.0))
-                    .color(theme.text()),
-            );
-            ui.add_space(4.0);
-            let pose_active = !ed.pose_id.trim().is_empty();
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                if chip_button(ui, cx, "场景母题", !pose_active) {
-                    if pose_active {
-                        actions.switch_to_motif = true;
-                    } else {
-                        state.moss_tab.editorial.modal_tab = MossEditorialTab::Motifs;
+                        format!("{}：{}", m.costume_zh(&ed.costume), desc)
                     }
-                }
-                if chip_button(ui, cx, "深度图", pose_active) {
-                    if pose_active {
-                        state.moss_tab.editorial.modal_tab = MossEditorialTab::Pose;
-                    } else if !state.moss_tab.editorial.last_pose_id.is_empty() {
-                        actions.restore_last_pose = true;
-                    } else {
-                        state.moss_tab.editorial.modal_tab = MossEditorialTab::Pose;
-                        state.moss_tab.editorial.status =
-                            "请点击任意深度图卡片以切换为深度图模式".to_owned();
-                    }
-                }
-            });
-            if pose_active {
-                let (w, h) = state.moss_tab.params.base.resolved_size();
-                let ratio = if w > 0 && h > 0 {
-                    h as f32 / w as f32
                 } else {
-                    1.33
-                };
-                let img_w = (preview_w - 8.0).max(120.0);
-                let img_h = (img_w * ratio).clamp(110.0, 190.0);
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(img_w, img_h), Sense::hover());
-                rounded_rect(
-                    ui.painter(),
-                    rect,
-                    6,
-                    theme.surface(),
-                    Some(Stroke::new(1.0, theme.border())),
-                );
-                let tex_id = if preview.has_image {
-                    state
-                        .textures
-                        .get(&preview.texture_key)
-                        .map(|handle| handle.id())
-                } else {
-                    None
-                };
-                if let Some(tex_id) = tex_id {
-                    rounded_image(
-                        ui.painter(),
-                        tex_id,
-                        rect.shrink(1.0),
-                        egui::CornerRadius::same(5),
-                        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                        egui::Color32::WHITE,
-                    );
-                } else if preview.loading {
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "正在合成深度预览…",
-                        fonts::regular(11.0),
-                        theme.muted(),
-                    );
-                } else if let Some(err) = &preview.error {
-                    ui.painter().with_clip_rect(rect).text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        format!("深度预览失败：{err}"),
-                        fonts::regular(10.5),
-                        theme.warning(),
-                    );
-                } else {
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "等待合成深度预览…",
-                        fonts::regular(11.0),
-                        theme.muted(),
-                    );
-                }
-                let title = if ed.pose_mode == "仅转画框" {
-                    "姿势转画框（不锁身材）"
-                } else {
-                    "姿势深度图（母题已让路）"
+                    ed.costume.clone()
                 };
                 ui.label(
-                    RichText::new(title)
-                        .font(fonts::bold(12.0))
+                    RichText::new(format!("版型：{costume_line}"))
+                        .font(fonts::regular(11.0))
                         .color(theme.text()),
                 );
-                let pose_label = if let Some(pose) = &pose_detail {
-                    if pose.id == ed.pose_id {
-                        format!("{} {} · {}", pose.code, pose.name_zh, pose.id)
+                let item_line = if ed.lora_outfit_triggers {
+                    "LORA 服装触发词模式：单品与版型都不写进提示词，服装由角色 LORA 的触发词决定"
+                        .to_owned()
+                } else if ed.item.is_empty() {
+                    "未叠加单品".to_owned()
+                } else if let Some(outfits) = &outfits {
+                    let found = if let Some(id) = ed.item.strip_prefix("char:") {
+                        outfits.character.iter().find(|o| o.id == id)
+                    } else if let Some(id) = ed.item.strip_prefix("lib:") {
+                        outfits.library.iter().find(|o| o.id == id)
                     } else {
-                        ed.pose_id.clone()
+                        None
+                    };
+                    if let Some(o) = found {
+                        let tags = if o.tags_zh.is_empty() {
+                            o.tags.join(" · ")
+                        } else {
+                            o.tags_zh.join(" · ")
+                        };
+                        format!("{}：{}", o.zh, tags)
+                    } else {
+                        ed.item.clone()
                     }
                 } else {
-                    ed.pose_id.clone()
+                    ed.item.clone()
                 };
                 ui.label(
-                    RichText::new(pose_label)
-                        .font(fonts::regular(10.5))
-                        .color(theme.muted()),
+                    RichText::new(format!("单品：{item_line}"))
+                        .font(fonts::regular(11.0))
+                        .color(theme.text()),
                 );
-                let pm = if ed.pose_mode == "仅转画框" {
-                    "仅转画框 · 不锁身材（深度强度 0）".to_owned()
-                } else {
-                    format!(
-                        "{} · 强度 {:.2} · {}",
-                        ed.pose_mode,
-                        ed.pose_strength,
-                        if ed.pose_align_box {
-                            "对齐人物框"
+                ui.add_space(4.0);
+                let pose_active = !ed.pose_id.trim().is_empty();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if chip_button(ui, cx, "场景母题", !pose_active) {
+                        if pose_active {
+                            actions.switch_to_motif = true;
                         } else {
-                            "全画布居中"
+                            state.moss_tab.editorial.modal_tab = MossEditorialTab::Motifs;
                         }
-                    )
-                };
-                ui.label(
-                    RichText::new(pm)
-                        .font(fonts::regular(10.5))
-                        .color(theme.muted()),
-                );
-                if button_sized(
-                    ui,
-                    cx,
-                    ButtonKind::Secondary,
-                    ButtonSize::Sm,
-                    "刷新深度预览",
-                    None,
-                    !preview.loading,
-                )
-                .clicked()
-                {
-                    let p = &mut state.moss_tab.editorial.pose_preview;
-                    p.key.clear();
-                    p.loading_key.clear();
-                    p.loading = false;
-                    p.has_image = false;
-                    p.error = None;
-                    state.moss_tab.editorial.preview_due_key.clear();
-                    state.moss_tab.editorial.preview_due_at = 0.0;
-                }
-            } else if let Some(m) = manifest.as_ref().and_then(|man| man.motif(&ed.motif)) {
-                let asp = if m.aspect.trim().is_empty() {
-                    "landscape"
-                } else {
-                    m.aspect.trim()
-                };
-                let img_w = (preview_w - 8.0).max(120.0);
-                let img_h = match asp {
-                    "portrait" => (img_w * 1.33).min(112.0),
-                    "square" => img_w.min(96.0),
-                    _ => (img_w * 0.5625).min(74.0),
-                };
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(img_w, img_h), Sense::hover());
-                rounded_rect(
-                    ui.painter(),
-                    rect,
-                    6,
-                    theme.surface(),
-                    Some(Stroke::new(1.0, theme.border())),
-                );
-                if let Some(url) = moss_thumb_url(&m.thumb) {
-                    state.ensure_image(&ctx, &url);
-                    let tex_id = state.textures.get(&url).map(|h| h.id());
+                    }
+                    if chip_button(ui, cx, "深度图", pose_active) {
+                        if pose_active {
+                            state.moss_tab.editorial.modal_tab = MossEditorialTab::Pose;
+                        } else if !state.moss_tab.editorial.last_pose_id.is_empty() {
+                            actions.restore_last_pose = true;
+                        } else {
+                            state.moss_tab.editorial.modal_tab = MossEditorialTab::Pose;
+                            state.moss_tab.editorial.status =
+                                "请点击任意深度图卡片以切换为深度图模式".to_owned();
+                        }
+                    }
+                });
+                if pose_active {
+                    let (w, h) = state.moss_tab.params.base.resolved_size();
+                    let ratio = if w > 0 && h > 0 {
+                        h as f32 / w as f32
+                    } else {
+                        1.33
+                    };
+                    let img_w = (inner_w - 4.0).max(120.0);
+                    let img_h = (img_w * ratio).clamp(110.0, 190.0);
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(img_w, img_h), Sense::hover());
+                    rounded_rect(
+                        ui.painter(),
+                        rect,
+                        6,
+                        theme.surface(),
+                        Some(Stroke::new(1.0, theme.border())),
+                    );
+                    let tex_id = if preview.has_image {
+                        state
+                            .textures
+                            .get(&preview.texture_key)
+                            .map(|handle| handle.id())
+                    } else {
+                        None
+                    };
                     if let Some(tex_id) = tex_id {
                         rounded_image(
                             ui.painter(),
@@ -5694,235 +5724,334 @@ fn preview_column(
                             Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                             egui::Color32::WHITE,
                         );
+                    } else if preview.loading {
+                        ui.painter().text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "正在合成深度预览…",
+                            fonts::regular(11.0),
+                            theme.muted(),
+                        );
+                    } else if let Some(err) = &preview.error {
+                        ui.painter().with_clip_rect(rect).text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            format!("深度预览失败：{err}"),
+                            fonts::regular(10.5),
+                            theme.warning(),
+                        );
+                    } else {
+                        ui.painter().text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "等待合成深度预览…",
+                            fonts::regular(11.0),
+                            theme.muted(),
+                        );
                     }
-                }
-                ui.label(
-                    RichText::new(if m.zh.is_empty() {
-                        m.id.as_str()
+                    let title = if ed.pose_mode == "仅转画框" {
+                        "姿势转画框（不锁身材）"
                     } else {
-                        m.zh.as_str()
-                    })
-                    .font(fonts::bold(12.0))
-                    .color(theme.text()),
-                );
-                if !m.title.is_empty() {
+                        "姿势深度图（母题已让路）"
+                    };
                     ui.label(
-                        RichText::new(&m.title)
-                            .font(fonts::regular(10.5))
-                            .color(theme.muted()),
+                        RichText::new(title)
+                            .font(fonts::bold(12.0))
+                            .color(theme.text()),
                     );
-                }
-                ui.label(
-                    RichText::new(format!(
-                        "{} 词 · {} 段 · 推荐画幅：{}{}",
-                        m.words,
-                        m.paras,
-                        aspect_zh(asp),
-                        if m.ratio.is_empty() {
-                            String::new()
+                    let pose_label = if let Some(pose) = &pose_detail {
+                        if pose.id == ed.pose_id {
+                            format!("{} {} · {}", pose.code, pose.name_zh, pose.id)
                         } else {
-                            format!("（{}）", m.ratio)
+                            ed.pose_id.clone()
                         }
-                    ))
-                    .font(fonts::regular(10.5))
-                    .color(theme.muted()),
-                );
-                let branch = motif_branch_kind(&m.branch);
-                if branch == "poster" || branch == "short" {
-                    ui.label(
-                        RichText::new(if branch == "poster" {
-                            "平面海报分支：保留版式与大标题，角色 / 版型 / 单品按海报语法适配。"
-                        } else {
-                            "短提示词分支：保留 4–8 段短句构图，只换身份并追加一句服装说明。"
-                        })
-                        .font(fonts::regular(10.0))
-                        .color(theme.muted()),
-                    );
-                }
-            } else {
-                muted_label(ui, theme, "还没选场景");
-            }
-            if !pose_active && !state.moss_tab.editorial.last_pose_id.is_empty() {
-                let last = state.moss_tab.editorial.last_pose_id.clone();
-                if button_sized(
-                    ui,
-                    cx,
-                    ButtonKind::Secondary,
-                    ButtonSize::Sm,
-                    &format!("↪ 切回深度图（{last}）"),
-                    None,
-                    true,
-                )
-                .clicked()
-                {
-                    actions.restore_last_pose = true;
-                }
-            }
-            ui.add_space(6.0);
-            egui::Frame::new()
-                .fill(theme.surface())
-                .stroke(Stroke::new(1.0, theme.border()))
-                .corner_radius(8)
-                .inner_margin(egui::Margin::symmetric(10, 7))
-                .show(ui, |ui| {
-                    ui.set_width(preview_w - 24.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new("提示词实时预览")
-                                .font(fonts::bold(11.5))
-                                .color(theme.text()),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if button_sized(
-                                ui,
-                                cx,
-                                ButtonKind::Secondary,
-                                ButtonSize::Sm,
-                                "刷新",
-                                None,
-                                !build.loading,
-                            )
-                            .clicked()
-                            {
-                                actions.refresh_build = true;
-                            }
-                        });
-                    });
-                    if build.loading {
-                        muted_label(ui, theme, "正在生成预览…");
-                    } else if let Some(err) = &build.error {
-                        ui.label(
-                            RichText::new(format!("预览失败：{err}"))
-                                .font(fonts::regular(11.0))
-                                .color(theme.warning()),
-                        );
-                    } else if preview_text.is_empty() {
-                        muted_label(ui, theme, "暂无预览");
                     } else {
-                        ui.label(
-                            RichText::new(format!(
-                                "{} 字/词 · {} 段 · {} 个问题{}",
-                                build.words,
-                                build.paras,
-                                build.issues.len(),
-                                if ed.character_pool != "关闭" || ed.scene_pool != "关闭" {
-                                    " · 随机池在生成时由节点抽取，预览未套用"
-                                } else {
-                                    ""
-                                }
-                            ))
+                        ed.pose_id.clone()
+                    };
+                    ui.label(
+                        RichText::new(pose_label)
                             .font(fonts::regular(10.5))
                             .color(theme.muted()),
-                        );
-                        let mut shown = preview_text.clone();
-                        ScrollArea::vertical()
-                            .id_salt("mossed-build-preview")
-                            .max_height(96.0)
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::TextEdit::multiline(&mut shown)
-                                        .font(fonts::regular(11.0))
-                                        .text_color(theme.text())
-                                        .desired_width(f32::INFINITY)
-                                        .interactive(false),
-                                );
-                            });
-                        for issue in &build.issues {
-                            ui.label(
-                                RichText::new(format!("⚠ {issue}"))
-                                    .font(fonts::regular(10.5))
-                                    .color(theme.warning()),
+                    );
+                    let pm = if ed.pose_mode == "仅转画框" {
+                        "仅转画框 · 不锁身材（深度强度 0）".to_owned()
+                    } else {
+                        format!(
+                            "{} · 强度 {:.2} · {}",
+                            ed.pose_mode,
+                            ed.pose_strength,
+                            if ed.pose_align_box {
+                                "对齐人物框"
+                            } else {
+                                "全画布居中"
+                            }
+                        )
+                    };
+                    ui.label(
+                        RichText::new(pm)
+                            .font(fonts::regular(10.5))
+                            .color(theme.muted()),
+                    );
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        "刷新深度预览",
+                        None,
+                        !preview.loading,
+                    )
+                    .clicked()
+                    {
+                        let p = &mut state.moss_tab.editorial.pose_preview;
+                        p.key.clear();
+                        p.loading_key.clear();
+                        p.loading = false;
+                        p.has_image = false;
+                        p.error = None;
+                        state.moss_tab.editorial.preview_due_key.clear();
+                        state.moss_tab.editorial.preview_due_at = 0.0;
+                    }
+                } else if let Some(m) = manifest.as_ref().and_then(|man| man.motif(&ed.motif)) {
+                    let asp = if m.aspect.trim().is_empty() {
+                        "landscape"
+                    } else {
+                        m.aspect.trim()
+                    };
+                    let img_w = (inner_w - 4.0).max(120.0);
+                    let img_h = match asp {
+                        "portrait" => (img_w * 1.33).min(126.0),
+                        "square" => img_w.min(108.0),
+                        _ => (img_w * 0.5625).min(96.0),
+                    };
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(img_w, img_h), Sense::hover());
+                    rounded_rect(
+                        ui.painter(),
+                        rect,
+                        6,
+                        theme.surface(),
+                        Some(Stroke::new(1.0, theme.border())),
+                    );
+                    if let Some(url) = moss_thumb_url(&m.thumb) {
+                        state.ensure_image(&ctx, &url);
+                        let tex_id = state.textures.get(&url).map(|h| h.id());
+                        if let Some(tex_id) = tex_id {
+                            rounded_image(
+                                ui.painter(),
+                                tex_id,
+                                rect.shrink(1.0),
+                                egui::CornerRadius::same(5),
+                                Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                                egui::Color32::WHITE,
                             );
                         }
                     }
-                });
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new("触发词输入（会合并进提示词）")
-                    .font(fonts::regular(10.5))
-                    .color(theme.muted()),
-            );
-            if text_input(
+                    ui.label(
+                        RichText::new(if m.zh.is_empty() {
+                            m.id.as_str()
+                        } else {
+                            m.zh.as_str()
+                        })
+                        .font(fonts::bold(12.0))
+                        .color(theme.text()),
+                    );
+                    if !m.title.is_empty() {
+                        ui.label(
+                            RichText::new(&m.title)
+                                .font(fonts::regular(10.5))
+                                .color(theme.muted()),
+                        );
+                    }
+                    ui.label(
+                        RichText::new(format!(
+                            "{} 词 · {} 段 · 推荐画幅：{}{}",
+                            m.words,
+                            m.paras,
+                            aspect_zh(asp),
+                            if m.ratio.is_empty() {
+                                String::new()
+                            } else {
+                                format!("（{}）", m.ratio)
+                            }
+                        ))
+                        .font(fonts::regular(10.5))
+                        .color(theme.muted()),
+                    );
+                    let branch = motif_branch_kind(&m.branch);
+                    if branch == "poster" || branch == "short" {
+                        ui.label(
+                            RichText::new(if branch == "poster" {
+                                "平面海报分支：保留版式与大标题，角色 / 版型 / 单品按海报语法适配。"
+                            } else {
+                                "短提示词分支：保留 4–8 段短句构图，只换身份并追加一句服装说明。"
+                            })
+                            .font(fonts::regular(10.0))
+                            .color(theme.muted()),
+                        );
+                    }
+                } else {
+                    muted_label(ui, theme, "还没选场景");
+                }
+                if !pose_active && !state.moss_tab.editorial.last_pose_id.is_empty() {
+                    let last = state.moss_tab.editorial.last_pose_id.clone();
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        &format!("切回深度图（{last}）"),
+                        None,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        actions.restore_last_pose = true;
+                    }
+                }
+                ui.add_space(6.0);
+                egui::Frame::new()
+                    .fill(theme.surface())
+                    .stroke(Stroke::new(1.0, theme.border()))
+                    .corner_radius(8)
+                    .inner_margin(egui::Margin::symmetric(10, 7))
+                    .show(ui, |ui| {
+                        ui.set_width((inner_w - 22.0).max(120.0));
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("提示词实时预览")
+                                    .font(fonts::bold(11.5))
+                                    .color(theme.text()),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if button_sized(
+                                    ui,
+                                    cx,
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Sm,
+                                    "刷新",
+                                    None,
+                                    !build.loading,
+                                )
+                                .clicked()
+                                {
+                                    actions.refresh_build = true;
+                                }
+                            });
+                        });
+                        if build.loading {
+                            muted_label(ui, theme, "正在生成预览…");
+                        } else if let Some(err) = &build.error {
+                            ui.label(
+                                RichText::new(format!("预览失败：{err}"))
+                                    .font(fonts::regular(11.0))
+                                    .color(theme.warning()),
+                            );
+                        } else if preview_text.is_empty() {
+                            muted_label(ui, theme, "暂无预览");
+                        } else {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} 字/词 · {} 段 · {} 个问题{}",
+                                    build.words,
+                                    build.paras,
+                                    build.issues.len(),
+                                    if ed.character_pool != "关闭" || ed.scene_pool != "关闭" {
+                                        " · 随机池在生成时由节点抽取，预览未套用"
+                                    } else {
+                                        ""
+                                    }
+                                ))
+                                .font(fonts::regular(10.5))
+                                .color(theme.muted()),
+                            );
+                            let mut shown = preview_text.clone();
+                            ScrollArea::vertical()
+                                .id_salt("mossed-build-preview")
+                                .max_height(136.0)
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::TextEdit::multiline(&mut shown)
+                                            .font(fonts::regular(11.0))
+                                            .text_color(theme.text())
+                                            .desired_width(f32::INFINITY)
+                                            .interactive(false),
+                                    );
+                                });
+                            for issue in &build.issues {
+                                ui.label(
+                                    RichText::new(format!("提示：{issue}"))
+                                        .font(fonts::regular(10.5))
+                                        .color(theme.warning()),
+                                );
+                            }
+                        }
+                    });
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("触发词输入（会合并进提示词）")
+                        .font(fonts::regular(10.5))
+                        .color(theme.muted()),
+                );
+                if text_input(
+                    ui,
+                    theme,
+                    &mut ed.trigger_input,
+                    "额外触发词（如角色 LoRA 触发词）",
+                    inner_w - 4.0,
+                )
+                .changed()
+                {
+                    actions.changed = true;
+                }
+                ui.label(
+                    RichText::new("覆盖提示词（留空 = 使用插件装配）")
+                        .font(fonts::regular(10.5))
+                        .color(theme.muted()),
+                );
+                if text_area(
+                    ui,
+                    theme,
+                    &mut ed.override_prompt,
+                    "覆盖提示词会跳过插件装配与随机抽取",
+                    2,
+                    inner_w - 4.0,
+                )
+                .changed()
+                {
+                    actions.changed = true;
+                }
+            });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if button_sized(
                 ui,
-                theme,
-                &mut ed.trigger_input,
-                "额外触发词（如角色 LoRA 触发词）",
-                preview_w - 4.0,
+                cx,
+                ButtonKind::Secondary,
+                ButtonSize::Sm,
+                "随机场景",
+                None,
+                true,
             )
-            .changed()
+            .clicked()
             {
-                actions.changed = true;
+                actions.random_motif = true;
             }
-            ui.label(
-                RichText::new("覆盖提示词（留空 = 使用插件装配）")
-                    .font(fonts::regular(10.5))
-                    .color(theme.muted()),
-            );
-            if text_area(
+            let copy_resp = button_sized(
                 ui,
-                theme,
-                &mut ed.override_prompt,
-                "覆盖提示词会跳过插件装配与随机抽取",
-                2,
-                preview_w - 4.0,
+                cx,
+                ButtonKind::Secondary,
+                ButtonSize::Sm,
+                "复制提示词",
+                None,
+                !preview_text.is_empty(),
             )
-            .changed()
-            {
-                actions.changed = true;
+            .on_hover_text("复制当前装配的完整提示词");
+            if copy_resp.clicked() {
+                ui.ctx().copy_text(preview_text.clone());
+                state.moss_tab.editorial.status = "已复制提示词".to_owned();
             }
         });
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        if button_sized(
-            ui,
-            cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            "随机",
-            None,
-            true,
-        )
-        .clicked()
-        {
-            actions.random_motif = true;
-        }
-        let copy_label = if preview_w >= 290.0 {
-            "复制提示词"
-        } else {
-            "复制"
-        };
-        let copy_resp = button_sized(
-            ui,
-            cx,
-            ButtonKind::Secondary,
-            ButtonSize::Sm,
-            copy_label,
-            None,
-            !preview_text.is_empty(),
-        )
-        .on_hover_text("复制提示词");
-        if copy_resp.clicked() {
-            ui.ctx().copy_text(preview_text.clone());
-            state.moss_tab.editorial.status = "已复制提示词".to_owned();
-        }
-        if button_sized(
-            ui,
-            cx,
-            ButtonKind::Primary,
-            ButtonSize::Sm,
-            if state.progress.running {
-                "生成中…"
-            } else {
-                "立即生成"
-            },
-            Some("Zap"),
-            !state.progress.running,
-        )
-        .clicked()
-        {
-            actions.start_generation = true;
-        }
     });
 }
 
@@ -5933,8 +6062,8 @@ fn scene_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     let mut actions = EditorialActions::default();
     let manifest_loading = state.moss_tab.editorial.manifest_loading;
     let manifest_error = state.moss_tab.editorial.manifest_error.clone();
-    let modal_w = (ctx.content_rect().width() - 40.0).clamp(720.0, 1180.0);
-    let body_h = (ctx.content_rect().height() - 360.0).clamp(200.0, 620.0);
+    let modal_w = (ctx.content_rect().width() - 48.0).clamp(780.0, 1280.0);
+    let body_h = (ctx.content_rect().height() - 320.0).clamp(280.0, 650.0);
     let mut footer_result: Option<bool> = None;
     let (outcome, result) = modal(
         ctx,
@@ -5946,89 +6075,119 @@ fn scene_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
             ui.set_width(ui.available_width());
             let manifest = state.moss_tab.editorial.manifest.clone();
             let inner_w = ui.available_width();
-            let gap = 12.0;
-            let col_w = ((inner_w - gap * 2.0) / 3.0).max(150.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                ui.allocate_ui_with_layout(
-                    Vec2::new(col_w, 0.0),
-                    Layout::top_down(Align::LEFT),
-                    |ui| {
-                        ui.set_width(col_w);
-                        field(ui, &theme, "画面风格", |ui| {
-                            let styles: Vec<String> = manifest
-                                .as_ref()
-                                .map(|m| m.art_styles.clone())
-                                .filter(|v| !v.is_empty())
-                                .unwrap_or_else(|| {
-                                    vec![
-                                        "跟随母题（默认）".to_owned(),
-                                        "真人 Cosplay · 写实摄影".to_owned(),
-                                    ]
+            egui::Frame::new()
+                .fill(theme.surface_alt())
+                .stroke(Stroke::new(1.0, theme.border()))
+                .corner_radius(8)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    let bar_w = ui.available_width();
+                    let gap = 12.0;
+                    let toggle_w = 132.0;
+                    let aspect_w = 176.0;
+                    let combo_w = ((bar_w - toggle_w - aspect_w - gap * 3.0) / 2.0).max(140.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(bar_w, 50.0),
+                        Layout::left_to_right(Align::Min),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(combo_w, 0.0),
+                            Layout::top_down(Align::LEFT),
+                            |ui| {
+                                ui.set_width(combo_w);
+                                field(ui, &theme, "画面风格", |ui| {
+                                    let styles: Vec<String> = manifest
+                                        .as_ref()
+                                        .map(|m| m.art_styles.clone())
+                                        .filter(|v| !v.is_empty())
+                                        .unwrap_or_else(|| {
+                                            vec![
+                                                "跟随母题（默认）".to_owned(),
+                                                "真人 Cosplay · 写实摄影".to_owned(),
+                                            ]
+                                        });
+                                    let mut current = ed.art_style.clone();
+                                    if !styles.contains(&current) {
+                                        current = styles[0].clone();
+                                        ed.art_style = current.clone();
+                                        actions.changed = true;
+                                    }
+                                    if crate::screens::anima::select_list(
+                                        ui,
+                                        &theme,
+                                        "mossed-art-style",
+                                        &mut current,
+                                        &styles,
+                                        combo_w,
+                                    ) {
+                                        ed.art_style = current;
+                                        actions.changed = true;
+                                    }
                                 });
-                            let mut current = ed.art_style.clone();
-                            if !styles.contains(&current) {
-                                current = styles[0].clone();
-                                ed.art_style = current.clone();
-                                actions.changed = true;
-                            }
-                            if crate::screens::anima::select_list(
-                                ui,
-                                &theme,
-                                "mossed-art-style",
-                                &mut current,
-                                &styles,
-                                col_w,
-                            ) {
-                                ed.art_style = current;
-                                actions.changed = true;
-                            }
-                        });
-                    },
-                );
-                ui.allocate_ui_with_layout(
-                    Vec2::new(col_w, 0.0),
-                    Layout::top_down(Align::LEFT),
-                    |ui| {
-                        ui.set_width(col_w);
-                        field(ui, &theme, "输出模式", |ui| {
-                            let options: Vec<(String, String)> = MOSS_EDITORIAL_OUTPUT_MODES
-                                .iter()
-                                .map(|s| ((*s).to_owned(), (*s).to_owned()))
-                                .collect();
-                            if combo_labeled(
-                                ui,
-                                &theme,
-                                "mossed-output-mode",
-                                &mut ed.output_mode,
-                                &options,
-                                col_w,
-                            ) {
-                                actions.changed = true;
-                            }
-                        });
-                    },
-                );
-                ui.allocate_ui_with_layout(
-                    Vec2::new(col_w, 0.0),
-                    Layout::top_down(Align::LEFT),
-                    |ui| {
-                        ui.set_width(col_w);
-                        field(ui, &theme, "画幅（由宽高比派生）", |ui| {
-                            ui.label(
-                                RichText::new(resolution_aspect_label(state))
-                                    .font(fonts::regular(13.0))
-                                    .color(theme.text()),
-                            );
-                        });
-                        ui.label(
-                            RichText::new("修改请关闭面板，在 Moss 页调整宽高比 / 百万像素 / 倍数")
-                                .font(fonts::regular(10.5))
-                                .color(theme.muted()),
+                            },
                         );
-                    },
-                );
-            });
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(combo_w, 0.0),
+                            Layout::top_down(Align::LEFT),
+                            |ui| {
+                                ui.set_width(combo_w);
+                                field(ui, &theme, "输出模式", |ui| {
+                                    let options: Vec<(String, String)> =
+                                        MOSS_EDITORIAL_OUTPUT_MODES
+                                            .iter()
+                                            .map(|s| ((*s).to_owned(), (*s).to_owned()))
+                                            .collect();
+                                    if combo_labeled(
+                                        ui,
+                                        &theme,
+                                        "mossed-output-mode",
+                                        &mut ed.output_mode,
+                                        &options,
+                                        combo_w,
+                                    ) {
+                                        actions.changed = true;
+                                    }
+                                });
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(aspect_w, 0.0),
+                            Layout::top_down(Align::LEFT),
+                            |ui| {
+                                ui.set_width(aspect_w);
+                                field(ui, &theme, "当前画幅", |ui| {
+                                    let resp = ui.label(
+                                        RichText::new(resolution_aspect_label(state))
+                                            .font(fonts::bold(12.5))
+                                            .color(theme.text()),
+                                    );
+                                    resp.on_hover_text(
+                                        "由 Moss 页宽高比 / 百万像素 / 倍数派生，修改请关闭面板后在 Moss 页调整",
+                                    );
+                                });
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(toggle_w, 0.0),
+                            Layout::top_down(Align::LEFT),
+                            |ui| {
+                                ui.set_width(toggle_w);
+                                field(ui, &theme, "面板状态", |ui| {
+                                    let label = if ed.enabled {
+                                        "已启用"
+                                    } else {
+                                        "未启用"
+                                    };
+                                    if checkbox_field(ui, &theme, &mut ed.enabled, label, toggle_w)
+                                    {
+                                        actions.changed = true;
+                                    }
+                                });
+                            },
+                        );
+                    });
+                });
             if manifest_loading && manifest.is_none() {
                 muted_label(ui, &theme, "正在读取 /mossed/manifest …");
             }
@@ -6039,7 +6198,7 @@ fn scene_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                         .color(theme.warning()),
                 );
             }
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let tabs = [
@@ -6056,109 +6215,151 @@ fn scene_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                     }
                 }
             });
-            ui.add_space(6.0);
-            let preview_w = if inner_w >= 1040.0 { 300.0 } else { 256.0 };
-            let main_w = (inner_w - preview_w - 12.0).max(360.0);
+            ui.add_space(4.0);
+            let sep_rect = ui.available_rect_before_wrap();
+            ui.painter().line_segment(
+                [
+                    egui::pos2(sep_rect.left(), sep_rect.top()),
+                    egui::pos2(sep_rect.right(), sep_rect.top()),
+                ],
+                Stroke::new(1.0, theme.border()),
+            );
+            ui.add_space(8.0);
+            let preview_w = if inner_w >= 1080.0 { 320.0 } else { 276.0 };
+            let main_w = (inner_w - preview_w - 14.0).max(380.0);
             let tab = state.moss_tab.editorial.modal_tab;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                ui.allocate_ui_with_layout(
-                    Vec2::new(main_w, body_h),
-                    Layout::top_down(Align::LEFT),
-                    |ui| {
-                        ui.set_width(main_w);
-                        ui.set_min_height(body_h);
-                        if tab == MossEditorialTab::Layout {
-                            layout_tab(
-                                ui,
-                                cx,
-                                state,
-                                &theme,
-                                &mut ed,
-                                &mut layout_local,
-                                &mut actions,
-                                body_h,
-                            );
-                        } else {
-                            let salt = match tab {
-                                MossEditorialTab::Chars => "mossed-tab-chars",
-                                MossEditorialTab::Outfits => "mossed-tab-outfits",
-                                MossEditorialTab::Motifs => "mossed-tab-motifs",
-                                MossEditorialTab::Pose => "mossed-tab-pose",
-                                MossEditorialTab::Layout => "mossed-tab-layout",
-                            };
-                            ScrollArea::vertical()
-                                .id_salt(salt)
-                                .max_height(body_h)
-                                .min_scrolled_height(body_h)
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    ui.set_width(main_w);
-                                    match tab {
-                                        MossEditorialTab::Chars => chars_tab(
-                                            ui,
-                                            cx,
-                                            state,
-                                            &theme,
-                                            &mut ed,
-                                            &mut actions,
-                                            body_h,
-                                        ),
-                                        MossEditorialTab::Outfits => outfits_tab(
-                                            ui,
-                                            cx,
-                                            state,
-                                            &theme,
-                                            &mut ed,
-                                            &mut actions,
-                                        ),
-                                        MossEditorialTab::Motifs => {
-                                            motifs_tab(ui, cx, state, &theme, &mut ed, &mut actions)
-                                        }
-                                        MossEditorialTab::Pose => {
-                                            pose_tab(ui, cx, state, &theme, &mut ed, &mut actions)
-                                        }
-                                        MossEditorialTab::Layout => {}
-                                    }
-                                });
-                        }
-                    },
-                );
-                ui.allocate_ui_with_layout(
-                    Vec2::new(preview_w, body_h),
-                    Layout::top_down(Align::LEFT),
-                    |ui| {
-                        ui.set_width(preview_w);
-                        preview_column(ui, cx, state, &theme, &mut ed, &mut actions, body_h);
-                    },
-                );
-            });
+            ui.allocate_ui_with_layout(
+                Vec2::new(inner_w, body_h),
+                Layout::left_to_right(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(main_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            ui.set_width(main_w);
+                            ui.set_min_height(body_h);
+                            match tab {
+                                MossEditorialTab::Chars => {
+                                    chars_tab(ui, cx, state, &theme, &mut ed, &mut actions, body_h)
+                                }
+                                MossEditorialTab::Layout => layout_tab(
+                                    ui,
+                                    cx,
+                                    state,
+                                    &theme,
+                                    &mut ed,
+                                    &mut layout_local,
+                                    &mut actions,
+                                    body_h,
+                                ),
+                                _ => {
+                                    let salt = match tab {
+                                        MossEditorialTab::Outfits => "mossed-tab-outfits",
+                                        MossEditorialTab::Motifs => "mossed-tab-motifs",
+                                        MossEditorialTab::Pose => "mossed-tab-pose",
+                                        MossEditorialTab::Chars => "mossed-tab-chars",
+                                        MossEditorialTab::Layout => "mossed-tab-layout",
+                                    };
+                                    ScrollArea::vertical()
+                                        .id_salt(salt)
+                                        .max_height(body_h)
+                                        .min_scrolled_height(body_h)
+                                        .auto_shrink([false, false])
+                                        .show(ui, |ui| {
+                                            ui.set_width((main_w - 8.0).max(200.0));
+                                            match tab {
+                                                MossEditorialTab::Outfits => outfits_tab(
+                                                    ui,
+                                                    cx,
+                                                    state,
+                                                    &theme,
+                                                    &mut ed,
+                                                    &mut actions,
+                                                ),
+                                                MossEditorialTab::Motifs => motifs_tab(
+                                                    ui,
+                                                    cx,
+                                                    state,
+                                                    &theme,
+                                                    &mut ed,
+                                                    &mut actions,
+                                                ),
+                                                MossEditorialTab::Pose => pose_tab(
+                                                    ui,
+                                                    cx,
+                                                    state,
+                                                    &theme,
+                                                    &mut ed,
+                                                    &mut actions,
+                                                ),
+                                                MossEditorialTab::Chars
+                                                | MossEditorialTab::Layout => {}
+                                            }
+                                        });
+                                }
+                            }
+                        },
+                    );
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(preview_w, body_h),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            ui.set_width(preview_w);
+                            ui.set_min_height(body_h);
+                            preview_column(ui, cx, state, &theme, &mut ed, &mut actions, body_h);
+                        },
+                    );
+                },
+            );
+            ui.add_space(6.0);
+            let sep_rect2 = ui.available_rect_before_wrap();
+            ui.painter().line_segment(
+                [
+                    egui::pos2(sep_rect2.left(), sep_rect2.top()),
+                    egui::pos2(sep_rect2.right(), sep_rect2.top()),
+                ],
+                Stroke::new(1.0, theme.border()),
+            );
             ui.add_space(6.0);
             let status = state.moss_tab.editorial.status.clone();
-            if !status.is_empty() {
-                ui.label(
-                    RichText::new(status)
-                        .font(fonts::regular(11.0))
-                        .color(theme.muted()),
-                );
-            }
-            modal_actions(ui, |ui| {
-                if button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked() {
-                    footer_result = Some(false);
+            let hint_text = if !ed.enabled {
+                "提示：当前未启用场景换装，点击「保存并生成」会自动启用并应用本面板配置".to_owned()
+            } else {
+                status
+            };
+            ui.horizontal(|ui| {
+                if !hint_text.is_empty() {
+                    ui.label(RichText::new(hint_text).font(fonts::regular(11.0)).color(
+                        if !ed.enabled {
+                            theme.warning()
+                        } else {
+                            theme.muted()
+                        },
+                    ));
                 }
-                if button(
-                    ui,
-                    cx,
-                    ButtonKind::Primary,
-                    "保存并生成",
-                    Some("Zap"),
-                    !state.progress.running,
-                )
-                .clicked()
-                {
-                    footer_result = Some(true);
-                }
-                None::<bool>
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if button(
+                        ui,
+                        cx,
+                        ButtonKind::Primary,
+                        if state.progress.running {
+                            "生成中…"
+                        } else {
+                            "保存并生成"
+                        },
+                        Some("Zap"),
+                        !state.progress.running,
+                    )
+                    .clicked()
+                    {
+                        footer_result = Some(true);
+                    }
+                    if button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked() {
+                        footer_result = Some(false);
+                    }
+                });
             });
             if footer_result.is_some() {
                 footer_result
@@ -6172,6 +6373,10 @@ fn scene_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     let result = result.flatten();
     let closed = outcome.closed || result.is_some() || actions.close || actions.start_generation;
     let start_generation = result == Some(true) || actions.start_generation;
+    if start_generation && !ed.enabled {
+        ed.enabled = true;
+        actions.changed = true;
+    }
     if actions.layout_changed || layout_local.selected != state.moss_tab.editorial.layout.selected {
         let mut next_layout = layout_local.clone();
         if actions.layout_changed {
