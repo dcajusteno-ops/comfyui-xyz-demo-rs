@@ -218,13 +218,18 @@ pub fn text_width(ui: &egui::Ui, value: &str, font: FontId) -> f32 {
         .x
 }
 
-/// 单行省略：超出 `max_width` 时截断并追加 `…`。
+/// 单行省略：先将换行/制表/连续空白折叠为单空格，超出 `max_width` 时截断并追加 `…`。
 pub fn ellipsize(ui: &egui::Ui, value: &str, font: FontId, max_width: f32) -> String {
-    if text_width(ui, value, font.clone()) <= max_width {
-        return value.to_owned();
+    let single = if value.contains('\n') || value.contains('\r') || value.contains('\t') {
+        value.split_whitespace().collect::<Vec<_>>().join(" ")
+    } else {
+        value.to_owned()
+    };
+    if text_width(ui, &single, font.clone()) <= max_width {
+        return single;
     }
     let mut out = String::new();
-    for ch in value.chars() {
+    for ch in single.chars() {
         let candidate = format!("{out}{ch}…");
         if text_width(ui, &candidate, font.clone()) > max_width {
             break;

@@ -162,6 +162,8 @@ pub struct MossEditorialState {
     pub layout_text_tab: usize,
     pub layout_text_query: String,
     pub layout_aspect_override: String,
+    pub selected_chars: Vec<MossCharacter>,
+    pub char_picker_multi: bool,
 }
 
 impl Default for MossEditorialState {
@@ -204,6 +206,8 @@ impl Default for MossEditorialState {
             layout_text_tab: 0,
             layout_text_query: String::new(),
             layout_aspect_override: String::new(),
+            selected_chars: Vec::new(),
+            char_picker_multi: false,
         }
     }
 }
@@ -800,9 +804,100 @@ impl AppState {
         self.moss_tab.editorial.active_picker = Some(MossPicker::Layout);
     }
 
-    /// 无场景母题时，直接在 Rust 本地按「风格 + 角色 + 服装 + 姿势」拼装画框布局（不回退到赛博霓虹眼）。
+    /// 返回当前生效的角色列表（支持多选；未启用多选列表时兼容单角色 `ed.character`）。
+    fn effective_chars(&self) -> Vec<MossCharacter> {
+        if !self.moss_tab.editorial.selected_chars.is_empty() {
+            return self.moss_tab.editorial.selected_chars.clone();
+        }
+        let ed = &self.moss_tab.params.editorial;
+        if ed.character_is_keep() {
+            return Vec::new();
+        }
+        if let Some(detail) = self
+            .moss_tab
+            .editorial
+            .char_detail
+            .as_ref()
+            .filter(|c| c.id == ed.character.trim())
+        {
+            vec![detail.clone()]
+        } else {
+            vec![MossCharacter {
+                id: ed.character.trim().to_owned(),
+                ..Default::default()
+            }]
+        }
+    }
+
+    fn sync_primary_char_from_selected(&mut self) {
+        if let Some(first) = self.moss_tab.editorial.selected_chars.first().cloned() {
+            self.moss_tab.params.editorial.character = first.id.clone();
+            self.moss_tab.editorial.char_detail = Some(first.clone());
+            self.moss_tab.editorial.char_detail_id = first.id;
+        } else {
+            self.moss_tab.params.editorial.character = MOSS_EDITORIAL_KEEP_CHARACTER.to_owned();
+            self.moss_tab.editorial.char_detail = None;
+            self.moss_tab.editorial.char_detail_id.clear();
+        }
+        self.persist_moss_params();
+    }
+
+    /// 把当前画框布局直接保存为提示词仓库模板（右上角「仓库 → 模板」，分类：MOSS 画框布局）。
+    pub fn save_moss_layout_template(
+        &mut self,
+        ctx: &Context,
+        canvas_w_px: i64,
+        canvas_h_px: i64,
+        now: f64,
+    ) {
+        let layout = &self.moss_tab.editorial.layout;
+        if layout.items.is_empty() {
+            self.moss_tab.editorial.layout_error = Some("画布为空，无法存入仓库".to_owned());
+            return;
+        }
+        let compiled = compile_layout_json(layout, canvas_w_px, canvas_h_px);
+        let chars = self.effective_chars();
+        let char_part = if chars.is_empty() {
+            "自由画框".to_owned()
+        } else {
+            chars
+                .iter()
+                .map(|c| {
+                    if c.zh.is_empty() {
+                        c.id.as_str()
+                    } else {
+                        c.zh.as_str()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" + ")
+        };
+        let summary_short: String = layout.summary.trim().chars().take(16).collect();
+        let name = if summary_short.is_empty() {
+            format!("MOSS 画框 · {char_part} · {canvas_w_px}×{canvas_h_px}")
+        } else {
+            format!("MOSS 画框 · {char_part} · {summary_short}")
+        };
+        let template = PromptTemplate {
+            id: format!("moss-layout-{}", now_ms()),
+            name: name.clone(),
+            category: "MOSS 画框布局".to_owned(),
+            positive: compiled,
+            negative: String::new(),
+        };
+        self.prompt.prompts.templates.insert(0, template);
+        self.persist_prompts(ctx);
+        let msg = format!("已存入右上角「仓库 → 模板」（分类：MOSS 画框布局）：{name}");
+        self.moss_tab.editorial.layout_error = None;
+        self.moss_tab.editorial.layout_status = msg.clone();
+        self.moss_tab.editorial.status = msg.clone();
+        self.push_toast(ToastKind::Success, "画框模板已存入仓库", msg, now);
+    }
+
+    /// 无场景母题或多角色（≥2 人）时，直接在 Rust 本地按「风格 + 多角色独立画框 + 服装 + 姿势」拼装布局。
     fn build_standalone_layout(&self, aspect: &str) -> MossLayout {
         let ed = &self.moss_tab.params.editorial;
+        let chars = self.effective_chars();
         let style_desc = if ed.art_style.trim().is_empty()
             || ed.art_style == xyz_core::moss_editorial::MOSS_EDITORIAL_DEFAULT_ART_STYLE
         {
@@ -810,28 +905,21 @@ impl AppState {
         } else {
             ed.art_style.trim().to_owned()
         };
-        let char_desc = if ed.character_is_keep() {
-            String::new()
-        } else if let Some(c) = self
-            .moss_tab
-            .editorial
-            .char_detail
-            .as_ref()
-            .filter(|c| c.id == ed.character.trim())
-        {
-            let name = if c.zh.is_empty() { &c.id } else { &c.zh };
-            let work = if c.work_zh.is_empty() {
-                &c.work
-            } else {
-                &c.work_zh
-            };
-            if work.is_empty() {
-                format!("画面主体为角色 {name}")
-            } else {
-                format!("画面主体为来自《{work}》的角色 {name} ({})", c.id)
-            }
+        let motif_title = if ed.motif_is_empty() {
+            None
         } else {
-            format!("画面主体为角色 {}", ed.character.trim())
+            self.moss_tab
+                .editorial
+                .manifest
+                .as_ref()
+                .and_then(|m| m.motif(&ed.motif))
+                .map(|m| {
+                    if m.zh.is_empty() {
+                        m.id.clone()
+                    } else {
+                        m.zh.clone()
+                    }
+                })
         };
         let outfit_desc = if !ed.item.is_empty() {
             self.moss_tab
@@ -900,36 +988,90 @@ impl AppState {
         };
 
         let mut summary_parts = Vec::new();
+        if chars.len() >= 2 {
+            summary_parts.push(format!(
+                "单张完整插画，非分镜、非多宫格、非拼图；画面包含 {} 个独立角色，外貌与服装区分清晰不串色",
+                chars.len()
+            ));
+        }
         if !style_desc.is_empty() {
             summary_parts.push(style_desc);
         }
+        if let Some(mt) = &motif_title {
+            summary_parts.push(format!("场景氛围：{mt}"));
+        }
         summary_parts.push(format!("{aspect} 构图"));
-        let mut char_parts = Vec::new();
-        if !char_desc.is_empty() {
-            char_parts.push(char_desc);
-        }
-        if !outfit_desc.is_empty() {
-            char_parts.push(outfit_desc);
-        }
-        if !pose_desc.is_empty() {
-            char_parts.push(pose_desc);
-        }
+
+        let bg_caption = match &motif_title {
+            Some(mt) => format!("{mt} 场景背景环境与光影氛围（可自由补充细节）"),
+            None => "简洁和谐的背景环境与光影氛围（可自由修改）".to_owned(),
+        };
         let mut items = vec![MossLayoutItem {
             id: "bg_1".to_owned(),
             label: "object".to_owned(),
-            caption: "简洁和谐的背景环境与光影氛围（可自由修改）".to_owned(),
+            caption: bg_caption,
             text: String::new(),
             bbox: [0.0, 0.0, 1.0, 1.0],
         }];
-        if !char_parts.is_empty() {
+
+        let total = chars.len();
+        for (idx, c) in chars.iter().enumerate() {
+            let name = if c.zh.is_empty() { &c.id } else { &c.zh };
+            let work = if c.work_zh.is_empty() {
+                &c.work
+            } else {
+                &c.work_zh
+            };
+            let pos_hint = match (total, idx) {
+                (1, _) => "画面主体",
+                (2, 0) => "画面左侧角色",
+                (2, _) => "画面右侧角色",
+                (3, 0) => "画面左侧角色",
+                (3, 1) => "画面中央角色",
+                (3, _) => "画面右侧角色",
+                _ => "画面角色",
+            };
+            let mut parts = Vec::new();
+            if work.is_empty() {
+                parts.push(format!("{pos_hint}（#{}）：{name} ({})", idx + 1, c.id));
+            } else {
+                parts.push(format!(
+                    "{pos_hint}（#{}）：来自《{work}》的 {name} ({})",
+                    idx + 1,
+                    c.id
+                ));
+            }
+            if idx == 0 && !outfit_desc.is_empty() {
+                parts.push(outfit_desc.clone());
+            }
+            if !pose_desc.is_empty() && (total == 1 || idx == 0) {
+                parts.push(pose_desc.clone());
+            }
+            items.push(MossLayoutItem {
+                id: format!("char_{}", idx + 1),
+                label: "character".to_owned(),
+                caption: parts.join("，"),
+                text: String::new(),
+                bbox: multi_char_bbox(idx, total),
+            });
+        }
+        if total == 0 && (!outfit_desc.is_empty() || !pose_desc.is_empty()) {
+            let mut parts = Vec::new();
+            if !outfit_desc.is_empty() {
+                parts.push(outfit_desc);
+            }
+            if !pose_desc.is_empty() {
+                parts.push(pose_desc);
+            }
             items.push(MossLayoutItem {
                 id: "char_1".to_owned(),
                 label: "character".to_owned(),
-                caption: char_parts.join("，"),
+                caption: parts.join("，"),
                 text: String::new(),
-                bbox: [0.10, 0.20, 0.94, 0.80],
+                bbox: multi_char_bbox(0, 1),
             });
         }
+
         MossLayout {
             aspect: aspect.to_owned(),
             canvas: "single".to_owned(),
@@ -939,20 +1081,24 @@ impl AppState {
         }
     }
 
-    /// 一次性调用 `/comfy/mossed/layout` 读取当前素材的初始画框作为模板（未选场景时本地组装，不报错卡死）。
+    /// 一次性调用 `/comfy/mossed/layout` 读取当前素材的初始画框作为模板（未选场景或多角色时本地适配生成）。
     pub fn fetch_moss_layout(&mut self, ctx: &Context) {
         if self.moss_tab.editorial.layout_loading {
             return;
         }
         let aspect = moss_aspect_for_base(&self.moss_tab.params.base);
-        if self.moss_tab.params.editorial.motif_is_empty() {
+        let char_count = self.effective_chars().len();
+        if self.moss_tab.params.editorial.motif_is_empty() || char_count >= 2 {
             let layout = self.build_standalone_layout(aspect);
             let count = layout.items.len();
             self.moss_tab.editorial.layout = layout;
-            self.moss_tab.editorial.layout_selected = count.saturating_sub(1);
+            self.moss_tab.editorial.layout_selected = usize::from(count > 1);
             self.moss_tab.editorial.layout_error = None;
-            self.moss_tab.editorial.layout_status =
-                format!("当前未选场景，已按角色/服装/风格/姿势生成 {count} 个可编辑画框");
+            self.moss_tab.editorial.layout_status = if char_count >= 2 {
+                format!("已为 {char_count} 个角色自动生成独立画框（共 {count} 个），可拖拽微调")
+            } else {
+                format!("当前未选场景，已按角色/服装/风格/姿势生成 {count} 个可编辑画框")
+            };
             return;
         }
         let ed = &self.moss_tab.params.editorial;
@@ -979,14 +1125,15 @@ impl AppState {
         });
     }
 
-    /// 调用 `/comfy/mossed/build` 生成提示词草稿（未选场景时改为本地纯 Rust 拼装，支持 JSON 与中文自然语言）。
+    /// 调用 `/comfy/mossed/build` 生成提示词草稿（未选场景或多角色时改为本地纯 Rust 拼装，支持 JSON 与中文自然语言）。
     pub fn moss_editorial_fill_prompt(&mut self, ctx: &Context, action: PromptFillAction) {
         if self.moss_tab.editorial.fill_loading {
             return;
         }
         let aspect = moss_aspect_for_base(&self.moss_tab.params.base);
         let (w, h) = self.moss_tab.params.base.resolved_size();
-        if self.moss_tab.params.editorial.motif_is_empty() {
+        let char_count = self.effective_chars().len();
+        if self.moss_tab.params.editorial.motif_is_empty() || char_count >= 2 {
             let layout = self.build_standalone_layout(aspect);
             let text = if self.moss_tab.params.editorial.output_mode == "MOSS画框JSON" {
                 compile_layout_json(&layout, w.max(64), h.max(64))
@@ -1566,21 +1713,92 @@ pub fn builder_card(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: 
             ) {
                 local_changed = true;
             }
-            let (open_char, clear_char) = slot_with_clear(
-                ui,
-                cx,
-                &format!("角色：{char_short}"),
-                "UserRound",
-                !ed.character_is_keep(),
-            );
-            if open_char {
-                open_picker = Some(MossPicker::Chars);
+            let eff_chars = state.effective_chars();
+            let mut remove_char_idx: Option<usize> = None;
+            let mut open_char_add = false;
+            if eff_chars.is_empty() {
+                let (open_char, _) = slot_with_clear(ui, cx, "角色：未选（保持原样）", "UserRound", false);
+                if open_char {
+                    state.moss_tab.editorial.char_picker_multi = false;
+                    open_picker = Some(MossPicker::Chars);
+                }
+            } else if eff_chars.len() == 1 {
+                let (open_char, clear_char) = slot_with_clear(
+                    ui,
+                    cx,
+                    &format!("角色：{char_short}"),
+                    "UserRound",
+                    true,
+                );
+                if open_char {
+                    state.moss_tab.editorial.char_picker_multi = false;
+                    open_picker = Some(MossPicker::Chars);
+                }
+                if clear_char {
+                    remove_char_idx = Some(0);
+                }
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    "+ 角色",
+                    None,
+                    true,
+                )
+                .on_hover_text("追加第 2 个或更多角色（画框布局自动拆分成多人物框）")
+                .clicked()
+                {
+                    open_char_add = true;
+                }
+            } else {
+                for (idx, c) in eff_chars.iter().enumerate() {
+                    let cname = if c.zh.is_empty() { &c.id } else { &c.zh };
+                    let (open_char, clear_char) = slot_with_clear(
+                        ui,
+                        cx,
+                        &format!("#{} {cname}", idx + 1),
+                        "UserRound",
+                        true,
+                    );
+                    if open_char {
+                        open_char_add = true;
+                    }
+                    if clear_char {
+                        remove_char_idx = Some(idx);
+                    }
+                }
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    "+ 角色",
+                    None,
+                    true,
+                )
+                .on_hover_text("继续添加或调整多角色列表")
+                .clicked()
+                {
+                    open_char_add = true;
+                }
             }
-            if clear_char {
-                ed.character = MOSS_EDITORIAL_KEEP_CHARACTER.to_owned();
-                state.moss_tab.editorial.char_detail = None;
-                state.moss_tab.editorial.char_detail_id.clear();
+            if let Some(rm) = remove_char_idx {
+                let mut next = eff_chars;
+                if rm < next.len() {
+                    next.remove(rm);
+                }
+                state.moss_tab.editorial.selected_chars = next;
+                state.sync_primary_char_from_selected();
+                ed = state.moss_tab.params.editorial.clone();
                 local_changed = true;
+            }
+            if open_char_add {
+                if state.moss_tab.editorial.selected_chars.is_empty() {
+                    state.moss_tab.editorial.selected_chars = state.effective_chars();
+                }
+                state.moss_tab.editorial.char_picker_multi = true;
+                open_picker = Some(MossPicker::Chars);
             }
             let (open_outfit, clear_outfit) = slot_with_clear(
                 ui,
@@ -2319,24 +2537,63 @@ fn text_card(
     resp.clicked()
 }
 
+/// 为多角色（1 / 2 / 3 / 4+）自动分配互不重合过度的独立画框 `[y1, x1, y2, x2]`。
+fn multi_char_bbox(index: usize, total: usize) -> [f64; 4] {
+    match total {
+        0 | 1 => [0.10, 0.20, 0.94, 0.80],
+        2 => {
+            if index == 0 {
+                [0.12, 0.06, 0.95, 0.56]
+            } else {
+                [0.12, 0.44, 0.95, 0.94]
+            }
+        }
+        3 => match index {
+            0 => [0.14, 0.03, 0.95, 0.39],
+            1 => [0.10, 0.31, 0.95, 0.69],
+            _ => [0.14, 0.61, 0.95, 0.97],
+        },
+        n => {
+            let span = 0.94_f64;
+            let step = span / n as f64;
+            let overlap = (step * 0.16).min(0.05);
+            let x1 = (0.03 + idx_to_f64(index) * step - overlap).clamp(0.0, 0.90);
+            let x2 = (0.03 + idx_to_f64(index + 1) * step + overlap).clamp(x1 + 0.08, 1.0);
+            [0.12, x1, 0.95, x2]
+        }
+    }
+}
+
+fn idx_to_f64(i: usize) -> f64 {
+    i as f64
+}
+
 fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
     let chars = state.moss_tab.editorial.chars.clone();
     let current = state.moss_tab.params.editorial.character.clone();
+    let mut selected_list = state.effective_chars();
+    let mut multi_mode = state.moss_tab.editorial.char_picker_multi || selected_list.len() > 1;
     let mut query = chars.query.clone();
     let mut work = chars.work.clone();
     let mut reload = false;
     let mut picked: Option<MossCharacter> = None;
+    let mut remove_multi_idx: Option<usize> = None;
     let mut keep_char = false;
     let mut page_offset: Option<usize> = None;
     let modal_w = (ctx.content_rect().width() - 64.0).clamp(680.0, 1020.0);
     let body_h = (ctx.content_rect().height() - 250.0).clamp(300.0, 560.0);
+    let modal_title = if multi_mode {
+        format!("选择角色（多选模式：已选 {} 个）", selected_list.len())
+    } else {
+        "选择角色".to_owned()
+    };
 
     let (outcome, _) = modal(
         ctx,
         cx,
         Id::unique("mossed-picker-chars"),
-        "选择角色",
+        &modal_title,
         modal_w,
         |ui, cx| {
             ui.set_width(ui.available_width());
@@ -2488,6 +2745,9 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                                 {
                                     reload = true;
                                 }
+                                if chip_button(ui, cx, "多选追加", multi_mode) {
+                                    multi_mode = !multi_mode;
+                                }
                                 if button_sized(
                                     ui,
                                     cx,
@@ -2497,7 +2757,7 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                                     Some("X"),
                                     true,
                                 )
-                                .on_hover_text("取消选中角色，保持母题原样")
+                                .on_hover_text("取消选中全部角色")
                                 .clicked()
                                 {
                                     keep_char = true;
@@ -2508,6 +2768,27 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                                         .color(theme.muted()),
                                 );
                             });
+                            if multi_mode && !selected_list.is_empty() {
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+                                    ui.label(
+                                        RichText::new("已选：")
+                                            .font(fonts::regular(11.0))
+                                            .color(theme.muted()),
+                                    );
+                                    for (idx, sc) in selected_list.iter().enumerate() {
+                                        let label = if sc.zh.is_empty() {
+                                            format!("#{} {} ×", idx + 1, sc.id)
+                                        } else {
+                                            format!("#{} {} ×", idx + 1, sc.zh)
+                                        };
+                                        if chip_button(ui, cx, &label, true) {
+                                            remove_multi_idx = Some(idx);
+                                        }
+                                    }
+                                });
+                            }
                             if let Some(err) = &chars.error {
                                 ui.label(
                                     RichText::new(format!("加载失败：{err}"))
@@ -2549,6 +2830,19 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                                                 } else {
                                                     c.work_zh.as_str()
                                                 };
+                                                let sel_pos = if multi_mode {
+                                                    selected_list.iter().position(|s| s.id == c.id)
+                                                } else if current == c.id {
+                                                    Some(0)
+                                                } else {
+                                                    None
+                                                };
+                                                let card_title = match sel_pos {
+                                                    Some(idx) if multi_mode => {
+                                                        format!("#{} {title}", idx + 1)
+                                                    }
+                                                    _ => title.to_owned(),
+                                                };
                                                 if image_card(
                                                     ui,
                                                     state,
@@ -2557,9 +2851,9 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                                                     card_w,
                                                     card_w,
                                                     url.as_deref(),
-                                                    title,
+                                                    &card_title,
                                                     subtitle,
-                                                    current == c.id,
+                                                    sel_pos.is_some(),
                                                 ) {
                                                     picked = Some(c.clone());
                                                 }
@@ -2618,6 +2912,7 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
         },
     );
 
+    state.moss_tab.editorial.char_picker_multi = multi_mode;
     if reload {
         state.moss_tab.editorial.chars.query = query;
         state.moss_tab.editorial.chars.work = work;
@@ -2628,26 +2923,34 @@ fn char_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     } else if let Some(offset) = page_offset {
         state.load_moss_chars_page(ctx, offset);
     }
-    if keep_char {
-        state.moss_tab.params.editorial.character = MOSS_EDITORIAL_KEEP_CHARACTER.to_owned();
-        state.moss_tab.editorial.char_detail = None;
-        state.moss_tab.editorial.char_detail_id.clear();
+    if let Some(rm) = remove_multi_idx {
+        if rm < selected_list.len() {
+            selected_list.remove(rm);
+            state.moss_tab.editorial.selected_chars = selected_list;
+            state.sync_primary_char_from_selected();
+        }
+    } else if keep_char {
+        state.moss_tab.editorial.selected_chars.clear();
+        state.sync_primary_char_from_selected();
         state.moss_tab.editorial.active_picker = None;
-        state.persist_moss_params();
     } else if let Some(c) = picked {
-        if current == c.id {
+        if multi_mode {
+            if let Some(pos) = selected_list.iter().position(|s| s.id == c.id) {
+                selected_list.remove(pos);
+            } else {
+                selected_list.push(c);
+            }
+            state.moss_tab.editorial.selected_chars = selected_list;
+            state.sync_primary_char_from_selected();
+        } else if current == c.id {
             // 再次点击已选中的角色卡片 → 取消选中
-            state.moss_tab.params.editorial.character = MOSS_EDITORIAL_KEEP_CHARACTER.to_owned();
-            state.moss_tab.editorial.char_detail = None;
-            state.moss_tab.editorial.char_detail_id.clear();
+            state.moss_tab.editorial.selected_chars.clear();
+            state.sync_primary_char_from_selected();
         } else {
-            state.moss_tab.params.editorial.character = c.id.clone();
-            state.moss_tab.editorial.char_detail = Some(c.clone());
-            state.moss_tab.editorial.char_detail_id = c.id.clone();
-            state.moss_tab.editorial.char_error = None;
+            state.moss_tab.editorial.selected_chars = vec![c];
+            state.sync_primary_char_from_selected();
             state.moss_tab.editorial.active_picker = None;
         }
-        state.persist_moss_params();
     } else if outcome.closed {
         state.moss_tab.editorial.active_picker = None;
     }
@@ -3727,6 +4030,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
 
     let mut do_fetch = false;
     let mut do_import = false;
+    let mut do_save_tpl = false;
     let mut do_apply_json = false;
     let mut do_apply_plain = false;
     let mut do_close = false;
@@ -4695,6 +4999,19 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                 {
                     do_apply_plain = true;
                 }
+                if button(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    "存入仓库",
+                    None,
+                    !layout.items.is_empty(),
+                )
+                .on_hover_text("将当前画框 JSON 保存到右上角「仓库 → 模板」（分类：MOSS 画框布局）")
+                .clicked()
+                {
+                    do_save_tpl = true;
+                }
                 if button(ui, cx, ButtonKind::Secondary, "关闭", None, true).clicked() {
                     do_close = true;
                 }
@@ -4727,6 +5044,9 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
             state.moss_tab.editorial.layout_error =
                 Some("主输入框当前不是有效的 MOSS 画框 JSON".to_owned());
         }
+    }
+    if do_save_tpl {
+        state.save_moss_layout_template(ctx, canvas_w_px, canvas_h_px, now);
     }
     if do_apply_json {
         let compiled =
@@ -4907,5 +5227,45 @@ mod tests {
         assert!(state.moss_tab.editorial.layout_error.is_none());
         assert_eq!(state.moss_tab.editorial.layout.items.len(), 2);
         assert!(state.moss_tab.editorial.layout_status.contains("未选场景"));
+    }
+
+    #[test]
+    fn multi_char_layout_creates_distinct_boxes_and_saves_template() {
+        let (_rt, mut state) = test_state();
+        state.moss_tab.editorial.selected_chars = vec![
+            MossCharacter {
+                id: "ronova".to_owned(),
+                zh: "若娜瓦".to_owned(),
+                work_zh: "原神".to_owned(),
+                ..Default::default()
+            },
+            MossCharacter {
+                id: "miku".to_owned(),
+                zh: "初音未来".to_owned(),
+                work_zh: "VOCALOID".to_owned(),
+                ..Default::default()
+            },
+        ];
+        state.sync_primary_char_from_selected();
+        let layout = state.build_standalone_layout("4:3");
+        // #1 bg + #2 char1 + #3 char2
+        assert_eq!(layout.items.len(), 3);
+        assert_eq!(layout.items[1].label, "character");
+        assert_eq!(layout.items[2].label, "character");
+        assert!(layout.items[1].caption.contains("若娜瓦"));
+        assert!(layout.items[2].caption.contains("初音未来"));
+        assert!(layout.items[1].bbox[1] < layout.items[2].bbox[1]);
+        assert!(layout.items[1].bbox[3] > layout.items[2].bbox[1]); // slight natural overlap
+
+        state.moss_tab.editorial.layout = layout;
+        let ctx = Context::default();
+        state.save_moss_layout_template(&ctx, 1024, 768, 1.0);
+        assert_eq!(state.prompt.prompts.templates[0].category, "MOSS 画框布局");
+        assert!(state.prompt.prompts.templates[0]
+            .name
+            .contains("若娜瓦 + 初音未来"));
+        assert!(state.prompt.prompts.templates[0]
+            .positive
+            .contains("abs_centralized"));
     }
 }

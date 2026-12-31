@@ -4611,7 +4611,8 @@ fn sidebar_body(
                                 }
                             }
                             SidebarItem::Template(template) => {
-                                painter.text(
+                                let card_painter = painter.with_clip_rect(rect);
+                                card_painter.text(
                                     egui::pos2(rect.left() + 10.0, rect.top() + 16.0),
                                     egui::Align2::LEFT_CENTER,
                                     ellipsize(
@@ -4637,7 +4638,7 @@ fn sidebar_body(
                                 ) {
                                     delete_request = Some((template.id.clone(), true));
                                 }
-                                painter.text(
+                                card_painter.text(
                                     egui::pos2(rect.left() + 10.0, rect.top() + 38.0),
                                     egui::Align2::LEFT_CENTER,
                                     ellipsize(
