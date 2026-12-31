@@ -153,6 +153,7 @@ pub struct MossEditorialState {
     pub layout_status: String,
     pub layout_show_bg: bool,
     pub layout_text_tab: usize,
+    pub layout_text_query: String,
 }
 
 impl Default for MossEditorialState {
@@ -193,6 +194,7 @@ impl Default for MossEditorialState {
             layout_status: String::new(),
             layout_show_bg: true,
             layout_text_tab: 0,
+            layout_text_query: String::new(),
         }
     }
 }
@@ -3429,245 +3431,6 @@ fn layout_role_zh(label: &str) -> &'static str {
     }
 }
 
-const TEXT_FONT_PRESETS: [(&str, &str); 24] = [
-    ("粗黑体", "厚重现代粗黑体无衬线字体"),
-    ("手写体", "灵动自然手写体"),
-    ("毛笔书法", "豪放苍劲毛笔书法字体"),
-    ("复古宋体", "优雅复古衬线宋体"),
-    ("圆体", "圆润可爱圆体字"),
-    ("杂志刊头", "高级时尚杂志刊头大字"),
-    ("漫画拟声", "张力十足的日式漫画拟声字"),
-    ("轻小说标题", "跳跃动感的日系轻小说封面标题字"),
-    ("奇幻哥特", "华丽中世纪哥特尖角字体"),
-    ("机甲科幻", "锐利硬朗的未来科幻机甲字体"),
-    ("街头涂鸦", "张扬不羁的街头喷漆涂鸦字"),
-    ("英文花体", "优雅连笔英文花体签名"),
-    ("像素体", "复古8-bit点阵像素字体"),
-    ("气泡膨胀", "饱满Q弹的3D膨胀气泡字"),
-    ("浮世绘明朝", "粗犷带木刻肌理的浮世绘明朝宋体"),
-    ("包豪斯几何", "极简几何比例的包豪斯无衬线体"),
-    ("装饰艺术", "高瘦对称重心偏高的Art Deco装饰体"),
-    ("维多利亚", "带精致卷草衬线的维多利亚雕花体"),
-    ("酸性扭曲", "极端拉伸波浪扭曲的酸性先锋字体"),
-    ("粗野重黑", "笨重压满版面的粗野主义超黑压缩体"),
-    ("老式打字机", "带微微磨损的复古打字机等宽体"),
-    ("剪纸手作", "带不规则剪刀毛边的手作剪纸字"),
-    ("铅印活字", "油墨微晕的传统金属铅印老宋体"),
-    ("日系POP", "元气饱满的日系圆黑POP广告字"),
-];
-
-const TEXT_MATERIAL_PRESETS: [(&str, &str); 36] = [
-    ("纯白", "纯净高对比白色字面"),
-    ("鎏金烫金", "反射光泽的鎏金金属烫金质感"),
-    ("液态铬银", "水银般高反光镜面液态铬金属"),
-    ("全息镭射", "随视角变幻的青紫粉全息镭射幻彩膜"),
-    ("色散玻璃", "高透棱镜水晶玻璃与彩虹色散折射"),
-    ("冰晶霜花", "晶莹剔透的冰块结晶与霜花纹理"),
-    ("磨砂毛玻璃", "半透明磨砂玻璃拟态质感"),
-    ("荧光霓虹", "通电发光的玻璃霓虹灯管"),
-    ("水彩晕染", "柔和水彩渗透晕染笔触"),
-    ("粉笔蜡笔", "粗糙复古粉笔与蜡笔手绘质感"),
-    ("刺绣织物", "密实彩线平针刺绣缝制质感"),
-    ("玫瑰金压凹", "细腻棉纸上的玫瑰金压凹烫印"),
-    ("珠宝镶嵌", "镶嵌晶莹宝石与藤蔓浮雕"),
-    ("果冻亚克力", "通透软润的糖果色亚克力果冻质感"),
-    ("陶瓷釉面", "温润反光的粉彩手工釉面陶瓷质感"),
-    ("手工软陶", "带细腻指纹肌理的哑光手工软陶"),
-    ("毛绒丝绒", "柔软蓬松的粉彩毛绒与天鹅绒质感"),
-    ("毛线针织", "粗犷温暖的立体毛线编织肌理"),
-    ("折纸压痕", "几何折痕锋利的哑光艺术折纸质感"),
-    ("多层剪纸", "层层叠放带阴影的多彩卡纸剪纸"),
-    ("金缮裂瓷", "裂纹瓷器以耀眼黄金金缮修补"),
-    ("彩色花窗", "教堂彩色透光玻璃与深色铅条镶嵌"),
-    ("植物藤蔓", "翠绿藤蔓缠绕与嫩叶生长质感"),
-    ("青苔繁花", "厚实青苔覆盖与细碎野花绽放"),
-    ("蜂蜜琥珀", "琥珀色黏稠滴落的通透蜂蜜糖浆"),
-    ("融化巧克力", "丝滑浓稠光泽流淌的融化巧克力"),
-    ("焦糖淋面", "暖金琥珀色镜面焦糖淋面质感"),
-    ("火焰熔岩", "炽热赤红裂纹岩浆与跃动火舌"),
-    ("云雾烟气", "轻盈飘渺的背光彩色烟雾云絮"),
-    ("大理石纹", "天然灰白纹理与金线交织大理石"),
-    ("拉丝钛金", "冷峻细腻拉丝纹理钛合金金属"),
-    ("铜锈青铜", "古旧沧桑带蓝绿铜锈的雕铸青铜"),
-    ("丝绸缎带", "柔滑流动泛着微光的丝绸缎带"),
-    ("珍珠母贝", "柔和虹彩微光的天然珍珠母贝"),
-    ("黑漆描金", "深邃黑漆底配精致莳绘金粉"),
-    ("火漆蜡封", "深红复古火漆印章蜡封光泽"),
-];
-
-const TEXT_EFFECT_PRESETS: [(&str, &str); 28] = [
-    ("3D立体", "强透视3D立体挤压倒角结构"),
-    ("粗描边", "干净利落的黑色漫画粗描边"),
-    ("多重描边", "双色偏移多重发光描边"),
-    ("镂空剪纸", "负空间镂空模版字体"),
-    ("外发光", "柔和扩散的背光外发光"),
-    ("RGB故障", "故障艺术RGB色散分离与扫描线"),
-    ("波普网点", "复古波普半调网点阴影"),
-    ("Riso叠印", "孔版印刷错位叠印与粗颗粒肌理"),
-    ("柔和投影", "立体柔和弥散投影"),
-    ("火焰电弧", "跃动火焰能量与细碎电弧缠绕"),
-    ("星光碎钻", "细闪星芒与高光粒子点缀"),
-    ("水墨飞白", "飞白墨迹与宣纸墨滴飞溅"),
-    ("做旧磨砂", "微弱斑驳的复古做旧印刷磨损"),
-    ("剪影融合", "文字内部嵌入画面光影与角色剪影"),
-    ("液态滴落", "黏稠液体边缘拉丝向下滴落"),
-    ("玻璃碎裂", "锋利冰晶碎片爆裂飞溅效果"),
-    ("热浪扭曲", "炽热空气折射造成的波动热浪"),
-    ("余烬火星", "暗红余烬与四处飞舞的金色火星"),
-    ("雷电发光", "锐利青白闪电弧光沿笔画游走"),
-    ("极光流彩", "如北极光般流动过渡的梦幻色带"),
-    ("全息投影", "半透明扫描线科幻全息浮空投影"),
-    ("线框透视", "精细发光的3D几何线框网格透视"),
-    ("VHS雪花", "80年代录像带雪花噪点与水平条纹"),
-    ("双重曝光", "文字与梦境风景半透明双重曝光"),
-    ("金属雕刻", "精细版画斜线阴刻金属雕花纹理"),
-    ("浮雕压痕", "深压凸起与细腻内阴影浮雕效果"),
-    ("星云宇宙", "字内填充璀璨深空星云与银河"),
-    ("水波涟漪", "清澈水面荡漾倒影与焦散波纹"),
-];
-
-const TEXT_LAYOUT_PRESETS: [(&str, &str); 24] = [
-    ("竖排", "传统日系竖排标题排版"),
-    ("微倾斜", "微倾斜动感张力排版"),
-    ("穿插交叠", "笔画前后穿插与人物图像交叠"),
-    ("不对称", "时尚不对称错落网格排版"),
-    ("印章红底", "传统朱砂红色印章方框底衬"),
-    ("撕纸胶带", "手帐风撕纸纸胶带底衬"),
-    ("贴纸白边", "厚实白色模切贴纸外边框"),
-    ("金属铭牌", "拉丝金属铭牌装饰框底板"),
-    ("对话框", "经典漫画斜切对话气泡框"),
-    ("角标丝带", "飘带横幅与装饰徽章底纹"),
-    ("中英副标", "大号主标题搭配精致小号英文副标"),
-    ("双层对比", "高饱和撞色双层文字堆叠"),
-    ("复古邮戳", "欧式圆形邮戳与齿轮花边徽标"),
-    ("对称徽章", "严格居中对称的奢华徽章外框"),
-    ("档案编号", "工业风档案编号细线表格框"),
-    ("弧形环绕", "优雅圆弧路径环绕主体构图"),
-    ("宽字距", "拉满呼吸感的全角宽字距排版"),
-    ("爆炸星芒", "漫画高能锯齿爆炸星芒衬底"),
-    ("警示斜纹", "街头黑黄工业警示斜纹横带"),
-    ("书腰飘带", "日系实体书腰封式横向色块底"),
-    ("古风卷轴", "展开式宣纸古风题字卷轴底衬"),
-    ("票据撕边", "带打孔虚线的复古电影票据边框"),
-    ("放射光芒", "对称放射状太阳光芒装饰背景"),
-    ("网格构成", "严谨理性瑞士风格几何网格对齐"),
-];
-
-const TEXT_COMBO_PRESETS: [(&str, &str); 28] = [
-    (
-        "轻小说封面",
-        "跳跃动感的日系轻小说封面标题字，双色偏移多重发光描边，高饱和撞色双层文字堆叠，细闪星芒与高光粒子点缀",
-    ),
-    (
-        "游戏Logo",
-        "锐利硬朗的未来科幻机甲字体，反射光泽的鎏金金属烫金质感，强透视3D立体挤压倒角结构，双色偏移多重发光描边",
-    ),
-    (
-        "赛博霓虹",
-        "发光霓虹灯管艺术字，随视角变幻的青紫粉全息镭射幻彩膜，故障艺术RGB色散分离与扫描线，柔和扩散的背光外发光",
-    ),
-    (
-        "Y2K液态金属",
-        "饱满Q弹的3D膨胀气泡字，水银般高反光镜面液态铬金属，随视角变幻的青紫粉全息镭射幻彩膜，强透视3D立体挤压倒角结构",
-    ),
-    (
-        "国潮水墨烫金",
-        "豪放苍劲毛笔书法字体，反射光泽的鎏金金属烫金质感，飞白墨迹与宣纸墨滴飞溅，传统朱砂红色印章方框底衬",
-    ),
-    (
-        "清透冰晶",
-        "优雅复古衬线宋体，高透棱镜水晶玻璃与彩虹色散折射，晶莹剔透的冰块结晶与霜花纹理，立体柔和弥散投影",
-    ),
-    (
-        "复古Riso海报",
-        "厚重现代粗黑体无衬线字体，孔版印刷错位叠印与粗颗粒肌理，复古波普半调网点阴影，微弱斑驳的复古做旧印刷磨损",
-    ),
-    (
-        "街头涂鸦贴纸",
-        "张扬不羁的街头喷漆涂鸦字，厚实白色模切贴纸外边框，微倾斜动感张力排版，干净利落的黑色漫画粗描边",
-    ),
-    (
-        "奇幻RPG标题",
-        "华丽中世纪哥特尖角字体，镶嵌晶莹宝石与藤蔓浮雕，反射光泽的鎏金金属烫金质感，柔和扩散的背光外发光",
-    ),
-    (
-        "手帐刺绣治愈",
-        "灵动自然手写体，密实彩线平针刺绣缝制质感，手帐风撕纸纸胶带底衬，柔和水彩渗透晕染笔触",
-    ),
-    (
-        "包豪斯海报",
-        "极简几何比例的包豪斯无衬线体，纯净高对比白色字面，严谨理性瑞士风格几何网格对齐，红黄蓝原色几何色块构成",
-    ),
-    (
-        "酸性先锋",
-        "极端拉伸波浪扭曲的酸性先锋字体，水银般高反光镜面液态铬金属，荧光绿与电光紫高饱和撞色，随视角变幻的青紫粉全息镭射幻彩膜",
-    ),
-    (
-        "蒸汽波复古",
-        "拉满呼吸感的全角宽字距排版，80年代录像带雪花噪点与水平条纹，故障艺术RGB色散分离与扫描线，粉紫青蓝复古霓虹渐变",
-    ),
-    (
-        "浮世绘版画",
-        "粗犷带木刻肌理的浮世绘明朝宋体，传统日系竖排标题排版，传统朱砂红色印章方框底衬，微弱斑驳的复古做旧印刷磨损",
-    ),
-    (
-        "ArtDeco奢华",
-        "高瘦对称重心偏高的Art Deco装饰体，反射光泽的鎏金金属烫金质感，对称放射状太阳光芒装饰背景，黑金高对比优雅线条",
-    ),
-    (
-        "粗野主义",
-        "笨重压满版面的粗野主义超黑压缩体，高饱和撞色双层文字堆叠，街头黑黄工业警示斜纹横带，强烈原始视觉冲击力",
-    ),
-    (
-        "金缮禅意",
-        "优雅复古衬线宋体，裂纹瓷器以耀眼黄金金缮修补，博物馆聚光灯戏剧性高光，深邃静谧暗色背景",
-    ),
-    (
-        "彩色花窗",
-        "华丽中世纪哥特尖角字体，教堂彩色透光玻璃与深色铅条镶嵌，阳光穿透玻璃投射绚丽彩虹光斑，立体柔和弥散投影",
-    ),
-    (
-        "软陶黏土",
-        "圆润可爱圆体字，带细腻指纹肌理的哑光手工软陶，温润柔和棚拍漫反射光影，清新马卡龙糖果配色",
-    ),
-    (
-        "毛绒治愈",
-        "饱满Q弹的3D膨胀气泡字，柔软蓬松的粉彩毛绒与天鹅绒质感，温暖柔和逆光绒毛高光，细腻可见白色车缝线",
-    ),
-    (
-        "森系植物",
-        "灵动自然手写体，翠绿藤蔓缠绕与嫩叶生长质感，厚实青苔覆盖与细碎野花绽放，林间斑驳柔和阳光穿透",
-    ),
-    (
-        "折纸立体",
-        "几何折痕锋利的哑光艺术折纸质感，层层叠放带阴影的多彩卡纸剪纸，干净侧光突出折边锐利轮廓",
-    ),
-    (
-        "蜜糖甜品",
-        "饱满Q弹的3D膨胀气泡字，琥珀色黏稠滴落的通透蜂蜜糖浆，黏稠液体边缘拉丝向下滴落，晶莹高光背光透射",
-    ),
-    (
-        "火焰燃系",
-        "张力十足的日式漫画拟声字，炽热赤红裂纹岩浆与跃动火舌，暗红余烬与四处飞舞的金色火星，炽热空气折射造成的波动热浪",
-    ),
-    (
-        "梦幻彩烟",
-        "优雅连笔英文花体签名，轻盈飘渺的背光彩色烟雾云絮，如北极光般流动过渡的梦幻色带，深暗背景强烈对比",
-    ),
-    (
-        "火漆信笺",
-        "带精致卷草衬线的维多利亚雕花体，深红复古火漆印章蜡封光泽，欧式圆形邮戳与齿轮花边徽标，做旧棉质羊皮纸背景",
-    ),
-    (
-        "巴洛克雕花",
-        "带精致卷草衬线的维多利亚雕花体，精细版画斜线阴刻金属雕花纹理，深压凸起与细腻内阴影浮雕效果，镶嵌晶莹宝石与藤蔓浮雕",
-    ),
-    (
-        "科幻全息",
-        "锐利硬朗的未来科幻机甲字体，半透明扫描线科幻全息浮空投影，精细发光的3D几何线框网格透视，工业风档案编号细线表格框",
-    ),
-];
-
 fn apply_style_combo(caption: &mut String, combo: &str) {
     let mut parts: Vec<String> = caption
         .split(['，', ',', '\n'])
@@ -3715,7 +3478,12 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     }
     let mut drag = state.moss_tab.editorial.layout_drag;
     let mut show_bg = state.moss_tab.editorial.layout_show_bg;
-    let mut text_tab = state.moss_tab.editorial.layout_text_tab.min(4);
+    let mut text_tab = state
+        .moss_tab
+        .editorial
+        .layout_text_tab
+        .min(super::moss_text_presets::TEXT_PRESET_TABS.len() - 1);
+    let mut text_query = state.moss_tab.editorial.layout_text_query.clone();
     let loading = state.moss_tab.editorial.layout_loading;
     let error = state.moss_tab.editorial.layout_error.clone();
     let mut status = state.moss_tab.editorial.layout_status.clone();
@@ -4272,93 +4040,207 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                         ui.available_width(),
                                                     );
                                                     ui.add_space(5.0);
-                                                    let tabs: [(&str, &[(&str, &str)]); 5] = [
-                                                        ("字体", &TEXT_FONT_PRESETS[..]),
-                                                        ("材质", &TEXT_MATERIAL_PRESETS[..]),
-                                                        ("特效", &TEXT_EFFECT_PRESETS[..]),
-                                                        ("版式", &TEXT_LAYOUT_PRESETS[..]),
-                                                        ("一键组合", &TEXT_COMBO_PRESETS[..]),
-                                                    ];
-                                                    ui.horizontal_wrapped(|ui| {
-                                                        ui.spacing_mut().item_spacing =
-                                                            Vec2::new(4.0, 3.0);
-                                                        for (idx, (title, presets)) in
-                                                            tabs.iter().enumerate()
-                                                        {
-                                                            let active_cnt = if idx < 4 {
-                                                                presets
-                                                                    .iter()
-                                                                    .filter(|(_, p)| {
-                                                                        item.caption
-                                                                            .split(['，', ',', '\n'])
-                                                                            .any(|s| s.trim() == *p)
-                                                                    })
-                                                                    .count()
-                                                            } else {
-                                                                0
-                                                            };
-                                                            let label = if active_cnt > 0 {
-                                                                format!("{title} ({active_cnt})")
-                                                            } else {
-                                                                (*title).to_owned()
-                                                            };
-                                                            if chip_button(
+                                                    let tabs = &super::moss_text_presets::TEXT_PRESET_TABS;
+                                                    let total_presets =
+                                                        super::moss_text_presets::TOTAL_TEXT_PRESETS;
+                                                    ui.horizontal(|ui| {
+                                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                                        let sw =
+                                                            (ui.available_width() - 36.0).max(120.0);
+                                                        text_input(
+                                                            ui,
+                                                            &theme,
+                                                            &mut text_query,
+                                                            &format!(
+                                                                "搜索全部 {total_presets} 项风格（金属/玻璃/敦煌/霓虹…）"
+                                                            ),
+                                                            sw,
+                                                        );
+                                                        if !text_query.is_empty()
+                                                            && button_sized(
                                                                 ui,
                                                                 cx,
-                                                                &label,
-                                                                text_tab == idx,
-                                                            ) {
-                                                                text_tab = idx;
-                                                            }
-                                                        }
-                                                    });
-                                                    ui.add_space(3.0);
-                                                    let (_, cur_presets) = tabs[text_tab];
-                                                    let is_combo = text_tab == 4;
-                                                    ui.horizontal_wrapped(|ui| {
-                                                        ui.spacing_mut().item_spacing =
-                                                            Vec2::new(4.0, 3.0);
-                                                        for (short, phrase) in cur_presets {
-                                                            let active = if is_combo {
-                                                                false
-                                                            } else {
-                                                                item.caption
-                                                                    .split(['，', ',', '\n'])
-                                                                    .any(|p| p.trim() == *phrase)
-                                                            };
-                                                            let resp = button_sized(
-                                                                ui,
-                                                                cx,
-                                                                if active {
-                                                                    ButtonKind::Primary
-                                                                } else {
-                                                                    ButtonKind::Secondary
-                                                                },
+                                                                ButtonKind::Secondary,
                                                                 ButtonSize::Sm,
-                                                                short,
+                                                                "×",
                                                                 None,
                                                                 true,
                                                             )
-                                                            .on_hover_text(*phrase);
-                                                            if resp.clicked() {
-                                                                if is_combo {
-                                                                    apply_style_combo(
-                                                                        &mut item.caption,
-                                                                        phrase,
-                                                                    );
-                                                                } else {
-                                                                    toggle_style_phrase(
-                                                                        &mut item.caption,
-                                                                        phrase,
-                                                                    );
-                                                                }
-                                                            }
+                                                            .on_hover_text("清空搜索")
+                                                            .clicked()
+                                                        {
+                                                            text_query.clear();
                                                         }
                                                     });
+                                                    let tq = text_query.trim().to_lowercase();
+                                                    if tq.is_empty() {
+                                                        ui.add_space(4.0);
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            ui.spacing_mut().item_spacing =
+                                                                Vec2::new(4.0, 3.0);
+                                                            for (idx, tab) in tabs.iter().enumerate()
+                                                            {
+                                                                let active_cnt = if !tab.is_combo {
+                                                                    tab.items
+                                                                        .iter()
+                                                                        .filter(|(_, p)| {
+                                                                            item.caption
+                                                                                .split([
+                                                                                    '，', ',', '\n',
+                                                                                ])
+                                                                                .any(|s| {
+                                                                                    s.trim() == *p
+                                                                                })
+                                                                        })
+                                                                        .count()
+                                                                } else {
+                                                                    0
+                                                                };
+                                                                let label = if active_cnt > 0 {
+                                                                    format!(
+                                                                        "{} ({active_cnt})",
+                                                                        tab.title
+                                                                    )
+                                                                } else {
+                                                                    tab.title.to_owned()
+                                                                };
+                                                                if chip_button(
+                                                                    ui,
+                                                                    cx,
+                                                                    &label,
+                                                                    text_tab == idx,
+                                                                ) {
+                                                                    text_tab = idx;
+                                                                }
+                                                            }
+                                                        });
+                                                        ui.add_space(3.0);
+                                                        let cur_tab = &tabs[text_tab];
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            ui.spacing_mut().item_spacing =
+                                                                Vec2::new(4.0, 3.0);
+                                                            for (short, phrase) in cur_tab.items {
+                                                                let active = if cur_tab.is_combo {
+                                                                    false
+                                                                } else {
+                                                                    item.caption
+                                                                        .split(['，', ',', '\n'])
+                                                                        .any(|p| p.trim() == *phrase)
+                                                                };
+                                                                let resp = button_sized(
+                                                                    ui,
+                                                                    cx,
+                                                                    if active {
+                                                                        ButtonKind::Primary
+                                                                    } else {
+                                                                        ButtonKind::Secondary
+                                                                    },
+                                                                    ButtonSize::Sm,
+                                                                    short,
+                                                                    None,
+                                                                    true,
+                                                                )
+                                                                .on_hover_text(*phrase);
+                                                                if resp.clicked() {
+                                                                    if cur_tab.is_combo {
+                                                                        apply_style_combo(
+                                                                            &mut item.caption,
+                                                                            phrase,
+                                                                        );
+                                                                    } else {
+                                                                        toggle_style_phrase(
+                                                                            &mut item.caption,
+                                                                            phrase,
+                                                                        );
+                                                                    }
+                                                                }
+                                                            }
+                                                        });
+                                                    } else {
+                                                        ui.add_space(4.0);
+                                                        let mut hits = 0usize;
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            ui.spacing_mut().item_spacing =
+                                                                Vec2::new(4.0, 3.0);
+                                                            for tab in tabs {
+                                                                for (short, phrase) in tab.items {
+                                                                    if !short
+                                                                        .to_lowercase()
+                                                                        .contains(&tq)
+                                                                        && !phrase
+                                                                            .to_lowercase()
+                                                                            .contains(&tq)
+                                                                        && !tab
+                                                                            .title
+                                                                            .to_lowercase()
+                                                                            .contains(&tq)
+                                                                    {
+                                                                        continue;
+                                                                    }
+                                                                    hits += 1;
+                                                                    let active = if tab.is_combo {
+                                                                        false
+                                                                    } else {
+                                                                        item.caption
+                                                                            .split([
+                                                                                '，', ',', '\n',
+                                                                            ])
+                                                                            .any(|p| {
+                                                                                p.trim() == *phrase
+                                                                            })
+                                                                    };
+                                                                    let btn_label = if tab.is_combo {
+                                                                        format!("组合·{short}")
+                                                                    } else {
+                                                                        (*short).to_owned()
+                                                                    };
+                                                                    let resp = button_sized(
+                                                                        ui,
+                                                                        cx,
+                                                                        if active {
+                                                                            ButtonKind::Primary
+                                                                        } else {
+                                                                            ButtonKind::Secondary
+                                                                        },
+                                                                        ButtonSize::Sm,
+                                                                        &btn_label,
+                                                                        None,
+                                                                        true,
+                                                                    )
+                                                                    .on_hover_text(format!(
+                                                                        "[{}] {phrase}",
+                                                                        tab.title
+                                                                    ));
+                                                                    if resp.clicked() {
+                                                                        if tab.is_combo {
+                                                                            apply_style_combo(
+                                                                                &mut item.caption,
+                                                                                phrase,
+                                                                            );
+                                                                        } else {
+                                                                            toggle_style_phrase(
+                                                                                &mut item.caption,
+                                                                                phrase,
+                                                                            );
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        });
+                                                        if hits == 0 {
+                                                            muted_label(
+                                                                ui,
+                                                                &theme,
+                                                                "没有匹配的预设词",
+                                                            );
+                                                        }
+                                                    }
                                                     muted_label(
                                                         ui,
                                                         &theme,
-                                                        "共 140 项插画文字渲染预设（悬停看完整词）；MOSS JSON 无独立字体字段，精准 TTF 字体/色值/描边请用左侧「文字特效」页签。",
+                                                        &format!(
+                                                            "共 {total_presets} 项预设（悬停看完整词，支持跨分类搜索）；MOSS JSON 无独立字体字段，精准 TTF 字体请用左侧「文字特效」。"
+                                                        ),
                                                     );
                                                 }
                                                 ui.add_space(4.0);
@@ -4532,6 +4414,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
     state.moss_tab.editorial.layout_drag = drag;
     state.moss_tab.editorial.layout_show_bg = show_bg;
     state.moss_tab.editorial.layout_text_tab = text_tab;
+    state.moss_tab.editorial.layout_text_query = text_query;
     state.moss_tab.editorial.layout_status = status;
 
     if do_fetch {

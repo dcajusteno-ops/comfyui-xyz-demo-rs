@@ -18,6 +18,7 @@ pub mod lora;
 pub mod lora_chips;
 pub mod moss;
 pub mod moss_editorial;
+pub mod moss_text_presets;
 pub mod multi;
 pub mod noobai;
 pub mod notes;
