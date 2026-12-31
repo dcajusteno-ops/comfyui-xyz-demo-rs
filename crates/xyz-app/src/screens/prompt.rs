@@ -3451,7 +3451,7 @@ fn editor_middle(
             "prompt-editor-per-page",
             &mut per,
             &per_opts,
-            116.0,
+            132.0,
         ) {
             state.prompt.editor.items_per_page = per;
             state.prompt.editor.page = 1;

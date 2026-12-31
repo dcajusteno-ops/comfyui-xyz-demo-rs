@@ -21,17 +21,24 @@ pub fn decode_file(path: &Path) -> Result<ColorImage, String> {
 }
 
 /// 纹理缓存单张最长边上限：超过则按面积均值等比缩小。
-/// 示例图常见 4K+（4577×5460 解码后约 100 MB），不设上限会单张吃满 128 MB 纹理预算并触发 LRU 抖动。
+/// 示例图常见 4K+（4577×5460 解码后约 100 MB），不设上限会单张吃满缓存预算并触发 LRU 抖动。
 pub const TEXTURE_MAX_EDGE: usize = 2048;
 
+/// 缩略图纹理最长边上限（卡片网格使用，大幅降低纹理缓存占用）。
+pub const THUMB_MAX_EDGE: usize = 512;
+
 pub fn cap_texture_size(image: ColorImage) -> ColorImage {
+    cap_texture_max_edge(image, TEXTURE_MAX_EDGE)
+}
+
+pub fn cap_texture_max_edge(image: ColorImage, max_edge: usize) -> ColorImage {
     let [w, h] = image.resolution();
     let longest = w.max(h);
-    if longest <= TEXTURE_MAX_EDGE || w == 0 || h == 0 {
+    if max_edge == 0 || longest <= max_edge || w == 0 || h == 0 {
         return image;
     }
-    let nw = ((w * TEXTURE_MAX_EDGE) / longest).max(1);
-    let nh = ((h * TEXTURE_MAX_EDGE) / longest).max(1);
+    let nw = ((w * max_edge) / longest).max(1);
+    let nh = ((h * max_edge) / longest).max(1);
     let src = image.pixels();
     let mut out = vec![egui::Color32::TRANSPARENT; nw * nh];
     for y in 0..nh {

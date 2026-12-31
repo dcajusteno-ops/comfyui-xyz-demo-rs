@@ -910,26 +910,38 @@ fn preset_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
         },
     );
     state.moss_tab.preset_draft = draft.clone();
-    let confirmed = outcome.closed && result.flatten() == Some(true) && !draft.trim().is_empty();
-    if outcome.closed {
+    let action = result.flatten();
+    let confirmed = action == Some(true) && !draft.trim().is_empty();
+    if outcome.closed || action.is_some() {
         state.moss_tab.preset_modal = None;
     }
     if confirmed {
         let name = draft.trim().to_owned();
-        let snapshot = serde_json::to_value(&state.moss_tab.params).unwrap_or(Value::Null);
         let now_ms = crate::screens::notes::now_ms();
-        let preset = Preset {
-            id: format!("preset-{now_ms}"),
-            name: name.clone(),
-            target: "moss".to_owned(),
-            snapshot,
-            created_at: now_ms,
-            updated_at: now_ms,
-        };
-        state.moss_tab.selected_preset = preset.id.clone();
-        state.default_tab.presets.push(preset);
+        match modal_kind {
+            PresetModal::Save => {
+                let snapshot = serde_json::to_value(&state.moss_tab.params).unwrap_or(Value::Null);
+                let preset = Preset {
+                    id: format!("preset-{now_ms}"),
+                    name: name.clone(),
+                    target: "moss".to_owned(),
+                    snapshot,
+                    created_at: now_ms,
+                    updated_at: now_ms,
+                };
+                state.moss_tab.selected_preset = preset.id.clone();
+                state.default_tab.presets.push(preset);
+                state.moss_tab.flash(format!("已保存预设「{name}」"), now);
+            }
+            PresetModal::Rename(id) => {
+                if let Some(preset) = state.default_tab.presets.iter_mut().find(|p| p.id == id) {
+                    preset.name = name.clone();
+                    preset.updated_at = now_ms;
+                }
+                state.moss_tab.flash(format!("已改名「{name}」"), now);
+            }
+        }
         state.persist_presets();
-        state.moss_tab.flash(format!("已保存预设「{name}」"), now);
     }
 }
 

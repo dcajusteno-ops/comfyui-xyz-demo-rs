@@ -1,7 +1,8 @@
 //! 输入控件：单行 / 多行 / 数字 / 搜索（对齐 `FormFields.tsx` / `TextField` / `NumberField` / `TextAreaField`）。
 
 use egui::{
-    Align, CornerRadius, Frame, Layout, Margin, Rect, Response, Sense, Stroke, TextEdit, Ui, Vec2,
+    Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Response, Sense, Stroke, TextEdit,
+    Ui, Vec2,
 };
 
 use crate::fonts;
@@ -103,33 +104,46 @@ pub fn slider_f32(
     width: f32,
 ) -> Response {
     let height = 24.0;
-    let value_w = 46.0;
-    let track_w = (width - value_w - 10.0).max(40.0);
-    let (rect, mut response) =
-        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
+    let value_w = 52.0;
+    let gap = 8.0;
+    let track_w = (width - value_w - gap).max(40.0);
     let min = *range.start();
     let max = *range.end();
     let span = (max - min).max(f32::EPSILON);
+    let decimals = if span <= 2.0 { 2 } else { 1 };
+    let speed = if span <= 2.0 { 0.01 } else { 0.1 };
+    let (row_rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let track_hit = egui::Rect::from_min_size(row_rect.min, egui::vec2(track_w, height));
+    let mut response = ui.interact(
+        track_hit,
+        ui.scope_id().with((
+            "slider-track",
+            label,
+            row_rect.min.x.to_bits(),
+            row_rect.min.y.to_bits(),
+        )),
+        egui::Sense::click_and_drag(),
+    );
     if (response.dragged() || response.clicked()) && response.interact_pointer_pos().is_some() {
         if let Some(pos) = response.interact_pointer_pos() {
-            let t = ((pos.x - rect.left()) / track_w).clamp(0.0, 1.0);
+            let t = ((pos.x - track_hit.left()) / track_w).clamp(0.0, 1.0);
             *value = min + t * span;
             response.mark_changed();
         }
     }
     let painter = ui.painter().clone();
     let track = egui::Rect::from_min_size(
-        egui::pos2(rect.left(), rect.center().y - 3.0),
+        egui::pos2(track_hit.left(), track_hit.center().y - 3.0),
         egui::vec2(track_w, 6.0),
     );
     crate::widgets::rounded_rect(&painter, track, 3, theme.surface_hover(), None);
     let t = ((*value - min) / span).clamp(0.0, 1.0);
     let fill = egui::Rect::from_min_size(track.min, egui::vec2((track_w * t).max(6.0), 6.0));
     crate::widgets::rounded_rect(&painter, fill, 3, theme.accent(), None);
-    let knob = egui::pos2(rect.left() + track_w * t, rect.center().y);
+    let knob = egui::pos2(track_hit.left() + track_w * t, track_hit.center().y);
     painter.circle_filled(knob, 7.5, theme.accent());
     let box_rect = egui::Rect::from_min_size(
-        egui::pos2(rect.right() - value_w, rect.center().y - 12.0),
+        egui::pos2(row_rect.right() - value_w, row_rect.center().y - 12.0),
         egui::vec2(value_w, 24.0),
     );
     crate::widgets::rounded_rect(
@@ -139,14 +153,51 @@ pub fn slider_f32(
         theme.input_bg(),
         Some(Stroke::new(1.0, theme.border())),
     );
-    let decimals = if span <= 2.0 { 2 } else { 1 };
-    painter.text(
-        box_rect.center(),
-        egui::Align2::CENTER_CENTER,
-        format!("{value:.decimals$}"),
-        fonts::regular(12.0),
-        theme.text(),
-    );
+    let mut dv_changed = false;
+    let mut dv_focused = false;
+    let prev = *value;
+    ui.scope(|ui| {
+        let visuals = ui.visuals_mut();
+        visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
+        visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, theme.text());
+        visuals.widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
+        visuals.widgets.hovered.bg_fill = Color32::TRANSPARENT;
+        visuals.widgets.hovered.bg_stroke = Stroke::NONE;
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, theme.text());
+        visuals.widgets.active.weak_bg_fill = Color32::TRANSPARENT;
+        visuals.widgets.active.bg_fill = Color32::TRANSPARENT;
+        visuals.widgets.active.bg_stroke = Stroke::NONE;
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0, theme.text());
+        visuals.extreme_bg_color = Color32::TRANSPARENT;
+        visuals.override_text_color = Some(theme.text());
+        ui.spacing_mut().interact_size = egui::vec2(value_w - 2.0, 22.0);
+        ui.spacing_mut().button_padding = egui::vec2(2.0, 0.0);
+        let dv_resp = ui.put(
+            box_rect.shrink(1.0),
+            egui::DragValue::new(value)
+                .range(range)
+                .speed(speed)
+                .fixed_decimals(decimals),
+        );
+        dv_focused = dv_resp.has_focus();
+        if dv_resp.changed() || (*value - prev).abs() > f32::EPSILON {
+            dv_changed = true;
+        }
+    });
+    if dv_focused {
+        crate::widgets::rounded_rect(
+            &painter,
+            box_rect,
+            6,
+            Color32::TRANSPARENT,
+            Some(Stroke::new(1.5, theme.accent())),
+        );
+    }
+    if dv_changed {
+        response.mark_changed();
+    }
     if label.is_empty() {
         response
     } else {

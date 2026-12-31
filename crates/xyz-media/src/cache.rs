@@ -1,10 +1,10 @@
-//! 纹理 LRU 缓存：按字节预算淘汰最久未用的纹理（默认 128 MB）。
+//! 纹理 LRU 缓存：按字节预算淘汰最久未用的纹理（默认 256 MB）。
 
 use std::collections::HashMap;
 
 use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 
-pub const DEFAULT_TEXTURE_BUDGET: usize = 128 * 1024 * 1024;
+pub const DEFAULT_TEXTURE_BUDGET: usize = 256 * 1024 * 1024;
 
 struct Entry {
     handle: TextureHandle,

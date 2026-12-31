@@ -2831,9 +2831,16 @@ impl AppState {
             } else {
                 api.get_bytes(&key)
             };
+            let max_edge = if key.starts_with("/comfy/mossed/thumb/")
+                || key.starts_with("/comfy/mossed/pose/img/thumb/")
+            {
+                xyz_media::THUMB_MAX_EDGE
+            } else {
+                xyz_media::TEXTURE_MAX_EDGE
+            };
             let result = bytes
                 .and_then(|bytes| xyz_media::decode_image(&bytes))
-                .map(xyz_media::cap_texture_size);
+                .map(|image| xyz_media::cap_texture_max_edge(image, max_edge));
             let _ = tx.send(AppEvent::Image { key, result });
             ctx.request_repaint();
         });

@@ -1324,8 +1324,9 @@ fn preset_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
         },
     );
     state.default_tab.preset_draft = draft.clone();
-    let confirmed = outcome.closed && result.flatten() == Some(true) && !draft.trim().is_empty();
-    if outcome.closed {
+    let action = result.flatten();
+    let confirmed = action == Some(true) && !draft.trim().is_empty();
+    if outcome.closed || action.is_some() {
         state.default_tab.preset_modal = None;
     }
     if confirmed {

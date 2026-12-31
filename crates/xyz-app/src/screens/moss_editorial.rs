@@ -2576,7 +2576,10 @@ fn image_card(
         Vec2::new(width - 8.0, image_h - 4.0),
     );
     if let Some(url) = thumb_url {
-        state.ensure_image(ctx, url);
+        let visible = ui.clip_rect().expand(240.0).intersects(img_rect);
+        if visible {
+            state.ensure_image(ctx, url);
+        }
         let tex_id = state.textures.get(url).map(|handle| handle.id());
         if let Some(tex_id) = tex_id {
             rounded_image(
@@ -6578,7 +6581,9 @@ fn pose_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, _now: 
                                     "/comfy/mossed/pose/img/thumb/{}",
                                     xyz_core::exampleimages::query_escape(&pose.id)
                                 );
-                                state.ensure_image(ctx, &url);
+                                if ui.clip_rect().expand(240.0).intersects(img_rect) {
+                                    state.ensure_image(ctx, &url);
+                                }
                                 if let Some(tex) = state.textures.get(&url) {
                                     rounded_image(
                                         ui.painter(),

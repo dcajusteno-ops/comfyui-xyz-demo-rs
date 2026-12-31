@@ -91,30 +91,12 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 Some(Stroke::new(1.0, theme.border())),
             );
             let media = content.shrink(14.0);
-            // 棋盘格底（对齐 `.lm-lightbox-media-container`）
-            let cell = 20.0;
-            let mut row = 0;
-            let mut y = media.top();
-            while y < media.bottom() {
-                let mut col = 0;
-                let mut x = media.left();
-                while x < media.right() {
-                    if (row + col) % 2 == 0 {
-                        let r = Rect::from_min_max(
-                            egui::pos2(x, y),
-                            egui::pos2(
-                                (x + cell).min(media.right()),
-                                (y + cell).min(media.bottom()),
-                            ),
-                        );
-                        painter.rect_filled(r, egui::CornerRadius::ZERO, theme.accent_soft());
-                    }
-                    x += cell;
-                    col += 1;
-                }
-                y += cell;
-                row += 1;
-            }
+            let matte = if theme.is_dark() {
+                Color32::from_rgb(15, 17, 23)
+            } else {
+                Color32::from_rgb(232, 230, 226)
+            };
+            rounded_rect(&painter, media, 8, matte, None);
 
             let hovered = ui.rect_contains_pointer(media);
             if hovered {
@@ -125,6 +107,14 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
             }
             let media_resp =
                 ui.interact(media, Id::unique("lightbox-media"), Sense::click_and_drag());
+            if media_resp.double_clicked() {
+                if (zoom - 1.0).abs() < 0.05 {
+                    zoom = 2.0;
+                } else {
+                    zoom = 1.0;
+                    offset = Vec2::ZERO;
+                }
+            }
             if zoom > 1.0 && media_resp.dragged() {
                 offset += media_resp.drag_delta();
             }
@@ -143,17 +133,54 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                     }
                 });
             if let Some((tex_id, size)) = tex_info {
-                let fit = ((media.width() * 0.95) / size.x.max(1.0))
-                    .min((media.height() * 0.95) / size.y.max(1.0))
+                let fit = ((media.width() * 0.94) / size.x.max(1.0))
+                    .min((media.height() * 0.94) / size.y.max(1.0))
                     .min(1.0);
                 let scale = fit * zoom;
                 let image_rect = Rect::from_center_size(media.center() + offset, size * scale);
-                painter.rect_filled(
+                let clipped = painter.with_clip_rect(media);
+                clipped.rect_filled(
                     image_rect.expand(2.0),
                     egui::CornerRadius::same(8),
-                    Color32::from_black_alpha(60),
+                    Color32::from_black_alpha(70),
                 );
-                painter.image(
+                // 棋盘格仅绘制在图片区域内（透明 PNG 可见，又不干扰整个视口背景）
+                let checker_a = if theme.is_dark() {
+                    Color32::from_rgb(42, 45, 54)
+                } else {
+                    Color32::from_rgb(245, 245, 245)
+                };
+                let checker_b = if theme.is_dark() {
+                    Color32::from_rgb(56, 60, 70)
+                } else {
+                    Color32::from_rgb(218, 218, 218)
+                };
+                let img_clip = painter.with_clip_rect(image_rect.intersect(media));
+                img_clip.rect_filled(image_rect, egui::CornerRadius::ZERO, checker_a);
+                let cell = 14.0;
+                let mut row = 0;
+                let mut y = image_rect.top();
+                while y < image_rect.bottom() {
+                    let mut col = 0;
+                    let mut x = image_rect.left();
+                    while x < image_rect.right() {
+                        if (row + col) % 2 == 0 {
+                            let r = Rect::from_min_max(
+                                egui::pos2(x, y),
+                                egui::pos2(
+                                    (x + cell).min(image_rect.right()),
+                                    (y + cell).min(image_rect.bottom()),
+                                ),
+                            );
+                            img_clip.rect_filled(r, egui::CornerRadius::ZERO, checker_b);
+                        }
+                        x += cell;
+                        col += 1;
+                    }
+                    y += cell;
+                    row += 1;
+                }
+                clipped.image(
                     tex_id,
                     image_rect,
                     Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
@@ -171,9 +198,9 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
 
             // 工具栏（右上角浮动）
             let mut items: Vec<(&str, &str)> = vec![
-                ("ZoomIn", "放大 (Ctrl +)"),
-                ("ZoomOut", "缩小 (Ctrl -)"),
-                ("RefreshCw", "重置 (0)"),
+                ("ZoomIn", "放大 (+)"),
+                ("ZoomOut", "缩小 (-)"),
+                ("RefreshCw", "重置 (0 / 双击)"),
             ];
             let mut divider_after = vec![3usize];
             if can_watermark {
@@ -186,7 +213,8 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
             let gap = 4.0;
             let divider_w = 9.0;
             let pad = 6.0;
-            let mut inner_w = 0.0;
+            let pct_w = 48.0;
+            let mut inner_w = pct_w + gap;
             for (i, _) in items.iter().enumerate() {
                 if i > 0 {
                     inner_w += if divider_after.contains(&i) {
@@ -207,10 +235,22 @@ pub fn show(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, path: &str) -> 
                 &painter,
                 toolbar,
                 10,
-                theme.surface(),
+                theme.surface_solid(),
                 Some(Stroke::new(1.0, theme.border())),
             );
             let mut x = toolbar.left() + pad;
+            let pct_rect = Rect::from_min_size(
+                egui::pos2(x, toolbar.center().y - TOOLBAR_BTN / 2.0),
+                Vec2::new(pct_w, TOOLBAR_BTN),
+            );
+            painter.text(
+                pct_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("{}%", (zoom * 100.0).round() as i32),
+                fonts::mono(11.5),
+                theme.text(),
+            );
+            x += pct_w + gap;
             for (i, (icon, tooltip)) in items.iter().enumerate() {
                 if i > 0 {
                     if divider_after.contains(&i) {
