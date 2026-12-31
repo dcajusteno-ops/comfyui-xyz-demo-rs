@@ -335,7 +335,7 @@ fn default_bbox() -> [f64; 4] {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MossFacet {
-    #[serde(default)]
+    #[serde(default, alias = "id")]
     pub key: String,
     #[serde(default)]
     pub zh: String,
@@ -379,6 +379,10 @@ pub struct MossMotif {
     pub reactions: i64,
     #[serde(default)]
     pub source_url: String,
+    #[serde(default)]
+    pub recommend_char: String,
+    #[serde(default)]
+    pub seasons: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -401,6 +405,8 @@ pub struct MossManifest {
     pub series: Vec<MossFacet>,
     #[serde(default)]
     pub shots: Vec<MossFacet>,
+    #[serde(default)]
+    pub seasons: Vec<MossFacet>,
     #[serde(default)]
     pub costume_templates: Vec<MossCostumeTemplate>,
     #[serde(default)]
@@ -601,6 +607,8 @@ pub struct MossLayoutItem {
     pub label: String,
     #[serde(default)]
     pub caption: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
     #[serde(default = "default_bbox")]
     pub bbox: [f64; 4],
 }
@@ -611,6 +619,7 @@ impl Default for MossLayoutItem {
             id: String::new(),
             label: "object".to_owned(),
             caption: String::new(),
+            text: String::new(),
             bbox: default_bbox(),
         }
     }
@@ -804,6 +813,7 @@ mod tests {
                 label: "character".to_owned(),
                 caption: "cap".to_owned(),
                 bbox: [0.1, 0.2, 0.9, 0.8],
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -856,6 +866,33 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(moss_aspect_for_base(&base), "3:4");
+    }
+
+    #[test]
+    fn outfits_categories_accept_id_alias_and_layout_keeps_text() {
+        let outfits: MossOutfitsResponse = serde_json::from_value(serde_json::json!({
+            "character": [{"id": "default", "zh": "原作", "tags": ["necktie"], "tags_zh": ["领带"]}],
+            "library": [{"id": "ol_knit", "zh": "针织", "cat": "casual", "season": "winter", "tags_zh": ["白色毛衣"]}],
+            "categories": [{"id": "casual", "zh": "日常"}],
+            "seasons": [{"id": "winter", "zh": "冬"}]
+        }))
+        .unwrap();
+        assert_eq!(outfits.categories[0].key, "casual");
+        assert_eq!(outfits.categories[0].zh, "日常");
+        assert_eq!(outfits.seasons[0].key, "winter");
+        assert_eq!(outfits.library[0].tags_zh, vec!["白色毛衣"]);
+
+        let layout: MossLayout = serde_json::from_value(serde_json::json!({
+            "summary": "全局",
+            "items": [{"id": "t1", "label": "text", "caption": "标题描述", "text": "自定义标题", "bbox": [0.05, 0.15, 0.17, 0.85]}]
+        }))
+        .unwrap();
+        assert_eq!(layout.items[0].text, "自定义标题");
+        let value = serde_json::to_value(&layout).unwrap();
+        assert_eq!(value["items"][0]["text"], "自定义标题");
+        let params = MossEditorialParams::default();
+        let data = layout_data_json(&layout, &params, "3:4");
+        assert!(data.contains("\"text\":\"自定义标题\""));
     }
 
     #[test]

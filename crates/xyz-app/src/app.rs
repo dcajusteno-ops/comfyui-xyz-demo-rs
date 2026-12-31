@@ -229,8 +229,12 @@ impl XyzApp {
                 _ => crate::screens::moss_editorial::MossEditorialTab::Motifs,
             };
             if tab == "pose" {
-                self.state.moss_tab.editorial.pose_picker_open = true;
-                self.state.moss_tab.editorial.modal_open = false;
+                self.state.moss_tab.editorial.pose_picker_open = false;
+                if self.state.moss_tab.params.editorial.pose_id.is_empty() {
+                    self.state.moss_tab.params.editorial.pose_id =
+                        "full_sexy_P001_front".to_owned();
+                    self.state.moss_tab.params.editorial.pose_mode = "精准深度".to_owned();
+                }
             }
         }
     }
@@ -1913,6 +1917,25 @@ impl XyzApp {
                     options_ready
                 } else {
                     let ed = &self.state.moss_tab.editorial;
+                    let tab_ready = match ed.modal_tab {
+                        crate::screens::moss_editorial::MossEditorialTab::Chars => {
+                            !ed.chars.loading
+                                && (!ed.chars.loaded_key.is_empty() || ed.chars.error.is_some())
+                        }
+                        crate::screens::moss_editorial::MossEditorialTab::Outfits => {
+                            !ed.outfits.loading
+                                && (ed.outfits.data.is_some() || ed.outfits.error.is_some())
+                        }
+                        crate::screens::moss_editorial::MossEditorialTab::Motifs => true,
+                        crate::screens::moss_editorial::MossEditorialTab::Layout => {
+                            !ed.layout.loading
+                                && (ed.layout.layout.is_some() || ed.layout.error.is_some())
+                        }
+                        crate::screens::moss_editorial::MossEditorialTab::Pose => {
+                            !ed.poses.loading
+                                && (!ed.poses.items.is_empty() || ed.poses.error.is_some())
+                        }
+                    };
                     options_ready
                         && ed.manifest_loaded
                         && !ed.manifest_loading
@@ -1920,7 +1943,9 @@ impl XyzApp {
                             || ed.char_error.is_some()
                             || self.state.moss_tab.params.editorial.character_is_keep())
                         && (!ed.modal_open
-                            || (!ed.build.loading && (ed.build.ok || ed.build.error.is_some())))
+                            || (tab_ready
+                                && !ed.build.loading
+                                && (ed.build.ok || ed.build.error.is_some())))
                         && (!ed.pose_picker_open
                             || (!ed.poses.loading && !ed.poses.items.is_empty()))
                         && (self.state.moss_tab.params.editorial.pose_id.is_empty()

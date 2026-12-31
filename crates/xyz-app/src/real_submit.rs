@@ -1595,6 +1595,64 @@ fn real_submit_moss_editorial() {
         result.title(),
         result.texts
     );
+
+    // 5) 自定义画框：写回带 _ctx/_ctx_key 的 layoutData，工作流携带自定义标题与描述
+    {
+        harness.state.default_tab.params.draw_text = None;
+        harness.state.watermark_auto = false;
+        let params = &mut harness.state.moss_tab.params;
+        params.base.draw_text = None;
+        params.editorial.pose_id.clear();
+        params.editorial.pose_mode = "精准深度".to_owned();
+        params.editorial.override_prompt.clear();
+        params.editorial.trigger_input.clear();
+        params.editorial.output_mode = "MOSS画框JSON".to_owned();
+        params.base.loras.clear();
+        harness.state.moss_tab.editorial.pose_detail = None;
+        let layout = xyz_core::moss_editorial::MossLayout {
+            summary: "自定义全局：雨夜霓虹街头，人物位于画面中央。".to_owned(),
+            items: vec![
+                xyz_core::moss_editorial::MossLayoutItem {
+                    id: "custom_character_1".to_owned(),
+                    label: "character".to_owned(),
+                    caption: "画面中央的少女，霓虹灯光映在侧脸。".to_owned(),
+                    text: String::new(),
+                    bbox: [0.08, 0.16, 0.94, 0.84],
+                },
+                xyz_core::moss_editorial::MossLayoutItem {
+                    id: "custom_text_2".to_owned(),
+                    label: "text".to_owned(),
+                    caption: "顶部清晰醒目的中文排版标题。".to_owned(),
+                    text: "MOSS 自定义标题".to_owned(),
+                    bbox: [0.05, 0.12, 0.16, 0.88],
+                },
+            ],
+            ..Default::default()
+        };
+        let aspect = xyz_core::moss_editorial::moss_aspect_for_base(&params.base);
+        let data = xyz_core::moss_editorial::layout_data_json(&layout, &params.editorial, aspect);
+        assert!(data.contains("_ctx_key"));
+        assert!(data.contains("MOSS 自定义标题"));
+        params.editorial.layout_data = data;
+    }
+    let prompt = xyz_core::workflow::build_moss_prompt(
+        &harness.state.moss_tab.params,
+        &harness.state.wildcards,
+        show_text,
+    );
+    let layout_input = prompt["editorial"].inputs["画框布局数据"]
+        .as_str()
+        .unwrap_or("");
+    assert!(
+        layout_input.contains("MOSS 自定义标题") && layout_input.contains("_ctx_key"),
+        "工作流未携带自定义画框：{layout_input}"
+    );
+    let result = run_moss_editorial_case(&mut harness, "MOSS 场景换装·自定义画框");
+    eprintln!(
+        "[MOSS 场景换装·自定义画框] {} texts={:?}",
+        result.title(),
+        result.texts
+    );
 }
 
 #[test]
