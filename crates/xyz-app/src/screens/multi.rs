@@ -63,6 +63,8 @@ pub struct MultiTabState {
     pub show_coords: bool,
     pub show_preview_modal: bool,
     pub show_guide_modal: bool,
+    pub show_quick_modal: bool,
+    pub quick_cfg: core::QuickBuildConfig,
 }
 
 impl Default for MultiTabState {
@@ -92,6 +94,8 @@ impl Default for MultiTabState {
             show_coords: false,
             show_preview_modal: false,
             show_guide_modal: std::env::var("XYZ_SHOTS_MULTI_GUIDE").is_ok(),
+            show_quick_modal: std::env::var("XYZ_SHOTS_MULTI_QUICK").is_ok(),
+            quick_cfg: core::QuickBuildConfig::default(),
         }
     }
 }
@@ -519,6 +523,9 @@ pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     if state.multi_tab.show_guide_modal {
         guide_modal(&ctx, cx, state);
     }
+    if state.multi_tab.show_quick_modal {
+        quick_build_modal(&ctx, cx, state, now);
+    }
 }
 
 /* ------------------------------------------------------------------ *
@@ -621,6 +628,22 @@ fn layout_presets_card(
                 .clicked()
                 {
                     state.multi_tab.show_guide_modal = true;
+                }
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Primary,
+                    ButtonSize::Sm,
+                    "一键填充",
+                    Some("Sparkles"),
+                    true,
+                )
+                .on_hover_text(
+                    "从零快速搭建人数、互动、景别、背景与角色朝向骨架（保留画风与 LoRA）",
+                )
+                .clicked()
+                {
+                    state.multi_tab.show_quick_modal = true;
                 }
             });
         });
@@ -1253,6 +1276,35 @@ fn inspector_panel(
             {
                 local = true;
             }
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                let action_low = next.action.to_ascii_lowercase();
+                for (zh, tag) in core::QUICK_ACTION_CHIPS {
+                    let active = action_low
+                        .split(',')
+                        .any(|part| part.trim().eq_ignore_ascii_case(tag));
+                    if button_sized(
+                        ui,
+                        cx,
+                        if active {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Ghost
+                        },
+                        ButtonSize::Sm,
+                        zh,
+                        None,
+                        true,
+                    )
+                    .on_hover_text(tag)
+                    .clicked()
+                    {
+                        next.action = core::toggle_prompt_tag(&next.action, tag);
+                        local = true;
+                    }
+                }
+            });
         }
 
         ui.add_space(6.0);
@@ -2268,6 +2320,271 @@ fn preview_block(ui: &mut Ui, theme: &Theme, title: &str, text: &str) {
             .color(theme.text()),
         );
     });
+}
+
+fn quick_build_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
+    let theme = cx.theme.clone();
+    let mut cfg = state.multi_tab.quick_cfg.clone();
+    let modal_w = (ctx.content_rect().width() - 96.0).clamp(520.0, 740.0);
+    let mut apply_now = false;
+    let mut close_now = false;
+
+    let (outcome, _) = modal(
+        ctx,
+        cx,
+        Id::unique("multi-v2-quick-modal"),
+        "从零一键填充工作台（保留画风与 LoRA）",
+        modal_w,
+        |ui, cx| {
+            let content_w = ui.available_width().max(260.0);
+            ui.set_width(content_w);
+
+            // 1. 人数组合
+            ui.label(
+                egui::RichText::new("1. 人数组合")
+                    .font(fonts::bold(12.5))
+                    .color(theme.accent()),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for cast in core::QuickCast::ALL {
+                    let active = cfg.cast == cast;
+                    if button_sized(
+                        ui,
+                        cx,
+                        if active {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Secondary
+                        },
+                        ButtonSize::Sm,
+                        cast.label_zh(),
+                        None,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        cfg.cast = cast;
+                    }
+                }
+            });
+
+            // 2. 互动关系
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new("2. 互动关系（自动填入左右朝向与推荐桥接/羽化）")
+                    .font(fonts::bold(12.5))
+                    .color(theme.accent()),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for (idx, (label, tag, _, _, bridge, _)) in
+                    core::QUICK_INTERACTIONS.iter().enumerate()
+                {
+                    let active = cfg.interaction_idx == idx;
+                    if button_sized(
+                        ui,
+                        cx,
+                        if active {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Secondary
+                        },
+                        ButtonSize::Sm,
+                        label,
+                        None,
+                        true,
+                    )
+                    .on_hover_text(format!("{tag}\n推荐桥接强度：{bridge:.2}"))
+                    .clicked()
+                    {
+                        cfg.interaction_idx = idx;
+                    }
+                }
+            });
+
+            // 3. 景别
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new("3. 景别")
+                    .font(fonts::bold(12.5))
+                    .color(theme.accent()),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for (idx, (label, tag)) in core::QUICK_SHOTS.iter().enumerate() {
+                    let active = cfg.shot_idx == idx;
+                    if button_sized(
+                        ui,
+                        cx,
+                        if active {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Secondary
+                        },
+                        ButtonSize::Sm,
+                        label,
+                        None,
+                        true,
+                    )
+                    .on_hover_text(*tag)
+                    .clicked()
+                    {
+                        cfg.shot_idx = idx;
+                    }
+                }
+            });
+
+            // 4. 背景环境
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new("4. 背景环境（写入互补背景框，不压角色）")
+                    .font(fonts::bold(12.5))
+                    .color(theme.accent()),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for (idx, (label, tag)) in core::QUICK_BACKGROUNDS.iter().enumerate() {
+                    let active = cfg.background_idx == idx;
+                    if button_sized(
+                        ui,
+                        cx,
+                        if active {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Secondary
+                        },
+                        ButtonSize::Sm,
+                        label,
+                        None,
+                        true,
+                    )
+                    .on_hover_text(*tag)
+                    .clicked()
+                    {
+                        cfg.background_idx = idx;
+                    }
+                }
+            });
+
+            // 5. 保留策略选项
+            ui.add_space(10.0);
+            divider(ui, &theme);
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(14.0, 6.0);
+                checkbox(
+                    ui,
+                    &theme,
+                    &mut cfg.keep_existing_features,
+                    "保留已有角色外貌特征（只换场景/动作）",
+                );
+                checkbox(
+                    ui,
+                    &theme,
+                    &mut cfg.fill_sample_features,
+                    "新/空角色填入示例外貌",
+                );
+                checkbox(ui, &theme, &mut cfg.sync_aspect, "同步推荐画幅比例");
+            });
+
+            // 预览将要生成的内容摘要
+            ui.add_space(8.0);
+            let (inter_lbl, inter_tag, _, _, bridge, feather) = core::QUICK_INTERACTIONS
+                [cfg.interaction_idx.min(core::QUICK_INTERACTIONS.len() - 1)];
+            let (shot_lbl, shot_tag) =
+                core::QUICK_SHOTS[cfg.shot_idx.min(core::QUICK_SHOTS.len() - 1)];
+            let (bg_lbl, _) =
+                core::QUICK_BACKGROUNDS[cfg.background_idx.min(core::QUICK_BACKGROUNDS.len() - 1)];
+            egui::Frame::new()
+                .fill(theme.accent_soft())
+                .stroke(Stroke::new(1.0, theme.accent()))
+                .corner_radius(8)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width((content_w - 26.0).max(160.0));
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!(
+                                "将生成：{} · {} · {} · {} · 推荐画幅 {} · 桥接 {:.2} · 羽化 {} px\n共享场景：{}, {}, {}",
+                                cfg.cast.label_zh(),
+                                inter_lbl,
+                                shot_lbl,
+                                bg_lbl,
+                                if cfg.sync_aspect {
+                                    cfg.cast.suggested_aspect()
+                                } else {
+                                    "保持当前"
+                                },
+                                if cfg.cast.count() == 1 { 0.0 } else { bridge },
+                                if cfg.cast.count() == 1 { 0 } else { feather },
+                                cfg.cast.summary_count_tags(),
+                                inter_tag,
+                                shot_tag
+                            ))
+                            .font(fonts::regular(11.8))
+                            .color(theme.text()),
+                        )
+                        .wrap(),
+                    );
+                });
+
+            ui.add_space(10.0);
+            divider(ui, &theme);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                muted_label(ui, &theme, "填充后仍可自由改衣服、发色或拖拽画框");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if button(
+                        ui,
+                        cx,
+                        ButtonKind::Primary,
+                        "一键填充到工作台",
+                        Some("Sparkles"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        apply_now = true;
+                    }
+                    if button(ui, cx, ButtonKind::Secondary, "取消", None, true).clicked() {
+                        close_now = true;
+                    }
+                });
+            });
+            None::<()>
+        },
+    );
+
+    state.multi_tab.quick_cfg = cfg.clone();
+    if apply_now {
+        core::apply_quick_build(&mut state.multi_tab.params, &cfg);
+        ensure_valid_selection(state);
+        state.persist_multi_params();
+        let (inter_lbl, _, _, _, _, _) =
+            core::QUICK_INTERACTIONS[cfg.interaction_idx.min(core::QUICK_INTERACTIONS.len() - 1)];
+        let (bg_lbl, _) =
+            core::QUICK_BACKGROUNDS[cfg.background_idx.min(core::QUICK_BACKGROUNDS.len() - 1)];
+        state.multi_tab.flash(
+            format!(
+                "已一键填充：{} · {} · {}（{}×{}，已保留画风与 LoRA）",
+                cfg.cast.label_zh(),
+                inter_lbl,
+                bg_lbl,
+                state.multi_tab.params.canvas_width,
+                state.multi_tab.params.canvas_height
+            ),
+            now,
+        );
+        state.multi_tab.show_quick_modal = false;
+    } else if outcome.closed || close_now {
+        state.multi_tab.show_quick_modal = false;
+    }
 }
 
 /* ------------------------------------------------------------------ *
