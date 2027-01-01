@@ -180,6 +180,9 @@ fn default_syntax_type() -> String {
 pub struct MultiGenerationParams {
     #[serde(flatten)]
     pub base: BaseGenerationParams,
+    /// 画风 / LoRA 触发词前缀（独立保存，切换构图模板时不会被覆盖，自动拼在全局提示词最前）。
+    #[serde(default)]
+    pub style_prefix: String,
     #[serde(default)]
     pub global_prompt: String,
     #[serde(default = "default_syntax_mode")]
@@ -240,6 +243,7 @@ pub fn default_multi_params() -> MultiGenerationParams {
     };
     MultiGenerationParams {
         base,
+        style_prefix: String::new(),
         global_prompt: String::new(),
         syntax_mode: default_syntax_mode(),
         fusion_mode: default_fusion_mode(),

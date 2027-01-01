@@ -58,6 +58,7 @@ pub struct MultiTabState {
     pub layout_presets: Vec<MultiLayoutPreset>,
     pub layout_preset_sig: Option<(u64, Option<SystemTime>)>,
     pub layout_category: String,
+    pub show_coords: bool,
 }
 
 impl Default for MultiTabState {
@@ -81,6 +82,7 @@ impl Default for MultiTabState {
             layout_presets: Vec::new(),
             layout_preset_sig: None,
             layout_category: "全部".to_owned(),
+            show_coords: false,
         }
     }
 }
@@ -589,10 +591,8 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         3,
         neg_w,
     ) {
-        changed = true;
-    }
-    if changed {
         state.multi_tab.params.base.negative_prompt = negative;
+        changed = true;
     }
     if !state
         .prompt
@@ -638,11 +638,33 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(8.0);
     lora_list(ui, cx, state, &mut changed);
 
+    // 简洁 LoRA 强度提示（画风 LoRA 拉满 1.0 容易过曝/面部异常）
+    if state
+        .multi_tab
+        .params
+        .base
+        .loras
+        .iter()
+        .any(|l| l.active && l.strength >= 0.85)
+    {
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(
+                "提示：当前有 LoRA 强度 ≥ 0.85，画风类 LoRA 建议 0.30–0.60 以免过曝或面部异常",
+            )
+            .font(fonts::regular(11.5))
+            .color(theme.warning()),
+        );
+    }
+
     ui.add_space(8.0);
-    multi_settings(ui, cx, &theme, state, &mut changed);
+    style_prefix_card(ui, cx, &theme, state, &mut changed);
 
     ui.add_space(8.0);
     layout_presets_card(ui, cx, &theme, state, &mut changed);
+
+    ui.add_space(8.0);
+    multi_settings(ui, cx, &theme, state, &mut changed);
 
     ui.add_space(8.0);
     workspace(ui, cx, &theme, state, &mut changed);
@@ -809,6 +831,102 @@ fn lora_list(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, changed: &mut bo
     }
 }
 
+fn style_prefix_card(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    theme: &Theme,
+    state: &mut AppState,
+    changed: &mut bool,
+) {
+    egui::Frame::new()
+        .fill(theme.surface_alt())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("画风与触发词")
+                        .font(fonts::bold(12.5))
+                        .color(theme.text()),
+                );
+                muted_label(ui, theme, "（切换构图模板不会被覆盖，自动拼在最前）");
+            });
+            ui.add_space(4.0);
+            let mut style = state.multi_tab.params.style_prefix.clone();
+            let w = (ui.available_width() - 8.0).max(160.0);
+            if text_input(
+                ui,
+                theme,
+                &mut style,
+                "例如：artist:ze_style, crisp lighting, rich contrast",
+                w,
+            )
+            .changed()
+            {
+                state.multi_tab.params.style_prefix = style;
+                *changed = true;
+            }
+            // 检测启用 LoRA 缺失的触发词，提供一键补齐按钮
+            let lower_all = format!(
+                "{} {}",
+                state.multi_tab.params.style_prefix.to_ascii_lowercase(),
+                state.multi_tab.params.global_prompt.to_ascii_lowercase()
+            );
+            let mut missing_triggers: Vec<String> = Vec::new();
+            for lora in state
+                .multi_tab
+                .params
+                .base
+                .loras
+                .iter()
+                .filter(|l| l.active)
+            {
+                for raw_tw in &lora.trigger_words {
+                    let tw = raw_tw.trim();
+                    if !tw.is_empty()
+                        && !lower_all.contains(&tw.to_ascii_lowercase())
+                        && !missing_triggers.iter().any(|x| x.eq_ignore_ascii_case(tw))
+                    {
+                        missing_triggers.push(tw.to_owned());
+                    }
+                }
+            }
+            if !missing_triggers.is_empty() {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    let preview_tw = missing_triggers.join(", ");
+                    ui.label(
+                        egui::RichText::new(format!("检测到 LoRA 触发词未加入：{preview_tw}"))
+                            .font(fonts::regular(11.5))
+                            .color(theme.warning()),
+                    );
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        "一键插入",
+                        Some("Plus"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        let cur = state.multi_tab.params.style_prefix.trim();
+                        state.multi_tab.params.style_prefix = if cur.is_empty() {
+                            preview_tw
+                        } else {
+                            format!("{preview_tw}, {cur}")
+                        };
+                        *changed = true;
+                    }
+                });
+            }
+        });
+}
+
 fn multi_settings(
     ui: &mut Ui,
     cx: &mut UiCtx,
@@ -831,14 +949,12 @@ fn multi_settings(
                 state,
                 crate::screens::prompt::PromptFieldKey::MultiGlobal,
                 &mut global,
-                "输入全局提示词（作用于所有角色）",
+                "场景与互动提示词（切模板会自动同步）",
                 2,
                 global_w,
             ) {
-                *changed = true;
-            }
-            if *changed {
                 state.multi_tab.params.global_prompt = global;
+                *changed = true;
             }
             if !state
                 .prompt
@@ -880,176 +996,6 @@ fn multi_settings(
                     expanded,
                 );
             }
-            ui.add_space(6.0);
-            // 一键引擎模式切换（快速融合 / 强分离防串色 / 直连融图）
-            let cur_mode = core::normalize_fusion_mode(&state.multi_tab.params.fusion_mode);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                ui.label(
-                    egui::RichText::new("融合引擎")
-                        .font(fonts::bold(11.5))
-                        .color(theme.muted()),
-                );
-                for (mode_id, label, tip) in [
-                    (
-                        core::FUSION_MODE_FAST_MASK,
-                        "快速融合 (~22s)",
-                        "内置两阶段分区 Mask：兼顾位置控制、画风对比度与出图速度（推荐日常）",
-                    ),
-                    (
-                        core::FUSION_MODE_COUPLE,
-                        "强分离防串色 (~45s)",
-                        "PCLazyTextEncode 跨注意力 COUPLE：服饰分离最稳，但挂 LoRA 时耗时翻倍",
-                    ),
-                    (
-                        core::FUSION_MODE_DIRECT,
-                        "直连融图 (~18s)",
-                        "跳过分区 Mask 直接合并提示词：光影/LoRA 质感最纯，但不锁左右位置",
-                    ),
-                ] {
-                    let kind = if cur_mode == mode_id {
-                        ButtonKind::Primary
-                    } else {
-                        ButtonKind::Secondary
-                    };
-                    if button_sized(ui, cx, kind, ButtonSize::Sm, label, None, true)
-                        .on_hover_text(tip)
-                        .clicked()
-                    {
-                        state.multi_tab.params.fusion_mode = mode_id.to_owned();
-                        *changed = true;
-                    }
-                }
-            });
-            if cur_mode == core::FUSION_MODE_FAST_MASK {
-                ui.add_space(6.0);
-                let avail_w = ui.available_width();
-                let slider_gap = 12.0;
-                let col_w = ((avail_w - slider_gap) * 0.5).max(130.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = slider_gap;
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(col_w, 0.0),
-                        Layout::top_down(Align::LEFT),
-                        |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "分离强度（分区占比） {:.0}%",
-                                        state.multi_tab.params.region_stage_end * 100.0
-                                    ))
-                                    .font(fonts::regular(11.5))
-                                    .color(theme.text()),
-                                );
-                            });
-                            if f64_slider(
-                                ui,
-                                theme,
-                                &mut state.multi_tab.params.region_stage_end,
-                                0.15..=0.80,
-                                (col_w - 8.0).max(80.0),
-                            ) {
-                                *changed = true;
-                            }
-                        },
-                    );
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(col_w, 0.0),
-                        Layout::top_down(Align::LEFT),
-                        |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "全局底图权重 {:.2}",
-                                        state.multi_tab.params.region_global_strength
-                                    ))
-                                    .font(fonts::regular(11.5))
-                                    .color(theme.text()),
-                                );
-                            });
-                            if f64_slider(
-                                ui,
-                                theme,
-                                &mut state.multi_tab.params.region_global_strength,
-                                0.0..=1.0,
-                                (col_w - 8.0).max(80.0),
-                            ) {
-                                *changed = true;
-                            }
-                        },
-                    );
-                });
-                muted_label(
-                    ui,
-                    theme,
-                    "提示：全局底权压低到 0.40–0.60 可避免三重叠加冲淡画风与对比度；分离强度拉高更防串色。",
-                );
-            }
-            // 检测启用 LoRA 缺失的触发词，提供一键补齐按钮
-            let lower_global = state.multi_tab.params.global_prompt.to_ascii_lowercase();
-            let mut missing_triggers: Vec<String> = Vec::new();
-            for lora in state.multi_tab.params.base.loras.iter().filter(|l| l.active) {
-                for raw_tw in &lora.trigger_words {
-                    let tw = raw_tw.trim();
-                    if !tw.is_empty()
-                        && !lower_global.contains(&tw.to_ascii_lowercase())
-                        && !missing_triggers
-                            .iter()
-                            .any(|x| x.eq_ignore_ascii_case(tw))
-                    {
-                        missing_triggers.push(tw.to_owned());
-                    }
-                }
-            }
-            if !missing_triggers.is_empty() {
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                    let preview_tw = missing_triggers.join(", ");
-                    ui.label(
-                        egui::RichText::new(format!("检测到 LoRA 触发词未加入全局：{preview_tw}"))
-                            .font(fonts::regular(11.5))
-                            .color(theme.warning()),
-                    );
-                    if button_sized(
-                        ui,
-                        cx,
-                        ButtonKind::Secondary,
-                        ButtonSize::Sm,
-                        "一键插入触发词",
-                        Some("Plus"),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        let cur = state.multi_tab.params.global_prompt.trim();
-                        state.multi_tab.params.global_prompt = if cur.is_empty() {
-                            preview_tw
-                        } else {
-                            format!("{preview_tw}, {cur}")
-                        };
-                        *changed = true;
-                    }
-                });
-            }
-            ui.add_space(6.0);
-            let compiled = xyz_core::workflow::compile_multi_prompt_preview(
-                &state.multi_tab.params,
-                0,
-                &state.wildcards,
-            );
-            let preview = xyz_ui::widgets::ellipsize(
-                ui,
-                &compiled,
-                fonts::regular(11.5),
-                (ui.available_width() - 8.0).max(120.0),
-            );
-            ui.label(
-                egui::RichText::new(preview)
-                    .font(fonts::regular(11.5))
-                    .color(theme.muted()),
-            )
-            .on_hover_text(compiled);
         });
 }
 
@@ -1641,9 +1587,9 @@ fn character_panel(
     let mut next = active.clone();
     let mut local = false;
     let mut full_canvas = false;
-    let mut balance = false;
     let mut duplicate = false;
     let mut remove = false;
+    let mut show_coords = state.multi_tab.show_coords;
 
     egui::Frame::new()
         .fill(theme.surface_alt())
@@ -1688,74 +1634,44 @@ fn character_panel(
             }
             ui.add_space(4.0);
             let gap = 10.0;
-            let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(80.0);
+            let col_w2 = ((ui.available_width() - gap) * 0.5).max(100.0);
             let mut kind = core::normalize_layer_kind(&next.kind).to_owned();
-            grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
-                0 => {
-                    field(ui, theme, "图层类型", |ui| {
-                        let opts = [
-                            (core::LAYER_KIND_CHARACTER.to_owned(), "角色"),
-                            (core::LAYER_KIND_BACKGROUND.to_owned(), "背景"),
-                            (core::LAYER_KIND_OBJECT.to_owned(), "道具"),
-                        ];
-                        if select(ui, theme, "multi-layer-kind", &mut kind, &opts, w) {
-                            next.kind = kind.clone();
-                            local = true;
-                        }
-                    });
-                }
-                1 => {
-                    field(ui, theme, &format!("权重 {:.2}", next.weight), |ui| {
-                        if f64_slider(ui, theme, &mut next.weight, 0.0..=2.0, (w - 4.0).max(40.0)) {
-                            local = true;
-                        }
-                    });
-                }
-                _ => {
-                    field(ui, theme, &format!("羽化 {:.0}px", next.feather), |ui| {
-                        if f64_slider(
-                            ui,
-                            theme,
-                            &mut next.feather,
-                            0.0..=80.0,
-                            (w - 4.0).max(40.0),
-                        ) {
-                            local = true;
-                        }
-                    });
-                }
-            });
-            grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
-                0 => {
-                    field(ui, theme, "x", |ui| {
-                        if f64_input(ui, &mut next.mask.x, 0.0..=1.0, 0.01, 4, w) {
-                            local = true;
-                        }
-                    });
-                }
-                1 => {
-                    field(ui, theme, "y", |ui| {
-                        if f64_input(ui, &mut next.mask.y, 0.0..=1.0, 0.01, 4, w) {
-                            local = true;
-                        }
-                    });
-                }
-                _ => {
-                    field(ui, theme, "w", |ui| {
-                        if f64_input(ui, &mut next.mask.width, 0.0..=1.0, 0.01, 4, w) {
-                            local = true;
-                        }
-                    });
-                }
-            });
-            grid_row(ui, gap, col_w, 62.0, |ui, col, w| {
-                if col == 0 {
-                    field(ui, theme, "h", |ui| {
-                        if f64_input(ui, &mut next.mask.height, 0.0..=1.0, 0.01, 4, w) {
-                            local = true;
-                        }
-                    });
-                }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_w2, 0.0),
+                    Layout::top_down(Align::LEFT),
+                    |ui| {
+                        field(ui, theme, "图层类型", |ui| {
+                            let opts = [
+                                (core::LAYER_KIND_CHARACTER.to_owned(), "角色"),
+                                (core::LAYER_KIND_BACKGROUND.to_owned(), "背景"),
+                                (core::LAYER_KIND_OBJECT.to_owned(), "道具"),
+                            ];
+                            if select(ui, theme, "multi-layer-kind", &mut kind, &opts, col_w2) {
+                                next.kind = kind.clone();
+                                local = true;
+                            }
+                        });
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_w2, 0.0),
+                    Layout::top_down(Align::LEFT),
+                    |ui| {
+                        field(ui, theme, &format!("权重 {:.2}", next.weight), |ui| {
+                            if f64_slider(
+                                ui,
+                                theme,
+                                &mut next.weight,
+                                0.0..=2.0,
+                                (col_w2 - 4.0).max(40.0),
+                            ) {
+                                local = true;
+                            }
+                        });
+                    },
+                );
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -1772,19 +1688,6 @@ fn character_panel(
                 .clicked()
                 {
                     full_canvas = true;
-                }
-                if button_sized(
-                    ui,
-                    cx,
-                    ButtonKind::Secondary,
-                    ButtonSize::Sm,
-                    "平衡权重",
-                    Some("Boxes"),
-                    true,
-                )
-                .clicked()
-                {
-                    balance = true;
                 }
                 if button_sized(
                     ui,
@@ -1812,17 +1715,82 @@ fn character_panel(
                 {
                     remove = true;
                 }
+                let coords_label = if show_coords {
+                    "收起坐标与羽化"
+                } else {
+                    "微调坐标与羽化"
+                };
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Ghost,
+                    ButtonSize::Sm,
+                    coords_label,
+                    None,
+                    true,
+                )
+                .clicked()
+                {
+                    show_coords = !show_coords;
+                }
             });
+            if show_coords {
+                ui.add_space(4.0);
+                let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(70.0);
+                grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
+                    0 => {
+                        field(ui, theme, "x", |ui| {
+                            if f64_input(ui, &mut next.mask.x, 0.0..=1.0, 0.01, 4, w) {
+                                local = true;
+                            }
+                        });
+                    }
+                    1 => {
+                        field(ui, theme, "y", |ui| {
+                            if f64_input(ui, &mut next.mask.y, 0.0..=1.0, 0.01, 4, w) {
+                                local = true;
+                            }
+                        });
+                    }
+                    _ => {
+                        field(ui, theme, "w", |ui| {
+                            if f64_input(ui, &mut next.mask.width, 0.0..=1.0, 0.01, 4, w) {
+                                local = true;
+                            }
+                        });
+                    }
+                });
+                grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
+                    0 => {
+                        field(ui, theme, "h", |ui| {
+                            if f64_input(ui, &mut next.mask.height, 0.0..=1.0, 0.01, 4, w) {
+                                local = true;
+                            }
+                        });
+                    }
+                    1 => {
+                        field(ui, theme, &format!("羽化 {:.0}px", next.feather), |ui| {
+                            if f64_slider(
+                                ui,
+                                theme,
+                                &mut next.feather,
+                                0.0..=80.0,
+                                (w - 4.0).max(40.0),
+                            ) {
+                                local = true;
+                            }
+                        });
+                    }
+                    _ => {}
+                });
+            }
         });
 
+    state.multi_tab.show_coords = show_coords;
     if full_canvas {
         if let Some(character) = state.multi_tab.params.characters.get_mut(active_index) {
             core::set_full_canvas(&mut character.mask);
         }
-        *changed = true;
-    } else if balance {
-        state.multi_tab.params.characters =
-            core::auto_balance_weights(&state.multi_tab.params.characters);
         *changed = true;
     } else if duplicate {
         state.multi_tab.params.characters =
