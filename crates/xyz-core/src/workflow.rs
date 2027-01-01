@@ -1775,9 +1775,13 @@ pub fn compile_multi_couple_prompt(
     }
 }
 
-/// 多人画框工作流（`Lora Loader (LoraManager)` → `PCLazyTextEncode` 跨注意力 `COUPLE(...)`）：
-/// 经实机 red/blue 坐标互换与双人散步/膝枕对比验证，彻底避免 `ConditioningSetMask` 导致的
-/// 漏人、白框贴纸、竖线劈裂与串色，同时无需老 `MultiCharacterEditorNode` 黑盒节点。
+/// 将启用 LoRA 的名字归一化为 ComfyUI 内置 `LoraLoader` 的相对路径（Windows 反斜杠 + `.safetensors`）。
+fn builtin_lora_name(name: &str) -> String {
+    format_lora_name(name, true).replace('/', "\\")
+}
+
+/// 多人画框工作流（`LoraLoader` 内置链 → `PCLazyTextEncode` 跨注意力 `COUPLE(...)`）：
+/// 经实机对比，`LoraLoader` 比 `Lora Loader (LoraManager)` 快 ~13s/张；无 LoRA 时直连 Checkpoint。
 pub fn build_multi_prompt(
     params: &MultiGenerationParams,
     wildcards: &BTreeMap<String, Vec<String>>,
@@ -1805,27 +1809,49 @@ pub fn build_multi_prompt(
             json!({ "ckpt_name": base.checkpoint }),
         ),
     );
-    prompt.insert(
-        "2".to_owned(),
-        node(
-            "Lora Loader (LoraManager)",
-            "Lora Loader (LoraManager)",
-            json!({
-                "model": link("1", 0),
-                "clip": link("1", 1),
-                "text": build_lora_syntax(&base.loras, false),
-                "loras": build_lora_list(&base.loras),
-                "__lm_autocomplete_meta_text": { "version": 1, "textWidgetName": "text" },
-            }),
-        ),
-    );
+    let mut model_ref = link("1", 0);
+    let mut clip_ref = link("1", 1);
+    for (idx, lora) in base
+        .loras
+        .iter()
+        .filter(|l| l.active && !l.name.trim().is_empty())
+        .enumerate()
+    {
+        let lora_id = format!("lora_{idx}");
+        let strength_model = if lora.strength.is_finite() {
+            lora.strength
+        } else {
+            1.0
+        };
+        let strength_clip = if lora.clip_strength.is_finite() {
+            lora.clip_strength
+        } else {
+            strength_model
+        };
+        prompt.insert(
+            lora_id.clone(),
+            node(
+                "LoraLoader",
+                &format!("LoRA: {}", lora.name),
+                json!({
+                    "model": model_ref,
+                    "clip": clip_ref,
+                    "lora_name": builtin_lora_name(&lora.name),
+                    "strength_model": strength_model,
+                    "strength_clip": strength_clip,
+                }),
+            ),
+        );
+        model_ref = link(&lora_id, 0);
+        clip_ref = link(&lora_id, 1);
+    }
     prompt.insert(
         "3".to_owned(),
         node(
             "PCLazyTextEncode",
             "多人 COUPLE 正向编码",
             json!({
-                "clip": link("2", 1),
+                "clip": clip_ref.clone(),
                 "text": positive_text,
             }),
         ),
@@ -1836,7 +1862,7 @@ pub fn build_multi_prompt(
             "PCLazyTextEncode",
             "多人负向编码",
             json!({
-                "clip": link("2", 1),
+                "clip": clip_ref,
                 "text": negative_text,
             }),
         ),
@@ -1870,7 +1896,7 @@ pub fn build_multi_prompt(
             "KSampler",
             sampler_inputs(
                 base,
-                link("2", 0),
+                model_ref,
                 final_positive,
                 link("7", 0),
                 link("9", 0),
@@ -3851,9 +3877,11 @@ mod multi_tests {
         assert_eq!(prompt["1"].class_type, "CheckpointLoaderSimple");
         assert_eq!(prompt["1"].inputs["ckpt_name"], "model.safetensors");
         assert!(!prompt.contains_key("27"));
-        assert_eq!(prompt["2"].class_type, "Lora Loader (LoraManager)");
-        assert_eq!(prompt["2"].inputs["text"], "<lora:style:0.8>");
+        assert_eq!(prompt["lora_0"].class_type, "LoraLoader");
+        assert_eq!(prompt["lora_0"].inputs["lora_name"], "style.safetensors");
+        assert_eq!(prompt["lora_0"].inputs["strength_model"], 0.8);
         assert_eq!(prompt["3"].class_type, "PCLazyTextEncode");
+        assert_eq!(prompt["3"].inputs["clip"], json!(["lora_0", 1]));
         assert_eq!(prompt["7"].class_type, "PCLazyTextEncode");
         assert_eq!(prompt["7"].inputs["text"], "lowres");
         let text = prompt["3"].inputs["text"].as_str().unwrap();
@@ -3862,7 +3890,7 @@ mod multi_tests {
             "city, 2girls COUPLE(0.00 0.47, 0.12 0.81, 1.10) 1girl, black hair COUPLE(0.53 1.00, 0.12 0.81, 1.00) 1girl, silver hair"
         );
         assert_eq!(prompt["4"].class_type, "KSampler");
-        assert_eq!(prompt["4"].inputs["model"], json!(["2", 0]));
+        assert_eq!(prompt["4"].inputs["model"], json!(["lora_0", 0]));
         assert_eq!(prompt["4"].inputs["positive"], json!(["3", 0]));
         assert_eq!(prompt["4"].inputs["negative"], json!(["7", 0]));
         assert_eq!(prompt["4"].inputs["seed"], 123);

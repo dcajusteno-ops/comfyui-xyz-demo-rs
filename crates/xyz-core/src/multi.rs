@@ -876,6 +876,19 @@ pub fn load_multi_layout_presets(path: &std::path::Path) -> Vec<MultiLayoutPrese
     parse_multi_layout_presets(DEFAULT_MULTI_LAYOUT_PRESETS_JSON)
 }
 
+/// 移除负面提示词里误残留的 `1boy` / `male`（切换 `女女 → 男女` 模板时防止禁用男性角色）。
+fn strip_male_bans(negative: &str) -> String {
+    negative
+        .split(',')
+        .map(str::trim)
+        .filter(|tok| {
+            let lower = tok.to_ascii_lowercase();
+            !tok.is_empty() && lower != "1boy" && lower != "male" && lower != "boy"
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// 将构图模板应用到 `MultiGenerationParams`：替换分层画框、更新全局/反向提示词（若模板提供），
 /// 并自动同步推荐画幅比例。返回是否同步了画幅比例。
 pub fn apply_multi_layout_preset(
@@ -936,6 +949,15 @@ pub fn apply_multi_layout_preset(
     params.global_prompt = preset.global_prompt.trim().to_owned();
     if !preset.negative_prompt.trim().is_empty() {
         params.base.negative_prompt = preset.negative_prompt.trim().to_owned();
+    } else if preset.effective_category() == "男女"
+        || preset.global_prompt.to_ascii_lowercase().contains("1boy")
+        || preset
+            .chars
+            .iter()
+            .any(|c| c.prompt.to_ascii_lowercase().contains("1boy"))
+    {
+        // 避免上一个「女女」模板残留的 `1boy, male` 误伤「男女」模板里的男性角色。
+        params.base.negative_prompt = strip_male_bans(&params.base.negative_prompt);
     }
     let aspect_raw = preset.suggested_aspect.trim();
     if !aspect_raw.is_empty() {
@@ -1165,5 +1187,26 @@ mod tests {
         assert_eq!(params.characters[1].kind, LAYER_KIND_CHARACTER);
         assert_eq!(params.characters[2].kind, LAYER_KIND_CHARACTER);
         assert!(params.global_prompt.contains("kiss"));
+        assert!(params.base.negative_prompt.contains("1boy"));
+
+        let hetero = presets
+            .iter()
+            .find(|p| p.label == "男女牵手回眸")
+            .expect("missing hetero beach preset");
+        apply_multi_layout_preset(&mut params, hetero);
+        assert!(!params
+            .base
+            .negative_prompt
+            .to_ascii_lowercase()
+            .contains("1boy"));
+        assert!(!params
+            .base
+            .negative_prompt
+            .to_ascii_lowercase()
+            .contains("male"));
+        assert_eq!(
+            strip_male_bans("worst quality, 1boy, male, boy, watermark"),
+            "worst quality, watermark"
+        );
     }
 }
