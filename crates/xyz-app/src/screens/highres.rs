@@ -270,7 +270,15 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
                     "Seed"
                 },
                 |ui| {
-                    if number_input(ui, &theme, &mut seed, 0..=1_000_000_000, w).changed() {
+                    if number_input(
+                        ui,
+                        &theme,
+                        &mut seed,
+                        0..=(xyz_core::workflow::MAX_SEED as i64),
+                        w,
+                    )
+                    .changed()
+                    {
                         changed = true;
                     }
                 },
@@ -817,7 +825,15 @@ fn highres_controls(
                 |ui| {
                     let enabled = !p.sync_highres_seed && !p.randomize_highres_seed;
                     ui.add_enabled_ui(enabled, |ui| {
-                        if number_input(ui, &theme, &mut seed, 0..=1_000_000_000, w).changed() {
+                        if number_input(
+                            ui,
+                            &theme,
+                            &mut seed,
+                            0..=(xyz_core::workflow::MAX_SEED as i64),
+                            w,
+                        )
+                        .changed()
+                        {
                             local_changed = true;
                         }
                     });

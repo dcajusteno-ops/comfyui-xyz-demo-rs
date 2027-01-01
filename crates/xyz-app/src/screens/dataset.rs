@@ -2023,7 +2023,15 @@ fn base_rows(
                     "Seed"
                 },
                 |ui| {
-                    if number_input(ui, theme, &mut seed, 0..=1_000_000_000, w).changed() {
+                    if number_input(
+                        ui,
+                        theme,
+                        &mut seed,
+                        0..=(xyz_core::workflow::MAX_SEED as i64),
+                        w,
+                    )
+                    .changed()
+                    {
                         changed = true;
                     }
                 },
