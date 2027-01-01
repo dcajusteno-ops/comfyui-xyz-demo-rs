@@ -13,11 +13,9 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{field, float_input, muted_label, select};
 
-fn ensure(base: &mut BaseGenerationParams) -> bool {
+fn ensure(base: &mut BaseGenerationParams) {
     if base.resolution.is_none() {
-        base.ensure_resolution()
-    } else {
-        false
+        base.ensure_resolution();
     }
 }
 
@@ -29,7 +27,8 @@ pub fn aspect_ratio_field(
     id_salt: &str,
     width: f32,
 ) -> bool {
-    let mut changed = ensure(base);
+    ensure(base);
+    let mut changed = false;
     let Some(resolution) = base.resolution.as_ref().map(|r| r.normalized()) else {
         return changed;
     };
@@ -77,7 +76,8 @@ pub fn megapixels_field(
     base: &mut BaseGenerationParams,
     width: f32,
 ) -> bool {
-    let mut changed = ensure(base);
+    ensure(base);
+    let mut changed = false;
     let Some(resolution) = base.resolution.as_ref().map(|r| r.normalized()) else {
         return changed;
     };
@@ -113,7 +113,8 @@ pub fn multiple_field(
     id_salt: &str,
     width: f32,
 ) -> bool {
-    let mut changed = ensure(base);
+    ensure(base);
+    let mut changed = false;
     let Some(resolution) = base.resolution.as_ref().map(|r| r.normalized()) else {
         return changed;
     };
@@ -250,5 +251,22 @@ mod tests {
         base.resolution = Some(ResolutionParams::new("3:2 (Photo)", 1.0, 8));
         base.sync_resolution_size();
         assert_eq!((base.width, base.height), (1256, 840));
+    }
+
+    #[test]
+    fn fields_do_not_report_changed_on_lazy_resolution_init() {
+        let ctx = egui::Context::default();
+        let theme = Theme::from_definition(&xyz_ui::theme::create_default_library().themes[0]);
+        let mut base = BaseGenerationParams::default();
+        assert!(base.resolution.is_none());
+        let mut changed = [false; 3];
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            changed[0] = aspect_ratio_field(ui, &theme, &mut base, "t-ratio", 200.0);
+            changed[1] = megapixels_field(ui, &theme, &mut base, 200.0);
+            changed[2] = multiple_field(ui, &theme, &mut base, "t-multiple", 200.0);
+        });
+        output.textures_delta.clear();
+        assert!(base.resolution.is_some());
+        assert_eq!(changed, [false, false, false]);
     }
 }

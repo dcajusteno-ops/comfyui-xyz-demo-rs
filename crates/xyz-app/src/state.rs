@@ -399,6 +399,7 @@ pub struct AppState {
     pub vram: Option<VramInfo>,
     pub progress: ProgressState,
     pub ui_state_loaded: bool,
+    pub ui_state_load_failed: bool,
     pub pending_writes: Map<String, Value>,
     pub last_write_flush: f64,
     pub welcome_seen: bool,
@@ -509,6 +510,7 @@ impl AppState {
             vram: None,
             progress: ProgressState::default(),
             ui_state_loaded: false,
+            ui_state_load_failed: false,
             pending_writes: Map::new(),
             last_write_flush: 0.0,
             welcome_seen: false,
@@ -564,6 +566,9 @@ impl AppState {
     }
 
     pub fn apply_ui_state(&mut self, ctx: &Context, value: &Value) {
+        if !self.ui_state_loaded {
+            self.pending_writes.clear();
+        }
         let data = value.get("data").and_then(Value::as_object);
         if let Some(data) = data {
             if let Some(tab) = data.get(KEY_ACTIVE_TAB).and_then(Value::as_str) {
@@ -605,15 +610,19 @@ impl AppState {
             let library = theme::normalize_theme_library(raw_library, legacy_base, allow_legacy);
             self.set_theme_library(ctx, library, false);
             if let Some(params) = data.get("comfyui_default_params") {
-                if let Ok(mut parsed) = serde_json::from_value::<
-                    xyz_core::workflow::BaseGenerationParams,
-                >(params.clone())
-                {
-                    parsed.ensure_resolution();
-                    if parsed.tipo_enabled() {
-                        parsed.ensure_prompt_blocks();
+                match serde_json::from_value::<xyz_core::workflow::BaseGenerationParams>(
+                    params.clone(),
+                ) {
+                    Ok(mut parsed) => {
+                        parsed.ensure_resolution();
+                        if parsed.tipo_enabled() {
+                            parsed.ensure_prompt_blocks();
+                        }
+                        self.default_tab.params = parsed;
                     }
-                    self.default_tab.params = parsed;
+                    Err(err) => {
+                        eprintln!("[ui-state] 解析 comfyui_default_params 失败: {err}");
+                    }
                 }
             }
             if let Some(presets) = data.get("comfyui_presets") {
@@ -770,6 +779,7 @@ impl AppState {
         self.anima_tab.params.base.ensure_resolution();
         self.moss_tab.params.normalize();
         self.ui_state_loaded = true;
+        self.ui_state_load_failed = false;
         let api = self.api.clone();
         let tx = self.tx.clone();
         spawn_task(ctx, &tx, move || {
@@ -3086,7 +3096,11 @@ impl AppState {
     }
 
     pub fn flush_writes(&mut self, ctx: &Context, now: f64) {
-        if self.pending_writes.is_empty() || now - self.last_write_flush < 0.8 {
+        if !self.ui_state_loaded
+            || self.ui_state_load_failed
+            || self.pending_writes.is_empty()
+            || now - self.last_write_flush < 0.8
+        {
             return;
         }
         self.last_write_flush = now;
@@ -3444,6 +3458,7 @@ impl AppState {
             AppEvent::UiState(Ok(value)) => self.apply_ui_state(ctx, &value),
             AppEvent::UiState(Err(err)) => {
                 self.ui_state_loaded = true;
+                self.ui_state_load_failed = true;
                 self.push_toast(ToastKind::Error, "读取界面状态失败", err, now);
             }
             AppEvent::UiStateSaved(Err(err)) => {
@@ -6305,5 +6320,134 @@ mod xyz_tests {
         );
         assert!(state.failed_images.contains(local));
         assert_eq!(state.toasts.len(), 1);
+    }
+
+    #[test]
+    fn flush_writes_guards_before_load_and_on_load_failure() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        state.persist(
+            "comfyui_default_params",
+            json!({ "positivePrompt": "stale" }),
+        );
+        assert!(!state.ui_state_loaded);
+        state.flush_writes(&ctx, 10.0);
+        assert!(state.pending_writes.contains_key("comfyui_default_params"));
+
+        state.apply_ui_state(
+            &ctx,
+            &json!({
+                "data": {
+                    "comfyui_default_params": {
+                        "checkpoint": "saved.safetensors",
+                        "positivePrompt": "kept",
+                        "width": 1024,
+                        "height": 1536,
+                        "resolution": { "aspectRatio": "2:3 (Portrait Photo)", "megapixels": 1.5, "multiple": 16 }
+                    }
+                }
+            }),
+        );
+        assert!(state.ui_state_loaded);
+        assert!(!state.ui_state_load_failed);
+        assert!(state.pending_writes.is_empty());
+        assert_eq!(state.default_tab.params.checkpoint, "saved.safetensors");
+        assert_eq!(state.default_tab.params.positive_prompt, "kept");
+
+        let mut failed = test_state();
+        failed.handle_event(&ctx, AppEvent::UiState(Err("read failed".to_owned())), 1.0);
+        assert!(failed.ui_state_loaded);
+        assert!(failed.ui_state_load_failed);
+        failed.persist(
+            "comfyui_default_params",
+            json!({ "positivePrompt": "wipe" }),
+        );
+        failed.flush_writes(&ctx, 10.0);
+        assert!(failed.pending_writes.contains_key("comfyui_default_params"));
+    }
+
+    #[test]
+    fn legacy_default_params_shape_deserializes_cleanly() {
+        let raw = json!({
+            "batchSize": 1,
+            "cfg": 5.0,
+            "checkpoint": "catTowerNoobaiXL_chenkinnoobV12.safetensors",
+            "denoise": 1.0,
+            "drawText": {
+                "backgroundColor": "#00000000",
+                "color": "#FFFFFF",
+                "color2": "#FFFFFF",
+                "decoration": "none",
+                "direction": "ltr",
+                "enabled": false,
+                "font": "",
+                "glowBlur": 0.0,
+                "glowColor": "#FFFFFF",
+                "gradientAngle": 0.0,
+                "gradientColors": ["#FFFFFF", "#000000"],
+                "gradientDirection": "none",
+                "height": 0.0,
+                "horizontalAlign": "left",
+                "layoutDirection": "horizontal",
+                "letterSpacing": 0.0,
+                "lineSpacing": 0.0,
+                "maxWidth": 0.0,
+                "offsetX": 0.0,
+                "offsetY": 0.0,
+                "rotation": 0.0,
+                "shadowBlur": 3.0,
+                "shadowColor": "#000000",
+                "shadowDistance": 5.0,
+                "size": 56.0,
+                "strokeColor": "#00000000",
+                "strokeWidth": 0.0,
+                "syncWithImage": true,
+                "text": "测试文本",
+                "verticalAlign": "top",
+                "width": 0.0
+            },
+            "filenamePrefix": "%date:yyyy-MM-dd%/ComfyUI",
+            "height": 1536,
+            "img2img": { "enabled": false, "fit": "stretch", "imageName": "", "upscaleMethod": "lanczos" },
+            "loras": [{
+                "active": false,
+                "clipStrength": 1.0,
+                "displayName": "Queen-000009",
+                "filePath": "F:/AIimg/ComfyUI-aki-v3.2/ComfyUI/models/loras/SDXL/cs/Queen/Queen-000009.safetensors",
+                "name": "SDXL/cs/Queen/Queen-000009",
+                "sha256": "011a25b4c9926f8e85f636b5c0f6ead3425b68a85003da19b3b74b57111c0ea0",
+                "strength": 1.0
+            }],
+            "negativePrompt": "worst quality",
+            "positivePrompt": "Queen, 1girl",
+            "promptBlocks": {
+                "artists": "",
+                "enabled": true,
+                "loraTriggers": "Queen",
+                "prompt": "1girl",
+                "quality": "masterpiece",
+                "requirement": ""
+            },
+            "randomizeSeed": false,
+            "resolution": { "aspectRatio": "2:3 (Portrait Photo)", "megapixels": 1.5, "multiple": 16 },
+            "samplerName": "euler_ancestral",
+            "scheduler": "simple",
+            "seed": 6343665054205621.0,
+            "steps": 20,
+            "tipo": { "enabled": false },
+            "width": 1024
+        });
+        let parsed: xyz_core::workflow::BaseGenerationParams =
+            serde_json::from_value(raw).expect("deserialize legacy default params");
+        assert_eq!(
+            parsed.checkpoint,
+            "catTowerNoobaiXL_chenkinnoobV12.safetensors"
+        );
+        assert_eq!(parsed.positive_prompt, "Queen, 1girl");
+        assert_eq!(parsed.width, 1024);
+        assert_eq!(parsed.height, 1536);
+        assert_eq!(parsed.seed, 6343665054205621.0);
+        assert!(parsed.prompt_blocks.is_some());
+        assert!(parsed.tipo.is_some());
     }
 }
