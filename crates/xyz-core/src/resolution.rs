@@ -280,6 +280,7 @@ pub fn ratio_for_moss_aspect(aspect: &str) -> &'static str {
         "4:3" => RATIO_STANDARD_H,
         "9:16" => RATIO_WIDESCREEN_V,
         "16:9" => RATIO_WIDESCREEN_H,
+        "21:9" => RATIO_ULTRAWIDE_H,
         "4:5" => RATIO_STANDARD_V,
         _ => RATIO_STANDARD_V,
     }

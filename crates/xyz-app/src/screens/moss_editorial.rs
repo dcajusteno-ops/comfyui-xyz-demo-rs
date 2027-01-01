@@ -1230,11 +1230,38 @@ impl AppState {
         text: String,
         now: f64,
     ) {
+        self.apply_moss_generated_prompt_with_aspect(ctx, action, text, None, now);
+    }
+
+    /// 写入提示词；若指定 `sync_aspect`（如 `"16:9"`），同时把主页面 MOSS 宽高比同步为对应档位。
+    pub fn apply_moss_generated_prompt_with_aspect(
+        &mut self,
+        ctx: &Context,
+        action: PromptFillAction,
+        text: String,
+        sync_aspect: Option<&str>,
+        now: f64,
+    ) {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             self.moss_tab.editorial.status = "插件返回的提示词为空".to_owned();
             return;
         }
+        let synced_info = sync_aspect.and_then(|aspect| {
+            let aspect = aspect.trim();
+            if aspect.is_empty() {
+                return None;
+            }
+            let ratio = xyz_core::resolution::ratio_for_moss_aspect(aspect);
+            self.moss_tab.params.base.ensure_resolution();
+            if let Some(res) = self.moss_tab.params.base.resolution.as_mut() {
+                res.aspect_ratio = ratio.to_owned();
+                res.normalize();
+            }
+            self.moss_tab.params.base.sync_resolution_size();
+            let (w, h) = self.moss_tab.params.base.resolved_size();
+            Some((aspect.to_owned(), w, h))
+        });
         match action {
             PromptFillAction::Replace => {
                 self.moss_tab
@@ -1252,26 +1279,31 @@ impl AppState {
                     false
                 };
                 self.persist_moss_params();
-                let msg = if disabled_tipo {
-                    "已替换正向提示词，并自动关闭 TIPO 避免重复扩写"
-                } else {
-                    "已替换正向提示词，可直接在输入框里自由修改"
-                };
-                self.moss_tab.editorial.status = msg.to_owned();
-                self.push_toast(ToastKind::Success, "提示词已替换", msg.to_owned(), now);
+                let mut parts: Vec<String> = vec!["已替换正向提示词".to_owned()];
+                if let Some((asp, w, h)) = &synced_info {
+                    parts.push(format!("同步画幅 {asp}（{w}×{h}）"));
+                }
+                if disabled_tipo {
+                    parts.push("自动关闭 TIPO 避免重复扩写".to_owned());
+                } else if synced_info.is_none() {
+                    parts.push("可直接在输入框里自由修改".to_owned());
+                }
+                let msg = parts.join("，");
+                self.moss_tab.editorial.status = msg.clone();
+                self.push_toast(ToastKind::Success, "提示词已替换", msg, now);
             }
             PromptFillAction::Append => {
                 let current = self.moss_tab.params.base.positive_edit_text();
                 let next = append_prompt_text(&current, trimmed);
                 self.moss_tab.params.base.set_positive_edit_text(next);
                 self.persist_moss_params();
-                self.moss_tab.editorial.status = "已追加到正向提示词".to_owned();
-                self.push_toast(
-                    ToastKind::Success,
-                    "已追加提示词",
-                    "已追加到 Moss 正向提示词末尾，可继续编辑".to_owned(),
-                    now,
-                );
+                let msg = if let Some((asp, w, h)) = &synced_info {
+                    format!("已追加到正向提示词，并同步画幅 {asp}（{w}×{h}）")
+                } else {
+                    "已追加到正向提示词".to_owned()
+                };
+                self.moss_tab.editorial.status = msg.clone();
+                self.push_toast(ToastKind::Success, "已追加提示词", msg, now);
             }
             PromptFillAction::Copy => {
                 ctx.copy_text(trimmed.to_owned());
@@ -2999,6 +3031,12 @@ struct LayoutPresetChar {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+struct LayoutPresetObject {
+    caption: String,
+    bbox: [f64; 4],
+}
+
+#[derive(Debug, Clone, Deserialize)]
 struct LayoutPresetText {
     text: String,
     #[serde(default)]
@@ -3021,6 +3059,8 @@ pub(crate) struct LayoutPreset {
     bg_caption: String,
     #[serde(default)]
     chars: Vec<LayoutPresetChar>,
+    #[serde(default)]
+    objects: Vec<LayoutPresetObject>,
     #[serde(default)]
     texts: Vec<LayoutPresetText>,
 }
@@ -3144,6 +3184,15 @@ fn apply_layout_preset(preset: &LayoutPreset, chars: &[MossCharacter]) -> MossLa
             caption,
             text: String::new(),
             bbox: ch.bbox,
+        });
+    }
+    for (idx, obj) in preset.objects.iter().enumerate() {
+        items.push(MossLayoutItem {
+            id: format!("fg_{}", idx + 1),
+            label: "object".to_owned(),
+            caption: obj.caption.clone(),
+            text: String::new(),
+            bbox: obj.bbox,
         });
     }
     for (idx, txt) in preset.texts.iter().enumerate() {
@@ -4671,6 +4720,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                 ("4:3".to_owned(), "画布 4:3".to_owned()),
                                                 ("3:2".to_owned(), "画布 3:2".to_owned()),
                                                 ("16:9".to_owned(), "画布 16:9".to_owned()),
+                                                ("21:9".to_owned(), "画布 21:9".to_owned()),
                                             ];
                                             combo_labeled(
                                                 ui,
@@ -5341,7 +5391,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                     !layout.items.is_empty(),
                 )
                 .on_hover_text(
-                    "编译为 MOSS 原生 abs_centralized JSON 并替换主输入框提示词（自动关闭 TIPO）",
+                    "编译为 MOSS 原生 abs_centralized JSON 并替换主输入框提示词（自动关闭 TIPO，并同步推荐画幅比例）",
                 )
                 .clicked()
                 {
@@ -5356,7 +5406,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                     !layout.items.is_empty(),
                 )
                 .on_hover_text(
-                    "按空间位置整理为中文自然语言纯文本并替换主输入框提示词（自动关闭 TIPO）",
+                    "按空间位置整理为中文自然语言纯文本并替换主输入框提示词（自动关闭 TIPO，并同步推荐画幅比例）",
                 )
                 .clicked()
                 {
@@ -5432,13 +5482,29 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
         state.save_moss_layout_template(ctx, canvas_w_px, canvas_h_px, now);
     }
     if do_apply_json {
+        let sync_asp = (!state.moss_tab.editorial.layout_aspect_override.is_empty())
+            .then(|| state.moss_tab.editorial.layout_aspect_override.clone());
         let compiled =
             compile_layout_json(&state.moss_tab.editorial.layout, canvas_w_px, canvas_h_px);
-        state.apply_moss_generated_prompt(ctx, PromptFillAction::Replace, compiled, now);
+        state.apply_moss_generated_prompt_with_aspect(
+            ctx,
+            PromptFillAction::Replace,
+            compiled,
+            sync_asp.as_deref(),
+            now,
+        );
         state.moss_tab.editorial.active_picker = None;
     } else if do_apply_plain {
+        let sync_asp = (!state.moss_tab.editorial.layout_aspect_override.is_empty())
+            .then(|| state.moss_tab.editorial.layout_aspect_override.clone());
         let compiled = compile_layout_plain_text(&state.moss_tab.editorial.layout);
-        state.apply_moss_generated_prompt(ctx, PromptFillAction::Replace, compiled, now);
+        state.apply_moss_generated_prompt_with_aspect(
+            ctx,
+            PromptFillAction::Replace,
+            compiled,
+            sync_asp.as_deref(),
+            now,
+        );
         state.moss_tab.editorial.active_picker = None;
     } else if do_close || outcome.closed {
         state.moss_tab.editorial.active_picker = None;
@@ -5824,15 +5890,16 @@ mod tests {
             .iter()
             .filter(|p| !p.nsfw && !p.category.trim().is_empty())
             .collect();
-        assert_eq!(styled.len(), 24);
-        for cat in ["杂志大片", "电影光影", "国风幻想", "日系唯美"] {
+        assert_eq!(styled.len(), 40);
+        for cat in ["杂志大片", "电影光影", "国风幻想", "日系唯美", "绘画实验"]
+        {
             assert_eq!(
                 styled
                     .iter()
                     .filter(|p| layout_preset_category(p) == cat)
                     .count(),
-                6,
-                "category {cat} should have 6 presets"
+                8,
+                "category {cat} should have 8 presets"
             );
         }
         let cover = styled
@@ -5840,9 +5907,10 @@ mod tests {
             .find(|p| p.label == "高定杂志封面")
             .expect("missing 高定杂志封面");
         let cover_layout = apply_layout_preset(cover, &chars);
-        assert_eq!(cover_layout.items.len(), 3);
-        assert_eq!(cover_layout.items[2].label, "text");
-        assert!(!cover_layout.items[2].text.is_empty());
+        assert!(cover_layout
+            .items
+            .iter()
+            .any(|i| i.label == "text" && !i.text.is_empty()));
         assert!(cover_layout.items[1].caption.contains("芙宁娜"));
         assert!(!cover_layout.items[1].caption.contains("{CHAR_"));
 
@@ -5851,10 +5919,45 @@ mod tests {
             .find(|p| p.label == "上元灯会双人")
             .expect("missing 上元灯会双人");
         let duo_layout = apply_layout_preset(duo, &chars);
-        assert_eq!(duo_layout.items.len(), 3);
+        assert!(
+            duo_layout
+                .items
+                .iter()
+                .filter(|i| i.label == "character")
+                .count()
+                == 2
+        );
+        assert!(duo_layout.items.iter().any(|i| i.id.starts_with("fg_")));
         assert!(duo_layout.items[1].caption.contains("芙宁娜"));
         assert!(duo_layout.items[2].caption.contains("荧"));
         assert!(!duo_layout.items[1].caption.contains("{CHAR_"));
         assert!(!duo_layout.items[2].caption.contains("{CHAR_"));
+    }
+
+    #[test]
+    fn apply_moss_prompt_syncs_recommended_aspect_ratio() {
+        let (_rt, mut state) = test_state();
+        let ctx = Context::default();
+        state.moss_tab.params.base.ensure_resolution();
+        state.apply_moss_generated_prompt_with_aspect(
+            &ctx,
+            PromptFillAction::Replace,
+            "test prompt".to_owned(),
+            Some("21:9"),
+            0.0,
+        );
+        assert_eq!(
+            state
+                .moss_tab
+                .params
+                .base
+                .resolution
+                .as_ref()
+                .unwrap()
+                .aspect_ratio,
+            xyz_core::resolution::RATIO_ULTRAWIDE_H
+        );
+        let (w, h) = state.moss_tab.params.base.resolved_size();
+        assert!(w > h * 2);
     }
 }
