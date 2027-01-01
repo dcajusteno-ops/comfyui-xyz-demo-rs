@@ -1452,15 +1452,7 @@ pub fn fix_all_lint_issues(params: &mut MultiGenerationParams) {
     if needs_cowboy {
         fix_shot_for_pose(params);
     }
-    if active_chars >= 2 {
-        let bg_trim = params.schedule.background_prompt.trim();
-        let bg_words = bg_trim.split([',', ' ']).filter(|s| !s.is_empty()).count();
-        if bg_trim.is_empty() || bg_words <= 1 {
-            params.schedule.background_prompt =
-                "cozy warm room interior, sunlit window, wooden wall, soft curtains, bokeh"
-                    .to_owned();
-        }
-    }
+    // 绝不擅自用带 `cozy`/`soft curtains` 的模板覆盖用户背景，避免把角色裹进毛毯或衣物
 }
 
 /// 一键修复 `SoloInMulti` / `CountInRegion` 冲突词。
@@ -1481,16 +1473,24 @@ pub fn clean_region_conflict_tags(params: &mut MultiGenerationParams) {
     }
 }
 
-/// 自动抬高所有角色框底边，给底部道具框让出清晰独立区域。
+/// 自动整理底部道具与角色框避让：
+/// - 绝不把角色压成顶部窄条（角色底边始终至少保留 `0.78` 高度）；
+/// - 若道具框贴底但伸得过高（`y1 < 0.72`），将其归位为干净的底部全宽条 `[0.74, 0.0, 1.0, 1.0]`，
+///   再将角色底边设为 `0.80`（仅 6% 柔和过渡），避免左侧空白生出奇怪物体或裁掉角色身体。
 pub fn lift_chars_above_bottom_props(params: &mut MultiGenerationParams) {
-    let top_prop = params
-        .regions
-        .iter()
-        .filter(|r| r.enabled && r.kind == RegionKind::Object && r.bbox[0] >= 0.40)
-        .map(|r| r.bbox[0])
-        .fold(1.0_f64, f64::min);
-    if top_prop < 0.95 {
-        let target_y2 = (top_prop + 0.06).clamp(0.45, 0.95);
+    let mut touched_bottom_prop = false;
+    let mut top_prop = 1.0_f64;
+    for r in &mut params.regions {
+        if r.enabled && r.kind == RegionKind::Object && r.bbox[2] >= 0.85 {
+            if r.bbox[0] < 0.72 {
+                r.bbox = clamp_bbox([0.74, 0.0, 1.0, 1.0]);
+            }
+            top_prop = top_prop.min(r.bbox[0]);
+            touched_bottom_prop = true;
+        }
+    }
+    if touched_bottom_prop && top_prop < 0.95 {
+        let target_y2 = (top_prop + 0.06).clamp(0.78, 0.95);
         for r in &mut params.regions {
             if r.enabled && r.kind == RegionKind::Character && r.bbox[2] > target_y2 {
                 r.bbox[2] = round3(target_y2);
@@ -2266,7 +2266,34 @@ mod tests {
         clean_region_conflict_tags(&mut p);
         assert!(!p.regions[0].prompt.contains("solo"));
         lift_chars_above_bottom_props(&mut p);
-        assert!(p.regions[0].bbox[2] <= 0.72);
+        assert!(p.regions[0].bbox[2] >= 0.78 && p.regions[0].bbox[2] <= 0.82);
+        assert_eq!(p.regions[2].bbox, [0.74, 0.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn fix_all_never_crushes_chars_for_tall_prop_or_overwrites_background() {
+        let mut p = default_multi_params();
+        p.schedule.background_prompt = "Room".to_owned();
+        p.regions.push(MultiRegion {
+            id: "desk".into(),
+            kind: RegionKind::Object,
+            name: "道具 1".into(),
+            prompt: "desk".into(),
+            action: String::new(),
+            bbox: [0.40, 0.51, 1.0, 1.0],
+            weight: 0.9,
+            feather: 36,
+            color: OBJECT_COLOR.into(),
+            enabled: true,
+        });
+        fix_all_lint_issues(&mut p);
+        // 角色高度必须保留 ≥ 78%，不能被压成 46% 窄条
+        assert!(p.regions[0].bbox[2] >= 0.78);
+        assert!(p.regions[1].bbox[2] >= 0.78);
+        // 过高道具被规整为底部全宽条
+        assert_eq!(p.regions[2].bbox, [0.74, 0.0, 1.0, 1.0]);
+        // 不擅自注入 cozy / soft curtains 覆盖用户背景
+        assert_eq!(p.schedule.background_prompt, "Room");
     }
 
     #[test]
@@ -2309,7 +2336,8 @@ mod tests {
         assert!(p.regions[0].action.contains("groping"));
         assert!(p.regions[1].action.contains("hugging waist"));
         assert!(p.regions[1].action.contains("sitting on desk"));
-        assert!(p.schedule.background_prompt.split(',').count() >= 3);
+        // 一键优化不擅自覆盖用户背景词（避免注入 cozy/curtains 等无关物件）
+        assert_eq!(p.schedule.background_prompt, "Room");
     }
 
     #[test]

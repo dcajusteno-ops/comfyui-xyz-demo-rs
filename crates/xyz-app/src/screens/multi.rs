@@ -2483,7 +2483,7 @@ fn smart_lint_banner(
                                 cx,
                                 ButtonKind::Secondary,
                                 ButtonSize::Sm,
-                                "自动抬高角色避让",
+                                "规整道具到底部",
                                 None,
                                 true,
                             )
