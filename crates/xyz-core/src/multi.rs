@@ -235,6 +235,18 @@ fn default_bridge_strength() -> f64 {
     DEFAULT_BRIDGE_STRENGTH
 }
 
+fn default_refine_denoise() -> f64 {
+    0.45
+}
+
+fn default_refine_steps() -> i64 {
+    10
+}
+
+fn default_lora_strength() -> f64 {
+    0.85
+}
+
 fn default_canvas_width() -> i64 {
     1152
 }
@@ -276,6 +288,12 @@ pub struct MultiRegion {
     pub color: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// 「分角色独立 LoRA 精修」模式下绑定给该角色的专属 LoRA（Pass 1 自动排除，仅在 Pass 2 该角色框生效）。
+    #[serde(default)]
+    pub lora_name: String,
+    /// 专属 LoRA 强度（0.0..=1.5，默认 0.85）。
+    #[serde(default = "default_lora_strength")]
+    pub lora_strength: f64,
 }
 
 impl MultiRegion {
@@ -314,6 +332,8 @@ impl MultiRegion {
             feather,
             color,
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: default_lora_strength(),
         }
     }
 
@@ -334,6 +354,11 @@ impl MultiRegion {
             1.0
         };
         self.feather = self.feather.clamp(0, 128);
+        self.lora_strength = if self.lora_strength.is_finite() {
+            (self.lora_strength.clamp(0.0, 1.5) * 100.0).round() / 100.0
+        } else {
+            default_lora_strength()
+        };
         if self.color.trim().is_empty() {
             self.color = match self.kind {
                 RegionKind::Background => BG_COLOR.to_owned(),
@@ -360,6 +385,15 @@ pub struct MultiSchedule {
     /// 全局互补背景描述（自动填充未覆盖像素，不与角色层双倍权重争夺）。
     #[serde(default)]
     pub background_prompt: String,
+    /// 开启「分角色独立 LoRA 精修」两步模式（Pass 1 仅用画风 LoRA 构图 → Pass 2 逐角色单独挂 LoRA 遮罩精修）。
+    #[serde(default)]
+    pub refine_per_char_lora: bool,
+    /// Pass 2 单角色精修重绘幅度（0.25..=0.70，默认 0.45）。
+    #[serde(default = "default_refine_denoise")]
+    pub refine_denoise: f64,
+    /// Pass 2 单角色精修步数（6..=24，默认 10）。
+    #[serde(default = "default_refine_steps")]
+    pub refine_steps: i64,
 }
 
 impl Default for MultiSchedule {
@@ -369,6 +403,9 @@ impl Default for MultiSchedule {
             bridge_strength: DEFAULT_BRIDGE_STRENGTH,
             auto_full_bleed: true,
             background_prompt: String::new(),
+            refine_per_char_lora: false,
+            refine_denoise: default_refine_denoise(),
+            refine_steps: default_refine_steps(),
         }
     }
 }
@@ -385,6 +422,12 @@ impl MultiSchedule {
         } else {
             DEFAULT_BRIDGE_STRENGTH
         };
+        self.refine_denoise = if self.refine_denoise.is_finite() {
+            (self.refine_denoise.clamp(0.25, 0.70) * 100.0).round() / 100.0
+        } else {
+            default_refine_denoise()
+        };
+        self.refine_steps = self.refine_steps.clamp(6, 24);
     }
 }
 
@@ -456,6 +499,8 @@ pub fn default_multi_params() -> MultiGenerationParams {
                 feather: DEFAULT_INNER_FEATHER,
                 color: PALETTE[0].to_owned(),
                 enabled: true,
+                lora_name: String::new(),
+                lora_strength: 0.85,
             },
             MultiRegion {
                 id: "reg-2".to_owned(),
@@ -468,6 +513,8 @@ pub fn default_multi_params() -> MultiGenerationParams {
                 feather: DEFAULT_INNER_FEATHER,
                 color: PALETTE[1].to_owned(),
                 enabled: true,
+                lora_name: String::new(),
+                lora_strength: 0.85,
             },
         ],
         canvas_width: cw,
@@ -1044,6 +1091,8 @@ pub fn apply_multi_layout_preset(
             feather: item.feather.clamp(0, 128),
             color,
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         });
     }
     params.regions = regions;
@@ -1124,6 +1173,37 @@ pub const LEGACY_S374_POISONED_BG: &str =
 /// 清爽室内背景（不含 `cozy`/`soft curtains` 等易误触发毛毯/衣物的词）。
 pub const CLEAN_ROOM_BG: &str =
     "indoor room, wooden wall, window, natural lighting, shallow depth of field";
+
+/// Pass 2 单角色遮罩精修时剥离容易在单人框内生出第二张脸的双人互动词（保留单人身份/朝向/表情）。
+pub fn strip_interaction_for_solo_refine(text: &str) -> String {
+    text.split(',')
+        .map(str::trim)
+        .filter(|part| {
+            let low = part.to_ascii_lowercase();
+            !part.is_empty()
+                && low != "solo"
+                && low != "solo focus"
+                && !is_multi_count_tag(&low)
+                && !matches!(
+                    low.as_str(),
+                    "yuri"
+                        | "yaoi"
+                        | "face-to-face"
+                        | "kiss"
+                        | "kissing"
+                        | "french kiss"
+                        | "hug"
+                        | "hugging"
+                        | "hugging waist"
+                        | "breast grab"
+                        | "groping"
+                        | "sitting on desk"
+                        | "looking at partner"
+                )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// 智能检查当前多人工作流配置中容易导致“不听话”的常见问题。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2023,6 +2103,8 @@ pub fn apply_quick_build(params: &mut MultiGenerationParams, cfg: &QuickBuildCon
             feather: if count == 1 { 0 } else { feather },
             color: palette_color(i).to_owned(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         });
     }
 
@@ -2038,6 +2120,8 @@ pub fn apply_quick_build(params: &mut MultiGenerationParams, cfg: &QuickBuildCon
             feather: 36,
             color: OBJECT_COLOR.to_owned(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         });
     }
 
@@ -2125,6 +2209,8 @@ mod tests {
             feather: 48,
             color: "#e17055".into(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         };
         let b = MultiRegion {
             id: "b".into(),
@@ -2137,6 +2223,8 @@ mod tests {
             feather: 48,
             color: "#60a5fa".into(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         };
         assert_eq!(a.compiled_prompt(), "red hair, smiling");
         assert_eq!(b.compiled_prompt(), "blue hair");
@@ -2303,6 +2391,8 @@ mod tests {
             feather: 24,
             color: OBJECT_COLOR.into(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         });
         let issues = multi_lint_issues(&p);
         assert!(issues.iter().any(|i| i.kind == MultiLintKind::SoloInMulti));
@@ -2331,6 +2421,8 @@ mod tests {
             feather: 36,
             color: OBJECT_COLOR.into(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         });
         fix_all_lint_issues(&mut p);
         // 角色高度必须保留 ≥ 78%，不能被压成 46% 窄条
@@ -2359,6 +2451,8 @@ mod tests {
             feather: 36,
             color: OBJECT_COLOR.into(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         });
         let issues = multi_lint_issues(&p);
         assert!(issues

@@ -1775,10 +1775,31 @@ pub fn build_multi_prompt(
 
     let mut model_ref = link("1", 0);
     let mut clip_ref = link("1", 1);
+
+    let refine_char_loras: Vec<String> =
+        if params.schedule.refine_per_char_lora && active_regions.len() >= 2 {
+            active_regions
+                .iter()
+                .filter(|(r, _)| {
+                    r.kind == crate::multi::RegionKind::Character && !r.lora_name.trim().is_empty()
+                })
+                .map(|(r, _)| format_lora_name(&r.lora_name, true).to_ascii_lowercase())
+                .collect()
+        } else {
+            Vec::new()
+        };
+    let refine_active = !refine_char_loras.is_empty();
+
     let active_loras: Vec<&LoraSelection> = base
         .loras
         .iter()
         .filter(|l| l.active && !l.name.trim().is_empty())
+        // 开启分角色精修时，自动从 Pass 1 全局链跳过已绑定给某角色的专属 LoRA，避免双角色互串
+        .filter(|l| {
+            !refine_active
+                || !refine_char_loras
+                    .contains(&format_lora_name(&l.name, true).to_ascii_lowercase())
+        })
         .collect();
     for (idx, lora) in active_loras.iter().enumerate() {
         let node_id = if idx == 0 {
@@ -1813,6 +1834,10 @@ pub fn build_multi_prompt(
         model_ref = link(&node_id, 0);
         clip_ref = link(&node_id, 1);
     }
+    let style_model_ref = model_ref.clone();
+    let style_clip_ref = clip_ref.clone();
+
+    let mut refine_targets: Vec<(usize, Value)> = Vec::new();
 
     let final_positive = if active_regions.len() <= 1 {
         let combined = if let Some((_, reg_text)) = active_regions.first() {
@@ -1999,12 +2024,18 @@ pub fn build_multi_prompt(
                     "应用分区条件",
                     json!({
                         "conditioning": link(&cond_id, 0),
-                        "mask": mask_ref,
+                        "mask": mask_ref.clone(),
                         "strength": weight,
                         "set_cond_area": "default",
                     }),
                 ),
             );
+            if refine_active
+                && layer.kind == crate::multi::RegionKind::Character
+                && !layer.lora_name.trim().is_empty()
+            {
+                refine_targets.push((idx, mask_ref));
+            }
 
             region_cond = Some(match region_cond {
                 None => link(&set_id, 0),
@@ -2226,12 +2257,106 @@ pub fn build_multi_prompt(
             ),
         ),
     );
+
+    let mut final_latent = link("4", 0);
+    if refine_active && !refine_targets.is_empty() {
+        let refine_denoise = if params.schedule.refine_denoise.is_finite() {
+            params.schedule.refine_denoise.clamp(0.25, 0.70)
+        } else {
+            0.45
+        };
+        let refine_steps = params.schedule.refine_steps.clamp(6, 24);
+        for (seq, (r_idx, mask_ref)) in refine_targets.into_iter().enumerate() {
+            let (layer, raw_text) = &active_regions[r_idx];
+            let p = format!("p2_{seq}");
+            let ls = if layer.lora_strength.is_finite() {
+                layer.lora_strength.clamp(0.0, 1.5)
+            } else {
+                0.85
+            };
+            let lora_id = format!("{p}_lora");
+            prompt.insert(
+                lora_id.clone(),
+                node(
+                    "LoraLoader",
+                    &format!("分角色 LoRA: {}", layer.name),
+                    json!({
+                        "model": style_model_ref.clone(),
+                        "clip": style_clip_ref.clone(),
+                        "lora_name": format_lora_name(&layer.lora_name, true),
+                        "strength_model": ls,
+                        "strength_clip": ls,
+                    }),
+                ),
+            );
+            let char_only = crate::multi::strip_interaction_for_solo_refine(raw_text);
+            let p2_text = crate::multi::join_non_empty(&[&style_prefix, &background, &char_only]);
+            let pos_id = format!("{p}_pos");
+            let neg_id = format!("{p}_neg");
+            let lat_id = format!("{p}_lat");
+            let ks_id = format!("{p}_ks");
+            prompt.insert(
+                pos_id.clone(),
+                node(
+                    "CLIPTextEncode",
+                    &format!("精修正向: {}", layer.name),
+                    json!({
+                        "clip": link(&lora_id, 1),
+                        "text": if p2_text.is_empty() { " " } else { &p2_text },
+                    }),
+                ),
+            );
+            prompt.insert(
+                neg_id.clone(),
+                node(
+                    "CLIPTextEncode",
+                    &format!("精修负向: {}", layer.name),
+                    json!({
+                        "clip": link(&lora_id, 1),
+                        "text": &negative_text,
+                    }),
+                ),
+            );
+            prompt.insert(
+                lat_id.clone(),
+                node(
+                    "SetLatentNoiseMask",
+                    &format!("精修遮罩: {}", layer.name),
+                    json!({
+                        "samples": final_latent,
+                        "mask": mask_ref,
+                    }),
+                ),
+            );
+            prompt.insert(
+                ks_id.clone(),
+                node(
+                    "KSampler",
+                    &format!("精修采样: {}", layer.name),
+                    json!({
+                        "model": link(&lora_id, 0),
+                        "positive": link(&pos_id, 0),
+                        "negative": link(&neg_id, 0),
+                        "latent_image": link(&lat_id, 0),
+                        "seed": (resolved_seed.saturating_add(seq as i64 + 1)) % (MAX_SEED as i64),
+                        "steps": refine_steps,
+                        "cfg": base.cfg,
+                        "sampler_name": base.sampler_name,
+                        "scheduler": base.scheduler,
+                        "denoise": refine_denoise,
+                    }),
+                ),
+            );
+            final_latent = link(&ks_id, 0);
+        }
+    }
+
     prompt.insert(
         "10".to_owned(),
         node(
             "VAEDecode",
             "VAE Decode",
-            json!({ "samples": link("4", 0), "vae": link("1", 2) }),
+            json!({ "samples": final_latent, "vae": link("1", 2) }),
         ),
     );
 
@@ -4256,6 +4381,8 @@ mod multi_tests {
                 feather: 24,
                 color: "#e17055".into(),
                 enabled: true,
+                lora_name: String::new(),
+                lora_strength: 0.85,
             },
             MultiRegion {
                 id: "b".into(),
@@ -4268,6 +4395,8 @@ mod multi_tests {
                 feather: 24,
                 color: "#60a5fa".into(),
                 enabled: true,
+                lora_name: String::new(),
+                lora_strength: 0.85,
             },
         ];
         let prompt = build_multi_prompt(&p, &BTreeMap::new());
@@ -4293,6 +4422,8 @@ mod multi_tests {
             feather: 24,
             color: "#f59e0b".into(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         });
         let prompt = build_multi_prompt(&p, &BTreeMap::new());
         // r2 是 Object（排序在 Character 后）
@@ -4324,10 +4455,62 @@ mod multi_tests {
             feather: 36,
             color: "#f59e0b".into(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         });
         let prompt = build_multi_prompt(&p, &BTreeMap::new());
         assert!(!prompt.contains_key("bg_set"));
         assert!(!prompt.contains_key("bg_comp_mask"));
+    }
+
+    #[test]
+    fn multi_prompt_two_pass_isolates_character_loras() {
+        let mut p = params();
+        p.style_prefix = "masterpiece".to_owned();
+        p.summary = "2girls, yuri, kissing, face-to-face".to_owned();
+        p.schedule.background_prompt = "indoor room".to_owned();
+        p.schedule.refine_per_char_lora = true;
+        p.schedule.refine_denoise = 0.45;
+        p.schedule.refine_steps = 10;
+        p.base.loras = vec![
+            LoraSelection::new("style_only", 0.4),
+            LoraSelection::new("char_a", 0.8),
+            LoraSelection::new("char_b", 0.8),
+        ];
+        p.regions[0].prompt = "1girl, black hair".to_owned();
+        p.regions[0].action = "facing right, kissing".to_owned();
+        p.regions[0].lora_name = "char_a".to_owned();
+        p.regions[0].lora_strength = 0.85;
+        p.regions[1].prompt = "1girl, white hair".to_owned();
+        p.regions[1].action = "facing left, kissing".to_owned();
+        p.regions[1].lora_name = "char_b".to_owned();
+        p.regions[1].lora_strength = 0.80;
+
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+        // Pass 1 全局链仅挂载画风 LoRA，自动排除 char_a / char_b
+        assert_eq!(prompt["25"].inputs["lora_name"], "style_only.safetensors");
+        assert!(!prompt.contains_key("25_1"));
+        assert!(!prompt.contains_key("25_2"));
+        // Pass 2 两个角色各自从画风节点 25 分叉，互不串联
+        assert_eq!(prompt["p2_0_lora"].inputs["model"], json!(["25", 0]));
+        assert_eq!(
+            prompt["p2_0_lora"].inputs["lora_name"],
+            "char_a.safetensors"
+        );
+        assert_eq!(prompt["p2_1_lora"].inputs["model"], json!(["25", 0]));
+        assert_eq!(
+            prompt["p2_1_lora"].inputs["lora_name"],
+            "char_b.safetensors"
+        );
+        // Pass 2 正向词不含 yuri/kissing/face-to-face
+        let p2a = prompt["p2_0_pos"].inputs["text"].as_str().unwrap_or("");
+        assert!(p2a.contains("black hair"));
+        assert!(!p2a.contains("yuri"));
+        assert!(!p2a.contains("kissing"));
+        // 采样链 4 -> p2_0_ks -> p2_1_ks -> VAEDecode
+        assert_eq!(prompt["p2_0_lat"].inputs["samples"], json!(["4", 0]));
+        assert_eq!(prompt["p2_1_lat"].inputs["samples"], json!(["p2_0_ks", 0]));
+        assert_eq!(prompt["10"].inputs["samples"], json!(["p2_1_ks", 0]));
     }
 
     #[test]

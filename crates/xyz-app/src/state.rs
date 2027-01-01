@@ -5240,6 +5240,8 @@ mod xyz_tests {
             feather: 48,
             color: "#ffffff".to_owned(),
             enabled: true,
+            lora_name: String::new(),
+            lora_strength: 0.85,
         }];
         state.apply_prompt_field_translation(PromptFieldKey::MultiCharacter(0), "smile".to_owned());
         assert_eq!(state.multi_tab.params.regions[0].prompt, "smile");

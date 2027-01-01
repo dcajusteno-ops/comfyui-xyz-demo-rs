@@ -1314,6 +1314,72 @@ fn inspector_panel(
                     }
                 }
             });
+
+            // 专属角色 LoRA 选择（仅在开启「分角色独立 LoRA 精修」两步模式时生效）
+            ui.add_space(6.0);
+            let mut lora_opts: Vec<(String, String)> =
+                vec![(String::new(), "无（不单独挂载）".to_owned())];
+            for l in &state.multi_tab.params.base.loras {
+                let n = l.name.trim();
+                if !n.is_empty() && !lora_opts.iter().any(|(k, _)| k.eq_ignore_ascii_case(n)) {
+                    let short = n.rsplit(['\\', '/']).next().unwrap_or(n).to_owned();
+                    lora_opts.push((n.to_owned(), short));
+                }
+            }
+            if !next.lora_name.trim().is_empty()
+                && !lora_opts
+                    .iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case(next.lora_name.trim()))
+            {
+                let short = next
+                    .lora_name
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or(&next.lora_name)
+                    .to_owned();
+                lora_opts.push((next.lora_name.clone(), short));
+            }
+            let opt_refs: Vec<(String, &str)> = lora_opts
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_str()))
+                .collect();
+            let avail_l = ui.available_width();
+            field(
+                ui,
+                theme,
+                "专属角色 LoRA（配合「分区调度 → 分角色独立 LoRA 精修」自动隔离）",
+                |ui| {
+                    if select(
+                        ui,
+                        theme,
+                        format!("multi-v2-char-lora-{active_idx}"),
+                        &mut next.lora_name,
+                        &opt_refs,
+                        avail_l,
+                    ) {
+                        local = true;
+                    }
+                },
+            );
+            if !next.lora_name.trim().is_empty() {
+                ui.add_space(4.0);
+                field(
+                    ui,
+                    theme,
+                    &format!("专属 LoRA 强度 {:.2}", next.lora_strength),
+                    |ui| {
+                        if f64_slider(
+                            ui,
+                            theme,
+                            &mut next.lora_strength,
+                            0.0..=1.5,
+                            (avail_l - 4.0).max(40.0),
+                        ) {
+                            local = true;
+                        }
+                    },
+                );
+            }
         }
 
         ui.add_space(6.0);
@@ -2118,6 +2184,110 @@ fn lora_and_engine_drawer(
         .changed()
         {
             local = true;
+        }
+        ui.add_space(6.0);
+        if checkbox(
+            ui,
+            theme,
+            &mut next_sch.refine_per_char_lora,
+            "分角色独立 LoRA 精修（两步模式，约 38–45s：Pass 1 仅挂画风构图 → Pass 2 各角色框单独挂专属 LoRA，彻底防串脸/融化）",
+        )
+        .changed()
+        {
+            local = true;
+        }
+        if next_sch.refine_per_char_lora {
+            ui.add_space(6.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(avail, 62.0),
+                Layout::left_to_right(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(half, 62.0),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            ui.set_width(half);
+                            field(
+                                ui,
+                                theme,
+                                &format!(
+                                    "精修重绘幅度 denoise {:.2}（推荐 0.45）",
+                                    next_sch.refine_denoise
+                                ),
+                                |ui| {
+                                    if f64_slider(
+                                        ui,
+                                        theme,
+                                        &mut next_sch.refine_denoise,
+                                        0.25..=0.70,
+                                        (half - 4.0).max(40.0),
+                                    ) {
+                                        local = true;
+                                    }
+                                },
+                            );
+                        },
+                    );
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(half, 62.0),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            ui.set_width(half);
+                            field(
+                                ui,
+                                theme,
+                                &format!("精修步数 {}（推荐 10）", next_sch.refine_steps),
+                                |ui| {
+                                    let mut st = next_sch.refine_steps as f32;
+                                    if slider_f32(
+                                        ui,
+                                        theme,
+                                        &mut st,
+                                        6.0..=24.0,
+                                        "",
+                                        (half - 4.0).max(40.0),
+                                    )
+                                    .changed()
+                                    {
+                                        next_sch.refine_steps = st.round() as i64;
+                                        local = true;
+                                    }
+                                },
+                            );
+                        },
+                    );
+                },
+            );
+            let isolated: Vec<String> = state
+                .multi_tab
+                .params
+                .regions
+                .iter()
+                .filter(|r| {
+                    r.enabled && r.kind == RegionKind::Character && !r.lora_name.trim().is_empty()
+                })
+                .map(|r| {
+                    let short = r
+                        .lora_name
+                        .rsplit(['\\', '/'])
+                        .next()
+                        .unwrap_or(&r.lora_name);
+                    format!("{}→{short}", r.name)
+                })
+                .collect();
+            muted_label(
+                ui,
+                theme,
+                &if isolated.is_empty() {
+                    "提示：请在上方「图层编辑」为各角色选择「专属角色 LoRA」（从下方已添加的 LoRA 中选）".to_owned()
+                } else {
+                    format!(
+                        "已隔离角色 LoRA（Pass 1 自动跳过）：{}",
+                        isolated.join(" · ")
+                    )
+                },
+            );
         }
         if local {
             next_sch.normalize();
@@ -3285,6 +3455,8 @@ mod tests {
                 feather: 0,
                 color: "#64748b".into(),
                 enabled: true,
+                lora_name: String::new(),
+                lora_strength: 0.85,
             },
             MultiRegion {
                 id: "char".into(),
@@ -3297,6 +3469,8 @@ mod tests {
                 feather: 48,
                 color: "#e17055".into(),
                 enabled: true,
+                lora_name: String::new(),
+                lora_strength: 0.85,
             },
         ];
         // 点在角色框内部应命中角色而非大背景
