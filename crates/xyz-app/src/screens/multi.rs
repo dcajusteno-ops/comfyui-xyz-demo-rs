@@ -2065,7 +2065,7 @@ fn lora_and_engine_drawer(
                         field(
                             ui,
                             theme,
-                            &format!("分区锁位比例 {:.2}（越高越不串味）", next_sch.region_end),
+                            &format!("分区锁位比例 {:.2}（双人推荐 0.65）", next_sch.region_end),
                             |ui| {
                                 if f64_slider(
                                     ui,
@@ -2089,7 +2089,7 @@ fn lora_and_engine_drawer(
                             ui,
                             theme,
                             &format!(
-                                "全局桥接强度 {:.2}（0=最纯净最快；拥抱/亲吻可设 0.20）",
+                                "全局桥接强度 {:.2}（推荐 0.00，亲吻/拥抱也最纯净）",
                                 next_sch.bridge_strength
                             ),
                             |ui| {
@@ -2356,9 +2356,14 @@ fn smart_lint_banner(
     if issues.is_empty() {
         return;
     }
+    let mut fix_all = false;
+    let mut fix_schedule = false;
     let mut fix_conflicts = false;
     let mut fix_props = false;
     let mut fix_aspect = false;
+    let mut fix_shot = false;
+    let mut fix_prose = false;
+    let mut fix_expr = false;
     ui.add_space(8.0);
     egui::Frame::new()
         .fill(theme.warning_soft())
@@ -2367,6 +2372,32 @@ fn smart_lint_banner(
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "检测到 {} 项易导致「不听话」的设置",
+                        issues.len()
+                    ))
+                    .font(fonts::bold(11.8))
+                    .color(theme.warning()),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Primary,
+                        ButtonSize::Sm,
+                        "一键按实测优化",
+                        None,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        fix_all = true;
+                    }
+                });
+            });
+            ui.add_space(4.0);
             for issue in &issues {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
@@ -2376,6 +2407,20 @@ fn smart_lint_banner(
                             .color(theme.text()),
                     );
                     match issue.kind {
+                        core::MultiLintKind::BridgeNonZero | core::MultiLintKind::RegionEndLow
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "锁位0.65 / 桥接0",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_schedule = true;
+                        }
                         core::MultiLintKind::SoloInMulti | core::MultiLintKind::CountInRegion
                             if button_sized(
                                 ui,
@@ -2389,6 +2434,48 @@ fn smart_lint_banner(
                             .clicked() =>
                         {
                             fix_conflicts = true;
+                        }
+                        core::MultiLintKind::ContradictingExpression
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "清理冲突表情",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_expr = true;
+                        }
+                        core::MultiLintKind::ShotPoseMismatch
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "改为 cowboy shot",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_shot = true;
+                        }
+                        core::MultiLintKind::ProseInAction
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "转为标准标签",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_prose = true;
                         }
                         core::MultiLintKind::PropOverlapsChars
                             if button_sized(
@@ -2423,25 +2510,46 @@ fn smart_lint_banner(
                 });
             }
         });
-    if fix_conflicts {
-        core::clean_region_conflict_tags(&mut state.multi_tab.params);
+    if fix_all {
+        core::fix_all_lint_issues(&mut state.multi_tab.params);
         *changed = true;
-    }
-    if fix_props {
-        core::lift_chars_above_bottom_props(&mut state.multi_tab.params);
-        *changed = true;
-    }
-    if fix_aspect {
-        let ratio = xyz_core::resolution::ratio_for_moss_aspect("4:3");
-        let res = state
-            .multi_tab
-            .params
-            .base
-            .resolution
-            .get_or_insert_with(Default::default);
-        res.aspect_ratio = ratio.to_owned();
-        state.multi_tab.params.sync_resolution_canvas();
-        *changed = true;
+    } else {
+        if fix_schedule {
+            core::apply_recommended_schedule(&mut state.multi_tab.params);
+            *changed = true;
+        }
+        if fix_conflicts {
+            core::clean_region_conflict_tags(&mut state.multi_tab.params);
+            *changed = true;
+        }
+        if fix_expr {
+            core::clean_contradicting_expressions(&mut state.multi_tab.params);
+            *changed = true;
+        }
+        if fix_shot {
+            core::fix_shot_for_pose(&mut state.multi_tab.params);
+            *changed = true;
+        }
+        if fix_prose {
+            core::normalize_prose_action_tags(&mut state.multi_tab.params);
+            *changed = true;
+        }
+        if fix_props {
+            core::lift_chars_above_bottom_props(&mut state.multi_tab.params);
+            *changed = true;
+        }
+        if fix_aspect {
+            let ratio = xyz_core::resolution::ratio_for_moss_aspect("4:3");
+            let res = state
+                .multi_tab
+                .params
+                .base
+                .resolution
+                .get_or_insert_with(Default::default);
+            res.aspect_ratio = ratio.to_owned();
+            state.multi_tab.params.sync_resolution_canvas();
+            *changed = true;
+        }
     }
 }
 

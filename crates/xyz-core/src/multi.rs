@@ -23,10 +23,10 @@ pub const MAX_CANVAS_SIDE: i64 = 2048;
 /// 默认内侧羽化像素（贴画布四边方向羽化始终强制为 0，杜绝四周暗边变成画框）。
 pub const DEFAULT_INNER_FEATHER: i64 = 48;
 
-/// 默认分区阶段结束时间步（实测 0.55 兼顾零串味与自然光影融合）。
-pub const DEFAULT_REGION_END: f64 = 0.55;
+/// 默认分区阶段结束时间步（S3.74 实测双角色 LoRA 下 0.65 锁位更稳且仅 ~25–31s）。
+pub const DEFAULT_REGION_END: f64 = 0.65;
 
-/// 默认全局弱桥接权重（0.0 = 最纯净零串味 + 最快 ~17.5s；0.15–0.35 用于强拥抱/亲吻互动）。
+/// 默认全局弱桥接权重（S3.74 实测即使亲吻/拥抱也以 0.00 最纯净、零串味、最听话）。
 pub const DEFAULT_BRIDGE_STRENGTH: f64 = 0.0;
 
 /// 图层默认配色板。
@@ -1120,8 +1120,13 @@ pub fn strip_solo_and_count_tags(text: &str) -> String {
 /// 智能检查当前多人工作流配置中容易导致“不听话”的常见问题。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MultiLintKind {
+    BridgeNonZero,
+    RegionEndLow,
     SoloInMulti,
     CountInRegion,
+    ContradictingExpression,
+    ShotPoseMismatch,
+    VagueBackground,
     EmptyObject,
     PropOverlapsChars,
     TallAspectForMulti,
@@ -1134,6 +1139,13 @@ pub struct MultiLintIssue {
     pub message: String,
 }
 
+fn split_tags_lower(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
 pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> {
     let mut issues = Vec::new();
     let active_chars: Vec<&MultiRegion> = params
@@ -1144,6 +1156,24 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
     let multi = active_chars.len() >= 2;
 
     if multi {
+        if params.schedule.bridge_strength > 0.05 {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::BridgeNonZero,
+                message: format!(
+                    "当前全局桥接 {:.2} 偏高，双人 LoRA 下易导致瞳色/兽耳串味，建议归零（实测亲吻/拥抱 0.00 也更听话）",
+                    params.schedule.bridge_strength
+                ),
+            });
+        }
+        if params.schedule.region_end < 0.60 {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::RegionEndLow,
+                message: format!(
+                    "当前分区锁位 {:.2} 偏早，双角色特征容易松散，建议升至 0.65",
+                    params.schedule.region_end
+                ),
+            });
+        }
         let has_solo = active_chars.iter().any(|r| {
             r.prompt.split(',').any(|t| {
                 matches!(
@@ -1177,12 +1207,27 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
             issues.push(MultiLintIssue {
                 kind: MultiLintKind::TallAspectForMulti,
                 message: format!(
-                    "当前竖屏 {}×{} 偏窄，双人并排易裁掉道具/下半身，建议改用 4:3 或 16:9",
+                    "当前竖屏 {}×{} 偏窄，双人并排易上下堆叠/裁掉道具，建议改用 4:3 或 16:9",
                     params.canvas_width, params.canvas_height
                 ),
             });
         }
+        let bg_trim = params.schedule.background_prompt.trim();
+        let bg_words = bg_trim.split([',', ' ']).filter(|s| !s.is_empty()).count();
+        if bg_trim.is_empty() || bg_words <= 1 {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::VagueBackground,
+                message: "背景环境过于简略（如仅 `Room`），建议补足室内光线/窗景等描述以稳住构图"
+                    .to_owned(),
+            });
+        }
     }
+
+    let summary_low = params.summary.to_ascii_lowercase();
+    let short_shot = summary_low.contains("upper body")
+        || summary_low.contains("close-up")
+        || summary_low.contains("portrait");
+    let mut reported_shot_mismatch = false;
 
     for r in params.regions.iter().filter(|r| r.enabled) {
         if r.kind != RegionKind::Character && r.prompt.trim().is_empty() {
@@ -1203,12 +1248,57 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
             }
         }
         if r.kind == RegionKind::Character {
+            let combined_low = r.compiled_prompt().to_ascii_lowercase();
+            let tags = split_tags_lower(&combined_low);
+            let has_expr_none = tags
+                .iter()
+                .any(|t| t == "expressionless" || t == "blank stare" || t == "emotionless");
+            let has_smile = tags.iter().any(|t| {
+                t.contains("smile")
+                    || t.contains("smiling")
+                    || t.contains("laugh")
+                    || t.contains("grin")
+            });
+            let has_eyes_closed = tags
+                .iter()
+                .any(|t| t == "eyes closed" || t == "closed eyes");
+            let has_looking = tags
+                .iter()
+                .any(|t| t.contains("looking at partner") || t.contains("looking at viewer"));
+            if (has_expr_none && has_smile) || (has_eyes_closed && has_looking) {
+                issues.push(MultiLintIssue {
+                    kind: MultiLintKind::ContradictingExpression,
+                    message: format!(
+                        "「{}」同时写了冲突表情/眼神（如 `expressionless`+`smile` 或 `eyes closed`+`looking at`）",
+                        r.name
+                    ),
+                });
+            }
+            if !reported_shot_mismatch
+                && short_shot
+                && (combined_low.contains("sitting on")
+                    || combined_low.contains("full body")
+                    || combined_low.contains("legs")
+                    || combined_low.contains("feet"))
+            {
+                issues.push(MultiLintIssue {
+                    kind: MultiLintKind::ShotPoseMismatch,
+                    message:
+                        "共享场景写了半身/特写（`upper body`/`close-up`），与角色坐姿/下身描述冲突，建议改为 `cowboy shot`"
+                            .to_owned(),
+                });
+                reported_shot_mismatch = true;
+            }
             let act_low = r.action.to_ascii_lowercase();
-            if act_low.contains("your partner") || act_low.contains("other person") {
+            if act_low.contains("your partner")
+                || act_low.contains("other person")
+                || act_low.contains("another's")
+                || act_low.contains("kneading_(behavior)")
+            {
                 issues.push(MultiLintIssue {
                     kind: MultiLintKind::ProseInAction,
                     message: format!(
-                        "「{}」行为含自然语言代词，SDXL 更听懂 Danbooru 标签（如 facing left, kiss, hand on waist）",
+                        "「{}」行为含自然语言短语，SDXL 更听懂 Danbooru 标签（如 kissing, hugging waist, breast grab）",
                         r.name
                     ),
                 });
@@ -1216,6 +1306,161 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
         }
     }
     issues
+}
+
+/// 一键应用实测推荐的双人调度参数（锁位 0.65 / 桥接 0.00）。
+pub fn apply_recommended_schedule(params: &mut MultiGenerationParams) {
+    params.schedule.region_end = DEFAULT_REGION_END;
+    params.schedule.bridge_strength = DEFAULT_BRIDGE_STRENGTH;
+}
+
+/// 一键把共享场景里的半身/特写景别调整为 `cowboy shot`，避免与坐姿/桌面道具冲突。
+pub fn fix_shot_for_pose(params: &mut MultiGenerationParams) {
+    let mut parts: Vec<String> = params
+        .summary
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let low = s.to_ascii_lowercase();
+            if matches!(low.as_str(), "upper body" | "close-up" | "portrait") {
+                "cowboy shot".to_owned()
+            } else {
+                s.to_owned()
+            }
+        })
+        .collect();
+    // 去重 cowboy shot
+    let mut seen_cowboy = false;
+    parts.retain(|p| {
+        if p.eq_ignore_ascii_case("cowboy shot") {
+            if seen_cowboy {
+                return false;
+            }
+            seen_cowboy = true;
+        }
+        true
+    });
+    params.summary = parts.join(", ");
+}
+
+/// 将常见自然语言行为短语规范化为 SDXL 更容易执行的 Danbooru 标签。
+pub fn normalize_prose_action_tags(params: &mut MultiGenerationParams) {
+    const REPLACEMENTS: [(&str, &str); 10] = [
+        ("kiss your partner", "kissing"),
+        ("embrace the other person's waist", "hugging waist"),
+        ("hands on another's breast", "breast grab"),
+        ("hand on another's breast", "breast grab"),
+        ("kneading_(behavior)", "groping"),
+        ("smiling softly", "gentle smile"),
+        ("sitting on the desk", "sitting on desk"),
+        ("sit on the desk", "sitting on desk"),
+        ("look at your partner", "looking at partner"),
+        ("hug your partner", "hugging"),
+    ];
+    for r in &mut params.regions {
+        if r.kind != RegionKind::Character {
+            continue;
+        }
+        let mapped: Vec<String> = r
+            .action
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                let low = s.to_ascii_lowercase();
+                for (from, to) in REPLACEMENTS {
+                    if low == from {
+                        return to.to_owned();
+                    }
+                }
+                s.to_owned()
+            })
+            .collect();
+        r.action = mapped.join(", ");
+    }
+}
+
+/// 清理同一角色内部的冲突表情（保留更强动作意图：有笑/吻则去 `expressionless`；有闭眼则去 `looking at`）。
+pub fn clean_contradicting_expressions(params: &mut MultiGenerationParams) {
+    for r in &mut params.regions {
+        if r.kind != RegionKind::Character {
+            continue;
+        }
+        let combined = r.compiled_prompt().to_ascii_lowercase();
+        let tags = split_tags_lower(&combined);
+        let has_smile = tags.iter().any(|t| {
+            t.contains("smile") || t.contains("smiling") || t.contains("kiss") || t.contains("grin")
+        });
+        let has_eyes_closed = tags
+            .iter()
+            .any(|t| t == "eyes closed" || t == "closed eyes");
+        let strip_expr = |src: &str| -> String {
+            src.split(',')
+                .map(str::trim)
+                .filter(|s| {
+                    if s.is_empty() {
+                        return false;
+                    }
+                    let low = s.to_ascii_lowercase();
+                    if has_smile
+                        && matches!(
+                            low.as_str(),
+                            "expressionless" | "blank stare" | "emotionless"
+                        )
+                    {
+                        return false;
+                    }
+                    if has_eyes_closed
+                        && (low.contains("looking at partner") || low.contains("looking at viewer"))
+                    {
+                        return false;
+                    }
+                    true
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        r.prompt = strip_expr(&r.prompt);
+        r.action = strip_expr(&r.action);
+    }
+}
+
+/// 一键修复所有可安全自动优化的问题。
+pub fn fix_all_lint_issues(params: &mut MultiGenerationParams) {
+    let active_chars = params
+        .regions
+        .iter()
+        .filter(|r| r.enabled && r.kind == RegionKind::Character)
+        .count();
+    if active_chars >= 2 {
+        apply_recommended_schedule(params);
+    }
+    clean_region_conflict_tags(params);
+    normalize_prose_action_tags(params);
+    clean_contradicting_expressions(params);
+    lift_chars_above_bottom_props(params);
+    let summary_low = params.summary.to_ascii_lowercase();
+    let short_shot = summary_low.contains("upper body")
+        || summary_low.contains("close-up")
+        || summary_low.contains("portrait");
+    let needs_cowboy = short_shot
+        && params.regions.iter().any(|r| {
+            let c = r.compiled_prompt().to_ascii_lowercase();
+            r.enabled && r.kind == RegionKind::Character && c.contains("sitting on")
+        });
+    if needs_cowboy {
+        fix_shot_for_pose(params);
+    }
+    if active_chars >= 2 {
+        let bg_trim = params.schedule.background_prompt.trim();
+        let bg_words = bg_trim.split([',', ' ']).filter(|s| !s.is_empty()).count();
+        if bg_trim.is_empty() || bg_words <= 1 {
+            params.schedule.background_prompt =
+                "cozy warm room interior, sunlit window, wooden wall, soft curtains, bokeh"
+                    .to_owned();
+        }
+    }
 }
 
 /// 一键修复 `SoloInMulti` / `CountInRegion` 冲突词。
@@ -1361,7 +1606,7 @@ pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 11] = [
         "kiss, lips touching, side view, profile, face-to-face",
         "facing right, profile, eyes closed, leaning forward",
         "facing left, profile, eyes closed, blushing, leaning forward",
-        0.20,
+        0.0,
         56,
     ),
     (
@@ -1369,7 +1614,7 @@ pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 11] = [
         "hug, cheek-to-cheek, close together, warm embrace",
         "facing right, embracing partner, eyes closed, peaceful smile",
         "facing left, blushing, smiling brightly, leaning in",
-        0.20,
+        0.0,
         56,
     ),
     (
@@ -1377,7 +1622,7 @@ pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 11] = [
         "hug from behind, intimate, close together",
         "embracing from behind, resting chin on shoulder, smiling",
         "blushing, looking down shyly, hands over arms",
-        0.20,
+        0.0,
         56,
     ),
     (
@@ -1385,7 +1630,7 @@ pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 11] = [
         "walking together, holding hands",
         "walking, gentle smile, looking at partner",
         "walking close, shy smile, looking at viewer",
-        0.10,
+        0.0,
         48,
     ),
     (
@@ -1393,7 +1638,7 @@ pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 11] = [
         "sitting side by side, head on shoulder, cozy",
         "sitting, calm gentle smile",
         "sitting, leaning head on shoulder, eyes closed, peaceful",
-        0.10,
+        0.0,
         48,
     ),
     (
@@ -1425,7 +1670,7 @@ pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 11] = [
         "sharing food, feeding, close interaction",
         "facing right, holding spoon, gentle smile",
         "facing left, blushing, mouth open slightly, happy",
-        0.15,
+        0.0,
         52,
     ),
 ];
@@ -1960,7 +2205,8 @@ mod tests {
         assert!(p.regions[1].action.contains("facing left"));
         assert_eq!(p.regions[2].kind, RegionKind::Object);
         assert!(p.regions[0].bbox[2] <= 0.81);
-        assert_eq!(p.schedule.bridge_strength, 0.20);
+        assert_eq!(p.schedule.bridge_strength, 0.0);
+        assert_eq!(p.schedule.region_end, DEFAULT_REGION_END);
         assert!(!p.base.negative_prompt.contains("1boy"));
         assert!(!p.base.negative_prompt.contains("male"));
         assert!(p.summary.contains("kiss"));
@@ -2021,6 +2267,49 @@ mod tests {
         assert!(!p.regions[0].prompt.contains("solo"));
         lift_chars_above_bottom_props(&mut p);
         assert!(p.regions[0].bbox[2] <= 0.72);
+    }
+
+    #[test]
+    fn lint_catches_contradictions_schedule_and_fixes_all() {
+        let mut p = default_multi_params();
+        p.schedule.bridge_strength = 0.2;
+        p.schedule.region_end = 0.55;
+        p.schedule.background_prompt = "Room".to_owned();
+        p.summary = "2girls, yuri, face-to-face, upper body, Room".to_owned();
+        p.regions[0].prompt = "1girl, black hair, expressionless".to_owned();
+        p.regions[0].action =
+            "facing right, gentle smile, looking at partner, Kiss your partner, kneading_(behavior)"
+                .to_owned();
+        p.regions[1].prompt = "1girl, white hair, eyes closed".to_owned();
+        p.regions[1].action =
+            "facing left, sitting on the desk, embrace the other person's waist".to_owned();
+
+        let issues = multi_lint_issues(&p);
+        for expected in [
+            MultiLintKind::BridgeNonZero,
+            MultiLintKind::RegionEndLow,
+            MultiLintKind::VagueBackground,
+            MultiLintKind::ContradictingExpression,
+            MultiLintKind::ShotPoseMismatch,
+            MultiLintKind::ProseInAction,
+        ] {
+            assert!(
+                issues.iter().any(|i| i.kind == expected),
+                "missing expected lint issue: {expected:?}"
+            );
+        }
+
+        fix_all_lint_issues(&mut p);
+        assert_eq!(p.schedule.bridge_strength, 0.0);
+        assert_eq!(p.schedule.region_end, 0.65);
+        assert!(p.summary.contains("cowboy shot"));
+        assert!(!p.summary.contains("upper body"));
+        assert!(!p.regions[0].prompt.contains("expressionless"));
+        assert!(p.regions[0].action.contains("kissing"));
+        assert!(p.regions[0].action.contains("groping"));
+        assert!(p.regions[1].action.contains("hugging waist"));
+        assert!(p.regions[1].action.contains("sitting on desk"));
+        assert!(p.schedule.background_prompt.split(',').count() >= 3);
     }
 
     #[test]

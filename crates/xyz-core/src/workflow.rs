@@ -1839,6 +1839,7 @@ pub fn build_multi_prompt(
         let region_end = params.schedule.region_end.clamp(0.20, 0.90);
         let bridge_strength = params.schedule.bridge_strength.clamp(0.0, 0.60);
         let base_for_region = crate::multi::strip_count_tags(&global_text);
+        let base_for_env = crate::multi::join_non_empty(&[&style_prefix, &background]);
         let active_char_count = active_regions
             .iter()
             .filter(|(r, _)| r.kind == crate::multi::RegionKind::Character)
@@ -1881,12 +1882,18 @@ pub fn build_multi_prompt(
                 } else {
                     text.clone()
                 };
-            let baked_text = if base_for_region.is_empty() {
+            // 道具/局部背景仅烘焙画风+环境词，不混入共享场景里的人物互动/景别词（防“yuri desk”污染）
+            let region_base = if layer.kind == crate::multi::RegionKind::Character {
+                &base_for_region
+            } else {
+                &base_for_env
+            };
+            let baked_text = if region_base.is_empty() {
                 clean_text
             } else if clean_text.is_empty() {
-                base_for_region.clone()
+                region_base.clone()
             } else {
-                format!("{base_for_region}, {clean_text}")
+                format!("{region_base}, {clean_text}")
             };
             let weight = if layer.weight.is_finite() {
                 layer.weight.clamp(0.0, 2.0)
@@ -4257,6 +4264,33 @@ mod multi_tests {
         assert_eq!(prompt["bg_comp_mask"].class_type, "MaskComposite");
         assert_eq!(prompt["bg_comp_mask"].inputs["operation"], "subtract");
         assert_eq!(prompt["bg_cond"].inputs["text"], "masterpiece, sunlit room");
+    }
+
+    #[test]
+    fn multi_prompt_object_region_excludes_summary_tags() {
+        let mut p = params();
+        p.style_prefix = "masterpiece".to_owned();
+        p.summary = "2girls, yuri, kissing, face-to-face, upper body".to_owned();
+        p.schedule.background_prompt = "cozy sunlit room".to_owned();
+        p.regions.push(MultiRegion {
+            id: "desk".into(),
+            kind: RegionKind::Object,
+            name: "书桌".into(),
+            prompt: "wooden desk".into(),
+            action: String::new(),
+            bbox: [0.74, 0.0, 1.0, 1.0],
+            weight: 0.9,
+            feather: 24,
+            color: "#f59e0b".into(),
+            enabled: true,
+        });
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+        // r2 是 Object（排序在 Character 后）
+        let desk_text = prompt["r2_cond"].inputs["text"].as_str().unwrap_or("");
+        assert_eq!(desk_text, "masterpiece, cozy sunlit room, wooden desk");
+        assert!(!desk_text.contains("yuri"));
+        assert!(!desk_text.contains("kissing"));
+        assert!(!desk_text.contains("upper body"));
     }
 
     #[test]

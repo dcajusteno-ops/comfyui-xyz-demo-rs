@@ -1,6 +1,6 @@
 # 多人工作流 v2 使用规则（速查手册）
 
-> 适用版本：`S3.68 / S3.69`（MOSS 式分层工作台 + 零串味两阶段 SDXL/NoobAI 分区引擎）。
+> 适用版本：`S3.74`（MOSS 式分层工作台 + 零串味两阶段 SDXL/NoobAI 分区引擎）。
 > 不用构图模板、从零手写时，按本规则填入对应输入框即可稳定出图。
 
 ---
@@ -42,8 +42,8 @@
 | 参数 | 推荐默认值 | 什么时候改 |
 |---|---|---|
 | **画幅比例** | 双人 `4:3` / `16:9` | 三人 `16:9` · 四人 `21:9` · 单人 `2:3` |
-| **分区锁位比例** `region_end` | **`0.55`** | 发色/衣服还串 → 调高到 **`0.60–0.70`**；光影割裂/接缝硬 → 调低到 **`0.45–0.50`** |
-| **全局桥接强度** `bridge_strength` | **`0.00`**（最快最纯净） | 亲吻/拥抱/牵手等强肢体互动姿势僵硬 → 调到 **`0.15–0.30`** |
+| **分区锁位比例** `region_end` | **`0.65`** | 双角色 LoRA 推荐 **`0.65`**（更不串味）；光影割裂/接缝硬 → 调低到 **`0.50–0.55`** |
+| **全局桥接强度** `bridge_strength` | **`0.00`**（实测最听话） | **亲吻/拥抱也优先保持 `0.00`**；仅当两人完全不互动且肢体难连时试 `0.10–0.15` |
 | **内侧羽化** `feather` | **`48 px`** | 常规站/坐 `40–48` · 贴身拥抱/亲吻 `52–64` |
 | **图层权重** `weight` | **`1.00`** | 某个角色总是画小/被忽略 → 把它调到 **`1.10–1.20`** |
 | **LoRA 强度** | **`0.30–0.60`** | 画风 LoRA 超过 `0.85` 易过曝、崩脸 |
@@ -57,7 +57,7 @@
 ### 骨架 A：双人日常互动（最稳入门）
 
 - **画幅**：`4:3`（或 `16:9`）
-- **调度**：`region_end = 0.55`、`bridge_strength = 0.00`、`auto_full_bleed = 开`
+- **调度**：`region_end = 0.65`、`bridge_strength = 0.00`、`auto_full_bleed = 开`
 - **共享场景**：`2girls, sitting at wooden table, warm sunset light, upper body`
 - **背景环境**：`cozy cafe interior, sunlit window, golden bokeh, soft curtains`
 - **左侧角色（均分2）**
@@ -70,15 +70,15 @@
 ### 骨架 B：强互动（亲吻 / 拥抱 / 额头相抵）
 
 - **画幅**：`4:3` 或 `1:1`
-- **调度**：`region_end = 0.55`、`bridge_strength = 0.20`（让肢体互动更自然）、内侧羽化 `56 px`
-- **共享场景**：`2girls, yuri, kiss, side view, profile, face-to-face, close-up, upper body`
-- **背景环境**：`warm sunset window light, golden bokeh, shallow depth of field`
+- **调度**：`region_end = 0.65`、`bridge_strength = 0.00`（S3.74 实测双角色 LoRA 下比 `0.20` 更纯净且依然贴合亲吻）、内侧羽化 `56 px`
+- **共享场景**：`2girls, yuri, kissing, face-to-face, embracing, cowboy shot, wooden desk`
+- **背景环境**：`cozy warm room interior, sunlit window, wooden wall, soft curtains, bokeh`
 - **左侧角色**
   - 特征：`1girl, black hair, long straight hair, white blouse`
-  - 行为：`facing right, profile, eyes closed, leaning forward`
+  - 行为：`facing right, eyes closed, gentle smile, kissing`
 - **右侧角色**
   - 特征：`1girl, silver hair, wavy hair, blue hair ribbon, navy sailor uniform`
-  - 行为：`facing left, profile, eyes closed, blushing, leaning forward`
+  - 行为：`facing left, eyes closed, blushing, kissing, hugging waist`
 
 ### 骨架 C：双人 + 前景道具（利用 `object` 层）
 
@@ -98,7 +98,9 @@
 
 | 看到的翻车现象 | 第一时间改这里 |
 |---|---|
-| **A 的衣服/发色跑到 B 身上** | 检查「共享场景/背景」是否误写了某人的颜色/服装；将 **`region_end` 调高到 `0.65`**、**`bridge_strength` 改回 `0.00`** |
+| **A 的衣服/发色/兽耳/瞳色跑到 B 身上** | 第一时间把 **`bridge_strength` 归零 (`0.00`)**、**`region_end` 升至 `0.65`**；检查「共享场景/背景」是否误写了某人的特征（双角色 LoRA 下不要用 `0.20` 桥接） |
+| **两人上下堆叠、姿势扭曲** | 立即从 `9:16` 竖屏改用 **`4:3` 或 `16:9`**；确保两人分别写了 `facing right` / `facing left` |
+| **动作或表情完全不听话** | 检查是否同时写了冲突词（如 `expressionless`+`smile`、`eyes closed`+`looking at partner`、`upper body`+`sitting on desk`），以及把自然语言短语（如 `Kiss your partner`）换成 Danbooru 标签（`kissing`, `hugging waist`, `breast grab`） |
 | **两人各看各的、像贴纸拼在一起** | 左角色行为加 `facing right`，右角色行为加 `facing left`；或将 **`bridge_strength` 调到 `0.15–0.25`**、羽化升至 `56 px` |
 | **多出第 3 个人 / 少了一个人** | 检查角色框里有没有误写 `2girls` / `3girls`；少人时把画幅拉宽（`4:3`→`16:9`）并把缺失角色的 **`weight` 调到 `1.15`** |
 | **四周出现画框 / 中间有竖线接缝** | 确保勾选「自动全出血吸附」，负面词保留 `split screen, comic panel, border, frame`，并检查相邻角色框是否有 3–6% 的重叠 |
