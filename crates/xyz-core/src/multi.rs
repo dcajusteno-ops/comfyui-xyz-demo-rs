@@ -72,6 +72,14 @@ fn default_region_area_mode() -> String {
     REGION_AREA_DEFAULT.to_owned()
 }
 
+fn default_global_phase_end() -> f64 {
+    0.12
+}
+
+fn default_global_tail_strength() -> f64 {
+    0.25
+}
+
 pub fn normalize_layer_kind(raw: &str) -> &'static str {
     match raw.trim() {
         LAYER_KIND_BACKGROUND => LAYER_KIND_BACKGROUND,
@@ -162,6 +170,12 @@ pub struct MultiGenerationParams {
     pub use_fill: bool,
     #[serde(default = "default_region_area_mode")]
     pub region_area_mode: String,
+    /// 前段全局构图协同占比（0.0–0.5）：0.0 表示全程分区；0.10–0.20 先统一姿势/互动再锁角色特征。
+    #[serde(default = "default_global_phase_end")]
+    pub global_phase_end: f64,
+    /// 后段分区阶段保留的全局背景权重（0.0–1.0）：压低到 0.2–0.3 可防止全局/背景压过角色框。
+    #[serde(default = "default_global_tail_strength")]
+    pub global_tail_strength: f64,
     #[serde(default = "default_canvas_size")]
     pub canvas_width: i64,
     #[serde(default = "default_canvas_size")]
@@ -205,6 +219,8 @@ pub fn default_multi_params() -> MultiGenerationParams {
         fusion_mode: default_fusion_mode(),
         use_fill: false,
         region_area_mode: default_region_area_mode(),
+        global_phase_end: default_global_phase_end(),
+        global_tail_strength: default_global_tail_strength(),
         canvas_width: 1024,
         canvas_height: 1024,
         characters: template_characters(),

@@ -1708,10 +1708,11 @@ pub fn build_moss_prompt(
  * 多人画框工作流（纯 ComfyUI 内置分区条件，替代旧 MultiCharacterEditorNode）
  * ------------------------------------------------------------------ */
 
-/// 多人画框工作流（纯 ComfyUI 内置分区条件，替代旧 `MultiCharacterEditorNode`）：
-/// CheckpointLoaderSimple → Lora Loader (LoraManager) → 全局 CLIPTextEncode →
-/// 各启用图层（背景 / 角色 / 道具）SolidMask + FeatherMask(智能内侧羽化) + MaskComposite +
-/// ConditioningSetMask → ConditioningCombine 链 → KSampler → VAEDecode → 文字/手写/水印 → SaveImage。
+/// 多人画框工作流（纯 ComfyUI 内置两阶段分区条件，替代旧 `MultiCharacterEditorNode`）：
+/// - 合并 `global_prompt` 与启用的全画幅 `background` 图层（避免双份全画幅权重 1.0+1.0 压过角色框）
+/// - 阶段 1（`0.0 → global_phase_end`）：纯全局提示词，统一光影、家具与跨框互动姿势（如膝枕/亲吻/拥抱）
+/// - 阶段 2（`global_phase_end → 1.0`）：弱化全局基底（`global_tail_strength`）+ 各区域框（角色/道具）
+///   `SolidMask + 智能内侧 FeatherMask + MaskComposite + ConditioningSetMask` → `ConditioningCombine`
 pub fn build_multi_prompt(
     params: &MultiGenerationParams,
     wildcards: &BTreeMap<String, Vec<String>>,
@@ -1731,6 +1732,16 @@ pub fn build_multi_prompt(
         negative_prompt
     };
     let area_mode = crate::multi::normalize_region_area_mode(&params.region_area_mode);
+    let split_t = if params.global_phase_end.is_finite() {
+        (params.global_phase_end.clamp(0.0, 0.5) * 100.0).round() / 100.0
+    } else {
+        0.12
+    };
+    let global_tail = if params.global_tail_strength.is_finite() {
+        (params.global_tail_strength.clamp(0.0, 1.0) * 100.0).round() / 100.0
+    } else {
+        0.25
+    };
 
     let mut prompt: ComfyPrompt = BTreeMap::new();
     let resolution_refs = insert_resolution_selector(&mut prompt, base);
@@ -1771,15 +1782,41 @@ pub fn build_multi_prompt(
         ),
     );
 
-    let mut active_layers: Vec<&crate::multi::MultiCharacter> = params
+    // 全画幅背景框合并到全局提示词，防止全画幅 1.0 + 全局 1.0 双重压制角色框；
+    // 只有非全画幅的局部背景框才作为独立空间区域参与分区。
+    let mut global_parts: Vec<String> = Vec::new();
+    if !global_prompt.trim().is_empty() {
+        global_parts.push(global_prompt.trim().to_owned());
+    }
+    let mut active_layers: Vec<&crate::multi::MultiCharacter> = Vec::new();
+    for layer in params
         .characters
         .iter()
         .filter(|c| c.enabled && !c.prompt.trim().is_empty())
-        .collect();
+    {
+        let is_full_bg = crate::multi::normalize_layer_kind(&layer.kind)
+            == crate::multi::LAYER_KIND_BACKGROUND
+            && layer.mask.x <= 0.001
+            && layer.mask.y <= 0.001
+            && layer.mask.width >= 0.999
+            && layer.mask.height >= 0.999;
+        if is_full_bg {
+            let resolved_bg = resolve_dynamic_prompt(&layer.prompt, resolved_seed, wildcards);
+            if !resolved_bg.trim().is_empty() {
+                global_parts.push(resolved_bg.trim().to_owned());
+            }
+        } else {
+            active_layers.push(layer);
+        }
+    }
     active_layers.sort_by_key(|c| crate::multi::layer_kind_order(&c.kind));
+    let combined_global = global_parts.join(", ");
+    let has_regions = !active_layers.is_empty();
+    let use_two_phase = has_regions && split_t > 0.0 && !combined_global.is_empty();
 
-    let mut positive_link: Option<Value> = None;
-    if !global_prompt.trim().is_empty() || active_layers.is_empty() {
+    let mut late_positive: Option<Value> = None;
+    let mut early_global: Option<Value> = None;
+    if !combined_global.is_empty() || !has_regions {
         prompt.insert(
             "3".to_owned(),
             node(
@@ -1787,11 +1824,76 @@ pub fn build_multi_prompt(
                 "全局提示词",
                 json!({
                     "clip": link("2", 1),
-                    "text": if global_prompt.trim().is_empty() { " " } else { global_prompt.as_str() },
+                    "text": if combined_global.is_empty() { " " } else { combined_global.as_str() },
                 }),
             ),
         );
-        positive_link = Some(link("3", 0));
+        if has_regions {
+            if use_two_phase {
+                prompt.insert(
+                    "g_early".to_owned(),
+                    node(
+                        "ConditioningSetTimestepRange",
+                        "全局构图阶段",
+                        json!({
+                            "conditioning": link("3", 0),
+                            "start": 0.0,
+                            "end": split_t,
+                        }),
+                    ),
+                );
+                early_global = Some(link("g_early", 0));
+            }
+            if global_tail > 0.0 {
+                let mut tail_cond = link("3", 0);
+                if global_tail < 0.999 {
+                    prompt.insert(
+                        "g_mask".to_owned(),
+                        node(
+                            "SolidMask",
+                            "全局基底 Mask",
+                            json!({
+                                "value": 1.0,
+                                "width": canvas_w,
+                                "height": canvas_h,
+                            }),
+                        ),
+                    );
+                    prompt.insert(
+                        "g_str".to_owned(),
+                        node(
+                            "ConditioningSetMask",
+                            "弱化全局基底",
+                            json!({
+                                "conditioning": tail_cond,
+                                "mask": link("g_mask", 0),
+                                "strength": global_tail,
+                                "set_cond_area": "default",
+                            }),
+                        ),
+                    );
+                    tail_cond = link("g_str", 0);
+                }
+                if use_two_phase {
+                    prompt.insert(
+                        "g_late".to_owned(),
+                        node(
+                            "ConditioningSetTimestepRange",
+                            "分区阶段全局基底",
+                            json!({
+                                "conditioning": tail_cond,
+                                "start": split_t,
+                                "end": 1.0,
+                            }),
+                        ),
+                    );
+                    tail_cond = link("g_late", 0);
+                }
+                late_positive = Some(tail_cond);
+            }
+        } else {
+            late_positive = Some(link("3", 0));
+        }
     }
 
     for (idx, layer) in active_layers.iter().enumerate() {
@@ -1946,8 +2048,25 @@ pub fn build_multi_prompt(
                 }),
             ),
         );
-        positive_link = match positive_link {
-            None => Some(link(&set_id, 0)),
+        let mut region_ref = link(&set_id, 0);
+        if use_two_phase {
+            let range_id = format!("r{idx}_range");
+            prompt.insert(
+                range_id.clone(),
+                node(
+                    "ConditioningSetTimestepRange",
+                    &format!("{} 分区阶段", layer.name),
+                    json!({
+                        "conditioning": region_ref,
+                        "start": split_t,
+                        "end": 1.0,
+                    }),
+                ),
+            );
+            region_ref = link(&range_id, 0);
+        }
+        late_positive = match late_positive {
+            None => Some(region_ref),
             Some(prev) => {
                 let combine_id = format!("r{idx}_combine");
                 prompt.insert(
@@ -1957,7 +2076,7 @@ pub fn build_multi_prompt(
                         &format!("合并 {}", layer.name),
                         json!({
                             "conditioning_1": prev,
-                            "conditioning_2": link(&set_id, 0),
+                            "conditioning_2": region_ref,
                         }),
                     ),
                 );
@@ -1966,7 +2085,25 @@ pub fn build_multi_prompt(
         };
     }
 
-    let final_positive = positive_link.unwrap_or_else(|| link("3", 0));
+    let final_positive = match (early_global, late_positive) {
+        (Some(early), Some(late)) => {
+            prompt.insert(
+                "final_pos".to_owned(),
+                node(
+                    "ConditioningCombine",
+                    "合并构图与分区阶段",
+                    json!({
+                        "conditioning_1": early,
+                        "conditioning_2": late,
+                    }),
+                ),
+            );
+            link("final_pos", 0)
+        }
+        (Some(early), None) => early,
+        (None, Some(late)) => late,
+        (None, None) => link("3", 0),
+    };
 
     prompt.insert(
         "22".to_owned(),
@@ -3983,6 +4120,13 @@ mod multi_tests {
         assert_eq!(prompt["3"].inputs["text"], "city, 2girls");
         assert_eq!(prompt["7"].class_type, "CLIPTextEncode");
         assert_eq!(prompt["7"].inputs["text"], "lowres");
+        assert_eq!(prompt["g_early"].class_type, "ConditioningSetTimestepRange");
+        assert_eq!(prompt["g_early"].inputs["start"], 0.0);
+        assert_eq!(prompt["g_early"].inputs["end"], 0.12);
+        assert_eq!(prompt["g_str"].class_type, "ConditioningSetMask");
+        assert_eq!(prompt["g_str"].inputs["strength"], 0.25);
+        assert_eq!(prompt["g_late"].class_type, "ConditioningSetTimestepRange");
+        assert_eq!(prompt["g_late"].inputs["start"], 0.12);
 
         assert_eq!(prompt["r0_cond"].class_type, "CLIPTextEncode");
         assert_eq!(prompt["r0_cond"].inputs["text"], "1girl, black hair");
@@ -3994,21 +4138,34 @@ mod multi_tests {
         assert_eq!(prompt["r0_set"].class_type, "ConditioningSetMask");
         assert_eq!(prompt["r0_set"].inputs["strength"], 1.1);
         assert_eq!(prompt["r0_set"].inputs["set_cond_area"], "default");
+        assert_eq!(
+            prompt["r0_range"].class_type,
+            "ConditioningSetTimestepRange"
+        );
+        assert_eq!(prompt["r0_range"].inputs["start"], 0.12);
         assert_eq!(prompt["r0_combine"].class_type, "ConditioningCombine");
         assert_eq!(
             prompt["r0_combine"].inputs["conditioning_1"],
-            json!(["3", 0])
+            json!(["g_late", 0])
         );
         assert_eq!(
             prompt["r0_combine"].inputs["conditioning_2"],
-            json!(["r0_set", 0])
+            json!(["r0_range", 0])
         );
 
         assert_eq!(prompt["r1_cond"].inputs["text"], "1girl, silver hair");
-        assert_eq!(prompt["r1_combine"].class_type, "ConditioningCombine");
+        assert_eq!(prompt["final_pos"].class_type, "ConditioningCombine");
+        assert_eq!(
+            prompt["final_pos"].inputs["conditioning_1"],
+            json!(["g_early", 0])
+        );
+        assert_eq!(
+            prompt["final_pos"].inputs["conditioning_2"],
+            json!(["r1_combine", 0])
+        );
         assert_eq!(prompt["4"].class_type, "KSampler");
         assert_eq!(prompt["4"].inputs["model"], json!(["2", 0]));
-        assert_eq!(prompt["4"].inputs["positive"], json!(["r1_combine", 0]));
+        assert_eq!(prompt["4"].inputs["positive"], json!(["final_pos", 0]));
         assert_eq!(prompt["4"].inputs["negative"], json!(["7", 0]));
         assert_eq!(prompt["4"].inputs["seed"], 123);
         assert_eq!(prompt["4"].inputs["steps"], 25);
@@ -4097,7 +4254,7 @@ mod multi_tests {
     }
 
     #[test]
-    fn multi_prompt_full_canvas_background_uses_solid_mask() {
+    fn multi_prompt_full_canvas_background_merges_into_global() {
         let mut p = params();
         p.global_prompt.clear();
         let mut bg = p.characters[0].clone();
@@ -4110,11 +4267,10 @@ mod multi_tests {
         bg.mask.height = 1.0;
         p.characters = vec![bg];
         let prompt = build_multi_prompt(&p, &BTreeMap::new());
-        assert!(!prompt.contains_key("3"));
-        assert_eq!(prompt["r0_mask"].class_type, "SolidMask");
-        assert_eq!(prompt["r0_mask"].inputs["width"], 1024);
-        assert_eq!(prompt["r0_mask"].inputs["height"], 1024);
-        assert_eq!(prompt["4"].inputs["positive"], json!(["r0_set", 0]));
+        // 全画幅背景框合并到全局节点 "3"，不再产生竞争性的全画幅 Mask 节点。
+        assert_eq!(prompt["3"].inputs["text"], "sunset sky");
+        assert!(!prompt.contains_key("r0_mask"));
+        assert_eq!(prompt["4"].inputs["positive"], json!(["3", 0]));
     }
 }
 

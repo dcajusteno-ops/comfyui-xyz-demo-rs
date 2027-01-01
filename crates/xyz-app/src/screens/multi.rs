@@ -886,6 +886,8 @@ fn multi_settings(
             let mut area_mode =
                 core::normalize_region_area_mode(&state.multi_tab.params.region_area_mode)
                     .to_owned();
+            let mut global_phase_end = state.multi_tab.params.global_phase_end;
+            let mut global_tail = state.multi_tab.params.global_tail_strength;
             let mut local = false;
             grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
                 0 => {
@@ -906,23 +908,30 @@ fn multi_settings(
                     });
                 }
                 1 => {
-                    field(ui, theme, "多人画布", |ui| {
-                        let (w, h) = state.multi_tab.params.base.resolved_size();
-                        ui.label(
-                            egui::RichText::new(format!("{w} × {h}"))
-                                .font(fonts::regular(13.0))
-                                .color(theme.text()),
-                        );
+                    field(ui, theme, "构图协同比例", |ui| {
+                        if f64_slider(ui, theme, &mut global_phase_end, 0.0..=0.5, w) {
+                            local = true;
+                        }
                     });
                 }
                 _ => {
-                    field(ui, theme, "渲染引擎", |ui| {
-                        muted_label(ui, theme, "内置分区条件（背景/角色/道具）");
+                    field(ui, theme, "后段全局权重", |ui| {
+                        if f64_slider(ui, theme, &mut global_tail, 0.0..=1.0, w) {
+                            local = true;
+                        }
                     });
                 }
             });
+            muted_label(
+                ui,
+                theme,
+                "说明：前 N% 步数仅走全局提示词统一互动姿势（如膝枕/亲吻，0 = 全程分区）；后段压低全局权重（0.20–0.30）避免压过角色框；全画幅背景框自动并入全局提示词。",
+            );
             if local {
-                state.multi_tab.params.region_area_mode = area_mode;
+                let p = &mut state.multi_tab.params;
+                p.region_area_mode = area_mode;
+                p.global_phase_end = (global_phase_end * 100.0).round() / 100.0;
+                p.global_tail_strength = (global_tail * 100.0).round() / 100.0;
                 *changed = true;
             }
         });
