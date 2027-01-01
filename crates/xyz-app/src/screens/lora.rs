@@ -481,11 +481,28 @@ pub fn spawn_lora_list(
     append: bool,
     reload_facets: bool,
 ) {
+    spawn_lora_list_with_rescan(ctx, state, model_type, query, append, reload_facets, false);
+}
+
+pub fn spawn_lora_list_with_rescan(
+    ctx: &Context,
+    state: &AppState,
+    model_type: String,
+    query: LoraQueryState,
+    append: bool,
+    reload_facets: bool,
+    rescan: bool,
+) {
     let api = state.api.clone();
     let tx = state.tx.clone();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
         let result = (|| -> Result<LoraListPayload, String> {
+            if rescan {
+                // 用户点「刷新」时先触发 LoRA Manager 重扫磁盘索引（例如目录移动后旧路径 404）。
+                // 若上游插件版本不支持或暂不可用，不阻断后续列表拉取。
+                let _ = api.get_json(&format!("/comfy/api/lm/{model_type}/scan"));
+            }
             let value = api.get_json(&format!(
                 "/comfy/api/lm/{model_type}/list?{}",
                 query.query_string()
@@ -1016,6 +1033,21 @@ impl AppState {
         query.page = 1;
         self.lora_tab.loading = true;
         spawn_lora_list(ctx, self, model_type, query, false, true);
+    }
+
+    /// 用户手动点击「刷新」：先触发 LoRA Manager 磁盘重扫，再清空预览图失败缓存并重拉列表/分面。
+    pub fn lora_rescan_and_refresh(&mut self, ctx: &Context) {
+        if self.lora_tab.loading {
+            return;
+        }
+        self.failed_images.retain(|key| {
+            !key.starts_with("/comfy/api/lm/previews") && !key.starts_with("/xyz/example")
+        });
+        let model_type = self.lora_tab.model_type.clone();
+        let mut query = self.lora_tab.query.clone();
+        query.page = 1;
+        self.lora_tab.loading = true;
+        spawn_lora_list_with_rescan(ctx, self, model_type, query, false, true, true);
     }
 
     pub fn lora_load_more(&mut self, ctx: &Context) {
@@ -2175,7 +2207,7 @@ fn toolbar(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, theme: &Theme, ctx
                     cx,
                     "RefreshCw",
                     Some("刷新"),
-                    "刷新列表",
+                    "重扫磁盘并刷新列表",
                     false,
                     !loading,
                 )
@@ -2204,7 +2236,7 @@ fn toolbar(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, theme: &Theme, ctx
             });
         });
     if refresh {
-        state.lora_refresh(ctx);
+        state.lora_rescan_and_refresh(ctx);
     }
     if pull_all {
         state.lora_pull_all_examples(ctx);

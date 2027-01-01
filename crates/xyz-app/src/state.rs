@@ -472,6 +472,14 @@ pub fn parse_queue_panel(value: &Value) -> (Vec<QueueEntry>, Vec<QueueEntry>) {
     (parse("queue_running"), parse("queue_pending"))
 }
 
+fn is_silent_image_key(key: &str) -> bool {
+    key.starts_with("http://")
+        || key.starts_with("https://")
+        || key.starts_with("/xyz/anima/image")
+        || key.starts_with("/comfy/api/lm/previews")
+        || key.starts_with("/xyz/example")
+}
+
 impl AppState {
     pub fn new(api: LocalApi, runtime: tokio::runtime::Handle, initial_dark: bool) -> Self {
         let (tx, rx) = channel();
@@ -3487,13 +3495,15 @@ impl AppState {
                         self.textures.insert(ctx, &key, image);
                     }
                     Err(err) => {
-                        let external = key.starts_with("http://")
-                            || key.starts_with("https://")
-                            || key.starts_with("/xyz/anima/image");
-                        if external || err.contains("HTTP 404") || err.contains("HTTP 400") {
+                        let silent = is_silent_image_key(&key);
+                        if silent
+                            || err.contains("HTTP 404")
+                            || err.contains("HTTP 403")
+                            || err.contains("HTTP 400")
+                        {
                             self.failed_images.insert(key.clone());
                         }
-                        if !external {
+                        if !silent {
                             self.push_toast(ToastKind::Error, "图片加载失败", err, now);
                         }
                     }
@@ -6250,5 +6260,50 @@ mod xyz_tests {
             state.highres_tab.params.base.positive_prompt,
             "1girl, best quality"
         );
+    }
+
+    #[test]
+    fn lora_preview_404_is_silent_and_cached_as_failed() {
+        let mut state = test_state();
+        let ctx = Context::default();
+        let preview = "/comfy/api/lm/previews?path=F%3A%2Fmissing.jpeg";
+        state.pending_images.insert(preview.to_owned());
+        state.handle_event(
+            &ctx,
+            AppEvent::Image {
+                key: preview.to_owned(),
+                result: Err(format!("{preview} HTTP 404")),
+            },
+            1.0,
+        );
+        assert!(state.failed_images.contains(preview));
+        assert!(state.pending_images.is_empty());
+        assert!(state.toasts.is_empty());
+
+        let example = "/xyz/example-images/file/abc/image_0.png";
+        state.pending_images.insert(example.to_owned());
+        state.handle_event(
+            &ctx,
+            AppEvent::Image {
+                key: example.to_owned(),
+                result: Err(format!("{example} HTTP 404")),
+            },
+            1.5,
+        );
+        assert!(state.failed_images.contains(example));
+        assert!(state.toasts.is_empty());
+
+        let local = "/comfy/api/view?filename=missing.png";
+        state.pending_images.insert(local.to_owned());
+        state.handle_event(
+            &ctx,
+            AppEvent::Image {
+                key: local.to_owned(),
+                result: Err(format!("{local} HTTP 404")),
+            },
+            2.0,
+        );
+        assert!(state.failed_images.contains(local));
+        assert_eq!(state.toasts.len(), 1);
     }
 }
