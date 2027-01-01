@@ -72,7 +72,7 @@
 - **画幅**：`4:3` 或 `1:1`
 - **调度**：`region_end = 0.65`、`bridge_strength = 0.00`（S3.74 实测双角色 LoRA 下比 `0.20` 更纯净且依然贴合亲吻）、内侧羽化 `56 px`
 - **共享场景**：`2girls, yuri, kissing, face-to-face, embracing, cowboy shot, wooden desk`
-- **背景环境**：`cozy warm room interior, sunlit window, wooden wall, soft curtains, bokeh`
+- **背景环境**：`indoor room, wooden wall, window, natural lighting, shallow depth of field`
 - **左侧角色**
   - 特征：`1girl, black hair, long straight hair, white blouse`
   - 行为：`facing right, eyes closed, gentle smile, kissing`

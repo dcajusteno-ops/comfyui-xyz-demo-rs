@@ -777,8 +777,8 @@ pub fn compute_region_mask_rects(
                 let pw = (px2 - px1).max(1);
                 let ph = (py2 - py1).max(1);
                 let user_f = r.feather.clamp(0, 128);
-                let seam_l = ((ov_l * 2.0 * cwf).round() as i64).max(user_f);
-                let seam_r = ((ov_r * 2.0 * cwf).round() as i64).max(user_f);
+                let seam_l = user_f.min(64);
+                let seam_r = user_f.min(64);
                 out[idx] = RegionMaskRect {
                     x: px1,
                     y: py1,
@@ -1117,11 +1117,21 @@ pub fn strip_solo_and_count_tags(text: &str) -> String {
         .join(", ")
 }
 
+/// 旧版 S3.74 误写入的带 `cozy`/`soft curtains` 背景（易让空白区把角色裹进毛毯或枕头）。
+pub const LEGACY_S374_POISONED_BG: &str =
+    "cozy warm room interior, sunlit window, wooden wall, soft curtains, bokeh";
+
+/// 清爽室内背景（不含 `cozy`/`soft curtains` 等易误触发毛毯/衣物的词）。
+pub const CLEAN_ROOM_BG: &str =
+    "indoor room, wooden wall, window, natural lighting, shallow depth of field";
+
 /// 智能检查当前多人工作流配置中容易导致“不听话”的常见问题。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MultiLintKind {
     BridgeNonZero,
     RegionEndLow,
+    CrushedCharBox,
+    InjectedBlanketBg,
     SoloInMulti,
     CountInRegion,
     ContradictingExpression,
@@ -1214,7 +1224,13 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
         }
         let bg_trim = params.schedule.background_prompt.trim();
         let bg_words = bg_trim.split([',', ' ']).filter(|s| !s.is_empty()).count();
-        if bg_trim.is_empty() || bg_words <= 1 {
+        if bg_trim.eq_ignore_ascii_case(LEGACY_S374_POISONED_BG) {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::InjectedBlanketBg,
+                message: "检测到旧版一键优化写入的 `cozy`/`soft curtains` 背景，易把角色裹进毛毯或枕头，建议换为清爽室内背景"
+                    .to_owned(),
+            });
+        } else if bg_trim.is_empty() || bg_words <= 1 {
             issues.push(MultiLintIssue {
                 kind: MultiLintKind::VagueBackground,
                 message: "背景环境过于简略（如仅 `Room`），建议补足室内光线/窗景等描述以稳住构图"
@@ -1248,6 +1264,17 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
             }
         }
         if r.kind == RegionKind::Character {
+            let box_h = (r.bbox[2] - r.bbox[0]).max(0.0);
+            if box_h < 0.65 {
+                issues.push(MultiLintIssue {
+                    kind: MultiLintKind::CrushedCharBox,
+                    message: format!(
+                        "「{}」画框高度仅 {:.0}%，角色会被压扁并在下方空白区乱生毛毯/杂物，建议恢复至 80%–100%",
+                        r.name,
+                        box_h * 100.0
+                    ),
+                });
+            }
             let combined_low = r.compiled_prompt().to_ascii_lowercase();
             let tags = split_tags_lower(&combined_low);
             let has_expr_none = tags
@@ -1452,7 +1479,16 @@ pub fn fix_all_lint_issues(params: &mut MultiGenerationParams) {
     if needs_cowboy {
         fix_shot_for_pose(params);
     }
-    // 绝不擅自用带 `cozy`/`soft curtains` 的模板覆盖用户背景，避免把角色裹进毛毯或衣物
+    // 若用户存档里残留的是 S3.74 误写入的带 `cozy`/`soft curtains` 背景，精准替换为清爽室内背景；
+    // 其他任何自定义背景词均绝不擅自覆盖。
+    if params
+        .schedule
+        .background_prompt
+        .trim()
+        .eq_ignore_ascii_case(LEGACY_S374_POISONED_BG)
+    {
+        params.schedule.background_prompt = CLEAN_ROOM_BG.to_owned();
+    }
 }
 
 /// 一键修复 `SoloInMulti` / `CountInRegion` 冲突词。
@@ -1473,10 +1509,10 @@ pub fn clean_region_conflict_tags(params: &mut MultiGenerationParams) {
     }
 }
 
-/// 自动整理底部道具与角色框避让：
-/// - 绝不把角色压成顶部窄条（角色底边始终至少保留 `0.78` 高度）；
-/// - 若道具框贴底但伸得过高（`y1 < 0.72`），将其归位为干净的底部全宽条 `[0.74, 0.0, 1.0, 1.0]`，
-///   再将角色底边设为 `0.80`（仅 6% 柔和过渡），避免左侧空白生出奇怪物体或裁掉角色身体。
+/// 自动整理底部道具与角色框避让（并修复旧版 S3.74 已压扁的角色框）：
+/// - 若存在贴底道具且伸得过高（`y1 < 0.72`），归位为底部全宽条 `[0.74, 0.0, 1.0, 1.0]`；
+/// - 有底部道具时，角色底边统一规整到 `0.80`（过大则收、已被压扁则**恢复**到 `0.80`）；
+/// - 无底部道具时，若角色被压扁（高度 `< 0.65`），自动恢复至 `y2 = 1.0` 全高。
 pub fn lift_chars_above_bottom_props(params: &mut MultiGenerationParams) {
     let mut touched_bottom_prop = false;
     let mut top_prop = 1.0_f64;
@@ -1492,8 +1528,18 @@ pub fn lift_chars_above_bottom_props(params: &mut MultiGenerationParams) {
     if touched_bottom_prop && top_prop < 0.95 {
         let target_y2 = (top_prop + 0.06).clamp(0.78, 0.95);
         for r in &mut params.regions {
-            if r.enabled && r.kind == RegionKind::Character && r.bbox[2] > target_y2 {
-                r.bbox[2] = round3(target_y2);
+            if r.enabled && r.kind == RegionKind::Character {
+                let h = (r.bbox[2] - r.bbox[0]).max(0.0);
+                if r.bbox[2] > target_y2 || h < 0.65 {
+                    r.bbox[2] = round3(target_y2.max(r.bbox[0] + 0.65).min(1.0));
+                    r.bbox = clamp_bbox(r.bbox);
+                }
+            }
+        }
+    } else {
+        for r in &mut params.regions {
+            if r.enabled && r.kind == RegionKind::Character && (r.bbox[2] - r.bbox[0]) < 0.65 {
+                r.bbox[2] = 1.0;
                 r.bbox = clamp_bbox(r.bbox);
             }
         }
@@ -2294,6 +2340,38 @@ mod tests {
         assert_eq!(p.regions[2].bbox, [0.74, 0.0, 1.0, 1.0]);
         // 不擅自注入 cozy / soft curtains 覆盖用户背景
         assert_eq!(p.schedule.background_prompt, "Room");
+    }
+
+    #[test]
+    fn fix_all_recovers_already_crushed_s374_state() {
+        let mut p = default_multi_params();
+        p.schedule.background_prompt = LEGACY_S374_POISONED_BG.to_owned();
+        p.regions[0].bbox = [0.0, 0.0, 0.46, 0.54];
+        p.regions[1].bbox = [0.0, 0.46, 0.46, 1.0];
+        p.regions.push(MultiRegion {
+            id: "desk".into(),
+            kind: RegionKind::Object,
+            name: "道具 1".into(),
+            prompt: "desk".into(),
+            action: String::new(),
+            bbox: [0.40, 0.51, 1.0, 1.0],
+            weight: 0.9,
+            feather: 36,
+            color: OBJECT_COLOR.into(),
+            enabled: true,
+        });
+        let issues = multi_lint_issues(&p);
+        assert!(issues
+            .iter()
+            .any(|i| i.kind == MultiLintKind::CrushedCharBox));
+        assert!(issues
+            .iter()
+            .any(|i| i.kind == MultiLintKind::InjectedBlanketBg));
+        fix_all_lint_issues(&mut p);
+        assert!((p.regions[0].bbox[2] - 0.80).abs() < 0.02);
+        assert!((p.regions[1].bbox[2] - 0.80).abs() < 0.02);
+        assert_eq!(p.regions[2].bbox, [0.74, 0.0, 1.0, 1.0]);
+        assert_eq!(p.schedule.background_prompt, CLEAN_ROOM_BG);
     }
 
     #[test]

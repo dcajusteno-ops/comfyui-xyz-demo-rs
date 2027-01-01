@@ -2360,6 +2360,7 @@ fn smart_lint_banner(
     let mut fix_schedule = false;
     let mut fix_conflicts = false;
     let mut fix_props = false;
+    let mut fix_bg = false;
     let mut fix_aspect = false;
     let mut fix_shot = false;
     let mut fix_prose = false;
@@ -2478,18 +2479,33 @@ fn smart_lint_banner(
                             fix_prose = true;
                         }
                         core::MultiLintKind::PropOverlapsChars
+                        | core::MultiLintKind::CrushedCharBox
                             if button_sized(
                                 ui,
                                 cx,
                                 ButtonKind::Secondary,
                                 ButtonSize::Sm,
-                                "规整道具到底部",
+                                "恢复画框并规整道具",
                                 None,
                                 true,
                             )
                             .clicked() =>
                         {
                             fix_props = true;
+                        }
+                        core::MultiLintKind::InjectedBlanketBg
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "替换为清爽室内背景",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_bg = true;
                         }
                         core::MultiLintKind::TallAspectForMulti
                             if button_sized(
@@ -2536,6 +2552,10 @@ fn smart_lint_banner(
         }
         if fix_props {
             core::lift_chars_above_bottom_props(&mut state.multi_tab.params);
+            *changed = true;
+        }
+        if fix_bg {
+            state.multi_tab.params.schedule.background_prompt = core::CLEAN_ROOM_BG.to_owned();
             *changed = true;
         }
         if fix_aspect {
