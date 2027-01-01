@@ -397,7 +397,7 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         preview_modal(&ctx, cx, state);
         return;
     }
-    let total_h = (ctx.content_rect().height() - 150.0).max(360.0);
+    let total_h = ui.available_height().max(320.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
         ui.allocate_ui_with_layout(
@@ -511,7 +511,7 @@ fn sidebar(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                 });
                 return;
             }
-            let list_h = (ui.available_height() - 4.0).max(120.0);
+            let list_h = (ui.available_height() - 18.0).max(120.0);
             ScrollArea::vertical()
                 .id_salt("notes-list")
                 .max_height(list_h)
@@ -825,7 +825,6 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
 
             ui.add_space(8.0);
             let area_w = ui.available_width();
-            let area_h = (ui.available_height() - 168.0).max(160.0);
             let mut save_now = false;
             let mut clear_now = false;
             let mut import_now = false;
@@ -1133,13 +1132,16 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                     }
                 });
             ui.add_space(8.0);
+            let attachments_h = if images.is_empty() { 38.0 } else { 128.0 };
+            // 扣除编辑器外层 Frame 底边距（16px）与附件栏高度，保证正文区贴底且不触发整体滚动。
+            let frame_h = (ui.available_height() - 16.0 - attachments_h).max(120.0);
+            let scroll_h = (frame_h - 46.0).max(80.0);
             let count_text = format!(
                 "{} 字符 | {} 单词",
                 content.chars().count(),
                 content.split_whitespace().count()
             );
-            let scroll_h = (area_h - 46.0).max(120.0);
-            let rows = ((scroll_h / (zoom * 1.8)).max(5.0)) as usize;
+            let rows = ((scroll_h / (zoom * 1.8)).max(4.0)) as usize;
             let output = egui::Frame::new()
                 .fill(theme.surface())
                 .stroke(Stroke::new(1.0, theme.border()))

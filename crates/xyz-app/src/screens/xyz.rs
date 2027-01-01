@@ -14,6 +14,7 @@ use xyz_core::xyz_review::{
     aggregate_insights, compute_metrics, normalize_batch, ImageMetrics, XyzAxisInsight,
     DEFAULT_SCORE_WEIGHTS,
 };
+use xyz_ui::color::with_alpha_factor;
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
@@ -1001,9 +1002,36 @@ fn result_card(
     open_lightbox: &mut Option<String>,
 ) {
     let inner_w = (col_w - 22.0).max(80.0);
+    let (pill_bg, pill_fg, card_stroke) = match item.status {
+        XyzStatus::Running => (
+            theme.accent_soft(),
+            theme.accent(),
+            Stroke::new(1.5, theme.accent()),
+        ),
+        XyzStatus::Queued => (
+            theme.surface_alt(),
+            theme.muted(),
+            Stroke::new(1.0, theme.border()),
+        ),
+        XyzStatus::Success => (
+            with_alpha_factor(theme.success(), 0.16),
+            theme.success(),
+            Stroke::new(1.0, theme.border()),
+        ),
+        XyzStatus::Failed => (
+            with_alpha_factor(theme.danger(), 0.16),
+            theme.danger(),
+            Stroke::new(1.5, theme.danger()),
+        ),
+        XyzStatus::Cancelled => (
+            theme.surface_alt(),
+            theme.muted(),
+            Stroke::new(1.0, theme.border()),
+        ),
+    };
     egui::Frame::new()
         .fill(theme.surface())
-        .stroke(Stroke::new(1.0, theme.border()))
+        .stroke(card_stroke)
         .corner_radius(10)
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
@@ -1015,17 +1043,38 @@ fn result_card(
                 ui.horizontal(|ui| {
                     ui.set_width(inner_w);
                     let status_text = item.status.label();
-                    let status_w = text_width(ui, status_text, fonts::regular(12.0)) + 8.0;
-                    let label_w = (inner_w - status_w - 6.0).max(40.0);
+                    let status_font = fonts::bold(10.5);
+                    let status_text_w = text_width(ui, status_text, status_font.clone());
+                    let badge_w = status_text_w + 14.0;
+                    let label_w = (inner_w - badge_w - 8.0).max(40.0);
                     let label = ellipsize(ui, &item.label, fonts::bold(12.0), label_w);
-                    ui.label(
-                        egui::RichText::new(label)
-                            .font(fonts::bold(12.0))
-                            .color(theme.text()),
-                    )
+                    ui.label(egui::RichText::new(label).font(fonts::bold(12.0)).color(
+                        if item.status == XyzStatus::Queued {
+                            theme.muted()
+                        } else {
+                            theme.text()
+                        },
+                    ))
                     .on_hover_text(&item.label);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        muted_label(ui, theme, status_text);
+                        let (badge_rect, _) =
+                            ui.allocate_exact_size(Vec2::new(badge_w, 19.0), Sense::hover());
+                        let p = ui.painter();
+                        let badge_stroke = if item.status == XyzStatus::Running {
+                            Some(Stroke::new(1.0, with_alpha_factor(theme.accent(), 0.45)))
+                        } else if item.status == XyzStatus::Failed {
+                            Some(Stroke::new(1.0, with_alpha_factor(theme.danger(), 0.45)))
+                        } else {
+                            None
+                        };
+                        rounded_rect(p, badge_rect, 5, pill_bg, badge_stroke);
+                        p.text(
+                            badge_rect.center(),
+                            Align2::CENTER_CENTER,
+                            status_text,
+                            status_font,
+                            pill_fg,
+                        );
                     });
                 });
                 ui.add_space(6.0);
@@ -1114,14 +1163,114 @@ fn result_card(
                     }
                 } else {
                     let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(media_w, 140.0), Sense::hover());
-                    rounded_rect(
-                        ui.painter(),
-                        rect,
-                        8,
-                        theme.surface_alt(),
-                        Some(Stroke::new(1.0, theme.border())),
-                    );
+                        ui.allocate_exact_size(Vec2::new(media_w, 156.0), Sense::hover());
+                    match item.status {
+                        XyzStatus::Running => {
+                            let bg = with_alpha_factor(theme.accent(), 0.08);
+                            let stroke = Stroke::new(1.0, with_alpha_factor(theme.accent(), 0.45));
+                            rounded_rect(ui.painter(), rect, 8, bg, Some(stroke));
+                            let now = ui.input(|i| i.time);
+                            let center = rect.center() - Vec2::new(0.0, 12.0);
+                            draw_spinner(ui.painter(), center, 13.0, now, theme.accent());
+                            ui.painter().text(
+                                rect.center() + Vec2::new(0.0, 18.0),
+                                Align2::CENTER_CENTER,
+                                "正在生成…",
+                                fonts::bold(12.0),
+                                theme.accent(),
+                            );
+                            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+                        }
+                        XyzStatus::Queued => {
+                            rounded_rect(
+                                ui.painter(),
+                                rect,
+                                8,
+                                theme.surface_alt(),
+                                Some(Stroke::new(1.0, theme.border())),
+                            );
+                            let icon_rect = Rect::from_center_size(
+                                rect.center() - Vec2::new(0.0, 12.0),
+                                Vec2::splat(22.0),
+                            );
+                            cx.icon(
+                                ui,
+                                "Clock",
+                                icon_rect,
+                                with_alpha_factor(theme.muted(), 0.7),
+                            );
+                            ui.painter().text(
+                                rect.center() + Vec2::new(0.0, 16.0),
+                                Align2::CENTER_CENTER,
+                                "等待中",
+                                fonts::regular(12.0),
+                                theme.muted(),
+                            );
+                        }
+                        XyzStatus::Failed => {
+                            rounded_rect(
+                                ui.painter(),
+                                rect,
+                                8,
+                                with_alpha_factor(theme.danger(), 0.08),
+                                Some(Stroke::new(1.0, with_alpha_factor(theme.danger(), 0.45))),
+                            );
+                            let icon_rect = Rect::from_center_size(
+                                rect.center() - Vec2::new(0.0, 12.0),
+                                Vec2::splat(22.0),
+                            );
+                            cx.icon(ui, "CircleAlert", icon_rect, theme.danger());
+                            ui.painter().text(
+                                rect.center() + Vec2::new(0.0, 16.0),
+                                Align2::CENTER_CENTER,
+                                "生成失败",
+                                fonts::bold(12.0),
+                                theme.danger(),
+                            );
+                        }
+                        XyzStatus::Cancelled => {
+                            rounded_rect(
+                                ui.painter(),
+                                rect,
+                                8,
+                                theme.surface_alt(),
+                                Some(Stroke::new(1.0, theme.border())),
+                            );
+                            let icon_rect = Rect::from_center_size(
+                                rect.center() - Vec2::new(0.0, 12.0),
+                                Vec2::splat(20.0),
+                            );
+                            cx.icon(ui, "Square", icon_rect, theme.muted());
+                            ui.painter().text(
+                                rect.center() + Vec2::new(0.0, 16.0),
+                                Align2::CENTER_CENTER,
+                                "已中断",
+                                fonts::regular(12.0),
+                                theme.muted(),
+                            );
+                        }
+                        XyzStatus::Success => {
+                            rounded_rect(
+                                ui.painter(),
+                                rect,
+                                8,
+                                theme.surface_alt(),
+                                Some(Stroke::new(1.0, theme.border())),
+                            );
+                            let icon_rect = Rect::from_center_size(
+                                rect.center() - Vec2::new(0.0, 12.0),
+                                Vec2::splat(22.0),
+                            );
+                            cx.icon(ui, "ImageOff", icon_rect, theme.muted());
+                            ui.painter().text(
+                                rect.center() + Vec2::new(0.0, 16.0),
+                                Align2::CENTER_CENTER,
+                                "无图片",
+                                fonts::regular(12.0),
+                                theme.muted(),
+                            );
+                        }
+                    }
                 }
                 if let Some(error) = &item.error {
                     ui.add_space(4.0);
@@ -1149,6 +1298,31 @@ fn result_card(
                 }
             });
         });
+}
+
+fn draw_spinner(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    time_secs: f64,
+    color: Color32,
+) {
+    let track = with_alpha_factor(color, 0.22);
+    painter.circle_stroke(center, radius, Stroke::new(2.5, track));
+    let start = (time_secs * 5.0) as f32;
+    let arc_len = std::f32::consts::PI * 0.85;
+    let segments = 16usize;
+    let points: Vec<egui::Pos2> = (0..=segments)
+        .map(|i| {
+            let t = i as f32 / segments as f32;
+            let angle = start + arc_len * t;
+            egui::pos2(
+                center.x + radius * angle.cos(),
+                center.y + radius * angle.sin(),
+            )
+        })
+        .collect();
+    painter.line(points, Stroke::new(2.5, color));
 }
 
 fn help_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {

@@ -1284,7 +1284,7 @@ impl XyzApp {
         );
         let inner = card.shrink(if wallpaper_on { 12.0 } else { 16.0 });
         let tab = self.state.active_tab;
-        if tab == TabId::Noobai {
+        if tab == TabId::Noobai || tab == TabId::Notes {
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(inner)
