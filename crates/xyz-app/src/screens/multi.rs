@@ -91,7 +91,7 @@ impl Default for MultiTabState {
             show_negative: false,
             show_coords: false,
             show_preview_modal: false,
-            show_guide_modal: false,
+            show_guide_modal: std::env::var("XYZ_SHOTS_MULTI_GUIDE").is_ok(),
         }
     }
 }
@@ -2277,7 +2277,7 @@ fn preview_block(ui: &mut Ui, theme: &Theme, title: &str, text: &str) {
 const MULTI_GUIDE_MD: &str = include_str!("../../../../docs/MULTI_WORKFLOW_GUIDE.md");
 
 fn strip_md_inline(raw: &str) -> String {
-    raw.replace("<br>", " ")
+    raw.replace("<br>", "\n")
         .replace("**", "")
         .replace('`', "")
         .trim()
@@ -2286,8 +2286,8 @@ fn strip_md_inline(raw: &str) -> String {
 
 fn guide_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     let theme = cx.theme.clone();
-    let modal_w = (ctx.content_rect().width() - 80.0).clamp(540.0, 900.0);
-    let max_h = (ctx.content_rect().height() - 190.0).clamp(320.0, 620.0);
+    let modal_w = (ctx.content_rect().width() - 80.0).clamp(560.0, 920.0);
+    let max_h = (ctx.content_rect().height() - 200.0).clamp(320.0, 620.0);
     let (outcome, close_btn) = modal(
         ctx,
         cx,
@@ -2295,22 +2295,33 @@ fn guide_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
         "多人工作流 v2 使用规则（速查手册）",
         modal_w,
         |ui, cx| {
+            let mut close_clicked = false;
             egui::ScrollArea::vertical()
                 .id_salt("multi-v2-guide-scroll")
+                .auto_shrink([false, false])
                 .max_height(max_h)
                 .show(ui, |ui| {
-                    ui.set_width((ui.available_width() - 10.0).max(200.0));
-                    render_guide_markdown(ui, &theme, MULTI_GUIDE_MD);
-                    ui.add_space(8.0);
+                    let content_w = (ui.available_width() - 16.0).max(200.0);
+                    ui.set_width(content_w);
+                    render_guide_markdown(ui, &theme, MULTI_GUIDE_MD, content_w);
+                    ui.add_space(10.0);
                 });
+            ui.add_space(10.0);
+            divider(ui, &theme);
             ui.add_space(8.0);
-            modal_actions(ui, |ui| {
+            ui.horizontal(|ui| {
                 muted_label(ui, &theme, "源文件：docs/MULTI_WORKFLOW_GUIDE.md");
-                if button(ui, cx, ButtonKind::Primary, "关闭", None, true).clicked() {
-                    return Some(true);
-                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button(ui, cx, ButtonKind::Primary, "关闭", None, true).clicked() {
+                        close_clicked = true;
+                    }
+                });
+            });
+            if close_clicked {
+                Some(true)
+            } else {
                 None
-            })
+            }
         },
     );
     if outcome.closed || close_btn.flatten() == Some(true) {
@@ -2318,10 +2329,10 @@ fn guide_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
     }
 }
 
-fn render_guide_markdown(ui: &mut Ui, theme: &Theme, md: &str) {
+fn render_guide_markdown(ui: &mut Ui, theme: &Theme, md: &str, content_w: f32) {
     let lines: Vec<&str> = md.lines().collect();
     let mut i = 0;
-    let mut table_idx = 0usize;
+    let mut skipped_top_h1 = false;
     while i < lines.len() {
         let trimmed = lines[i].trim();
         if trimmed.is_empty() {
@@ -2330,16 +2341,22 @@ fn render_guide_markdown(ui: &mut Ui, theme: &Theme, md: &str) {
             continue;
         }
         if trimmed == "---" {
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             divider(ui, theme);
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             i += 1;
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("# ") {
+            // 弹窗标题栏已显示主标题，跳过文档首行重复 H1
+            if !skipped_top_h1 {
+                skipped_top_h1 = true;
+                i += 1;
+                continue;
+            }
             ui.label(
                 egui::RichText::new(strip_md_inline(rest))
-                    .font(fonts::bold(17.0))
+                    .font(fonts::bold(16.0))
                     .color(theme.text()),
             );
             ui.add_space(4.0);
@@ -2347,23 +2364,24 @@ fn render_guide_markdown(ui: &mut Ui, theme: &Theme, md: &str) {
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("## ") {
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             ui.label(
                 egui::RichText::new(strip_md_inline(rest))
                     .font(fonts::bold(14.5))
                     .color(theme.accent()),
             );
-            ui.add_space(2.0);
+            ui.add_space(4.0);
             i += 1;
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("### ") {
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.label(
                 egui::RichText::new(strip_md_inline(rest))
                     .font(fonts::bold(13.0))
                     .color(theme.text()),
             );
+            ui.add_space(2.0);
             i += 1;
             continue;
         }
@@ -2381,14 +2399,17 @@ fn render_guide_markdown(ui: &mut Ui, theme: &Theme, md: &str) {
                 .corner_radius(8)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        egui::RichText::new(quote_lines.join("\n"))
-                            .font(fonts::regular(12.5))
-                            .color(theme.text()),
+                    ui.set_width((content_w - 26.0).max(160.0));
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(quote_lines.join("\n"))
+                                .font(fonts::regular(12.2))
+                                .color(theme.text()),
+                        )
+                        .wrap(),
                     );
                 });
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             continue;
         }
         if trimmed.starts_with('|') {
@@ -2409,58 +2430,132 @@ fn render_guide_markdown(ui: &mut Ui, theme: &Theme, md: &str) {
                 i += 1;
             }
             if !rows.is_empty() {
-                table_idx += 1;
-                let cols = rows.iter().map(|r| r.len()).max().unwrap_or(1);
-                let col_w = ((ui.available_width() - 28.0) / cols as f32).max(100.0);
-                card(ui, theme, |ui| {
-                    egui::Grid::new(format!("multi-guide-table-{table_idx}"))
-                        .num_columns(cols)
-                        .spacing([10.0, 6.0])
-                        .striped(true)
-                        .show(ui, |ui| {
-                            for (r_idx, row) in rows.iter().enumerate() {
-                                for c_idx in 0..cols {
-                                    let cell = row.get(c_idx).map(String::as_str).unwrap_or("");
-                                    let rt = egui::RichText::new(cell)
-                                        .font(if r_idx == 0 {
-                                            fonts::bold(12.0)
-                                        } else {
-                                            fonts::regular(11.8)
-                                        })
-                                        .color(if r_idx == 0 {
-                                            theme.accent()
-                                        } else {
-                                            theme.text()
-                                        });
-                                    ui.allocate_ui_with_layout(
-                                        Vec2::new(col_w, 0.0),
-                                        Layout::top_down(Align::LEFT),
-                                        |ui| {
-                                            ui.set_width(col_w);
-                                            ui.add(egui::Label::new(rt).wrap());
-                                        },
-                                    );
-                                }
-                                ui.end_row();
-                            }
-                        });
-                });
-                ui.add_space(4.0);
+                render_guide_table(ui, theme, &rows, content_w);
+                ui.add_space(6.0);
             }
             continue;
         }
-        let body = if let Some(rest) = trimmed.strip_prefix("- ") {
-            format!("•  {}", strip_md_inline(rest))
+        // 有序列表项标题加粗高亮
+        let is_numbered = trimmed
+            .split_once(". ")
+            .is_some_and(|(num, _)| !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()));
+        if let Some(rest) = trimmed.strip_prefix("- ") {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!("•  {}", strip_md_inline(rest)))
+                        .font(fonts::regular(12.2))
+                        .color(theme.text()),
+                )
+                .wrap(),
+            );
+        } else if is_numbered {
+            ui.add_space(2.0);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(strip_md_inline(trimmed))
+                        .font(fonts::bold(12.5))
+                        .color(theme.text()),
+                )
+                .wrap(),
+            );
         } else {
-            strip_md_inline(trimmed)
-        };
-        ui.label(
-            egui::RichText::new(body)
-                .font(fonts::regular(12.2))
-                .color(theme.text()),
-        );
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(strip_md_inline(trimmed))
+                        .font(fonts::regular(12.2))
+                        .color(theme.text()),
+                )
+                .wrap(),
+            );
+        }
         i += 1;
     }
+}
+
+/// 精确预排版渲染 Markdown 表格：逐格 layout 测量真实换行高度，杜绝 egui::Grid 行重叠。
+fn render_guide_table(ui: &mut Ui, theme: &Theme, rows: &[Vec<String>], content_w: f32) {
+    let cols = rows.iter().map(|r| r.len()).max().unwrap_or(1);
+    let inner_w = (content_w - 2.0).max(200.0);
+    let pad_x = 10.0_f32;
+    let pad_y = 8.0_f32;
+    // 列宽按表头/内容自然比例分配（4 列表给示例列略宽，2 列表按 34%/66%）
+    let weights: Vec<f32> = match cols {
+        2 => vec![0.34, 0.66],
+        3 => vec![0.24, 0.20, 0.56],
+        4 => vec![0.21, 0.26, 0.23, 0.30],
+        _ => vec![1.0 / cols as f32; cols],
+    };
+    let col_widths: Vec<f32> = weights.iter().map(|w| (inner_w * w).floor()).collect();
+    let total_w: f32 = col_widths.iter().sum();
+
+    // 预计算每一行所有单元格 galley 与行高
+    let mut laid_rows: Vec<(Vec<std::sync::Arc<egui::Galley>>, f32)> =
+        Vec::with_capacity(rows.len());
+    for (r_idx, row) in rows.iter().enumerate() {
+        let font = if r_idx == 0 {
+            fonts::bold(12.0)
+        } else {
+            fonts::regular(11.8)
+        };
+        let color = if r_idx == 0 {
+            theme.accent()
+        } else {
+            theme.text()
+        };
+        let mut galleys = Vec::with_capacity(cols);
+        let mut max_h = 0.0_f32;
+        for (c_idx, &cw) in col_widths.iter().enumerate() {
+            let text = row.get(c_idx).map(String::as_str).unwrap_or("");
+            let wrap_w = (cw - pad_x * 2.0).max(40.0);
+            let galley = ui
+                .painter()
+                .layout(text.to_owned(), font.clone(), color, wrap_w);
+            max_h = max_h.max(galley.size().y);
+            galleys.push(galley);
+        }
+        laid_rows.push((galleys, max_h + pad_y * 2.0));
+    }
+    let total_h: f32 = laid_rows.iter().map(|(_, h)| *h).sum();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 8.0, theme.surface_alt());
+
+    let mut y = rect.top();
+    for (r_idx, (galleys, rh)) in laid_rows.into_iter().enumerate() {
+        let row_rect = Rect::from_min_size(Pos2::new(rect.left(), y), Vec2::new(total_w, rh));
+        if r_idx == 0 {
+            painter.rect_filled(
+                row_rect,
+                egui::CornerRadius {
+                    nw: 8,
+                    ne: 8,
+                    sw: 0,
+                    se: 0,
+                },
+                with_alpha(theme.accent(), 0.12),
+            );
+        } else if r_idx % 2 == 0 {
+            painter.rect_filled(row_rect, 0.0, with_alpha(theme.text(), 0.035));
+        }
+        if r_idx > 0 {
+            painter.line_segment(
+                [row_rect.left_top(), row_rect.right_top()],
+                Stroke::new(1.0, theme.border()),
+            );
+        }
+        let mut x = rect.left();
+        for (galley, &cw) in galleys.into_iter().zip(col_widths.iter()) {
+            painter.galley(Pos2::new(x + pad_x, y + pad_y), galley, theme.text());
+            x += cw;
+        }
+        y += rh;
+    }
+    painter.rect_stroke(
+        rect,
+        8.0,
+        Stroke::new(1.0, theme.border()),
+        StrokeKind::Inside,
+    );
 }
 
 #[cfg(test)]
