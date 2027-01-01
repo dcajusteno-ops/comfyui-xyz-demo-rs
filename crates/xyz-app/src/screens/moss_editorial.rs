@@ -4835,7 +4835,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                     selected.min(layout.items.len().saturating_sub(1));
                                             }
                                         });
-                                        ui.add_space(6.0);
+                                        ui.add_space(10.0);
                                         if !presets.is_empty() {
                                             // 按固定顺序收集出现过的分类 + 各分类数量（支持 JSON 自定义 category）
                                             let mut cats: Vec<(String, usize)> = Vec::new();
@@ -4868,106 +4868,152 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                         .unwrap_or_else(|| ALL_KEY.to_owned())
                                                 };
                                             }
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
-                                                ui.label(
-                                                    RichText::new("构图模板")
-                                                        .font(fonts::bold(10.5))
-                                                        .color(theme.muted()),
-                                                )
-                                                .on_hover_text(
-                                                    "模板来自 data/moss_layout_presets.json，支持可选 \"category\" 字段自定义分类；「高潮 / 射精」开启后 NSFW 模板切换为高潮·射精版本（男女）或高潮版本（女女）",
-                                                );
-                                                if regular_cnt > 0
-                                                    && chip_button(
-                                                        ui,
-                                                        cx,
-                                                        &format!("常规 ({regular_cnt})"),
-                                                        preset_cat == REGULAR_KEY,
-                                                    )
-                                                {
-                                                    preset_cat = REGULAR_KEY.to_owned();
-                                                }
-                                                for (cat, cnt) in &cats {
-                                                    if chip_button(
-                                                        ui,
-                                                        cx,
-                                                        &format!("{cat} ({cnt})"),
-                                                        preset_cat == *cat,
-                                                    ) {
-                                                        preset_cat = cat.clone();
-                                                    }
-                                                }
-                                                if chip_button(
-                                                    ui,
-                                                    cx,
-                                                    &format!("全部 ({})", presets.len()),
-                                                    preset_cat == ALL_KEY,
-                                                ) {
-                                                    preset_cat = ALL_KEY.to_owned();
-                                                }
-                                                if chip_button(ui, cx, "高潮 / 射精", climax_mode) {
-                                                    climax_mode = !climax_mode;
-                                                }
-                                            });
-                                            ui.add_space(4.0);
-                                            let visible: Vec<(usize, &LayoutPreset)> = presets
-                                                .iter()
-                                                .enumerate()
-                                                .filter(|(_, p)| match preset_cat.as_str() {
-                                                    ALL_KEY => true,
-                                                    REGULAR_KEY => {
-                                                        !p.nsfw && p.category.trim().is_empty()
-                                                    }
-                                                    other => layout_preset_category(p) == other,
-                                                })
-                                                .collect();
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                                                for (idx, p) in visible {
-                                                    let climax = climax_mode && p.nsfw;
-                                                    let display_label = if climax {
-                                                        climax_layout_label(p)
-                                                    } else {
-                                                        p.label.clone()
-                                                    };
-                                                    let hover = if climax {
-                                                        format!(
-                                                            "套用成人向「{}」高潮 / 射精版（推荐画幅 {}，自动填入已选角色；请确认角色均为成年人）",
-                                                            p.label, p.suggested_aspect
+                                            card_frame(&theme)
+                                                .inner_margin(egui::Margin::symmetric(10, 8))
+                                                .show(ui, |ui| {
+                                                    ui.set_width(ui.available_width());
+                                                    ui.horizontal(|ui| {
+                                                        ui.label(
+                                                            RichText::new("构图模板")
+                                                                .font(fonts::bold(11.5))
+                                                                .color(theme.text()),
                                                         )
-                                                    } else if p.nsfw {
-                                                        format!(
-                                                            "套用成人向「{}」（推荐画幅 {}，自动填入已选角色；请确认角色均为成年人）",
-                                                            p.label, p.suggested_aspect
-                                                        )
-                                                    } else {
-                                                        format!(
-                                                            "套用「{}」（推荐画幅 {}，自动填入已选角色）",
-                                                            p.label, p.suggested_aspect
-                                                        )
-                                                    };
-                                                    if button_sized(
-                                                        ui,
-                                                        cx,
-                                                        ButtonKind::Secondary,
-                                                        ButtonSize::Sm,
-                                                        &display_label,
-                                                        None,
-                                                        true,
-                                                    )
-                                                    .on_hover_text(hover)
-                                                    .clicked()
-                                                    {
-                                                        preset_pick = Some(idx);
-                                                    }
-                                                }
-                                            });
+                                                        .on_hover_text(
+                                                            "模板来自 data/moss_layout_presets.json，支持可选 \"category\" 字段自定义分类；「高潮 / 射精」开启后 NSFW 模板切换为高潮·射精版本（男女）或高潮版本（女女）",
+                                                        );
+                                                        ui.with_layout(
+                                                            Layout::right_to_left(Align::Center),
+                                                            |ui| {
+                                                                if chip_button(
+                                                                    ui,
+                                                                    cx,
+                                                                    "高潮 / 射精",
+                                                                    climax_mode,
+                                                                ) {
+                                                                    climax_mode = !climax_mode;
+                                                                }
+                                                            },
+                                                        );
+                                                    });
+                                                    ui.add_space(6.0);
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.spacing_mut().item_spacing =
+                                                            Vec2::new(6.0, 5.0);
+                                                        ui.label(
+                                                            RichText::new("分类")
+                                                                .font(fonts::bold(10.5))
+                                                                .color(theme.muted()),
+                                                        );
+                                                        if regular_cnt > 0
+                                                            && chip_button(
+                                                                ui,
+                                                                cx,
+                                                                &format!("常规 ({regular_cnt})"),
+                                                                preset_cat == REGULAR_KEY,
+                                                            )
+                                                        {
+                                                            preset_cat = REGULAR_KEY.to_owned();
+                                                        }
+                                                        for (cat, cnt) in &cats {
+                                                            if chip_button(
+                                                                ui,
+                                                                cx,
+                                                                &format!("{cat} ({cnt})"),
+                                                                preset_cat == *cat,
+                                                            ) {
+                                                                preset_cat = cat.clone();
+                                                            }
+                                                        }
+                                                        if chip_button(
+                                                            ui,
+                                                            cx,
+                                                            &format!("全部 ({})", presets.len()),
+                                                            preset_cat == ALL_KEY,
+                                                        ) {
+                                                            preset_cat = ALL_KEY.to_owned();
+                                                        }
+                                                    });
+                                                    ui.add_space(6.0);
+                                                    ui.separator();
+                                                    ui.add_space(6.0);
+                                                    let visible: Vec<(usize, &LayoutPreset)> =
+                                                        presets
+                                                            .iter()
+                                                            .enumerate()
+                                                            .filter(|(_, p)| {
+                                                                match preset_cat.as_str() {
+                                                                    ALL_KEY => true,
+                                                                    REGULAR_KEY => {
+                                                                        !p.nsfw
+                                                                            && p.category
+                                                                                .trim()
+                                                                                .is_empty()
+                                                                    }
+                                                                    other => {
+                                                                        layout_preset_category(p)
+                                                                            == other
+                                                                    }
+                                                                }
+                                                            })
+                                                            .collect();
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.spacing_mut().item_spacing =
+                                                            Vec2::new(6.0, 6.0);
+                                                        ui.label(
+                                                            RichText::new("模板")
+                                                                .font(fonts::bold(10.5))
+                                                                .color(theme.muted()),
+                                                        );
+                                                        for (idx, p) in visible {
+                                                            let climax = climax_mode && p.nsfw;
+                                                            let display_label = if climax {
+                                                                climax_layout_label(p)
+                                                            } else {
+                                                                p.label.clone()
+                                                            };
+                                                            let hover = if climax {
+                                                                format!(
+                                                                    "套用成人向「{}」高潮 / 射精版（推荐画幅 {}，自动填入已选角色；请确认角色均为成年人）",
+                                                                    p.label, p.suggested_aspect
+                                                                )
+                                                            } else if p.nsfw {
+                                                                format!(
+                                                                    "套用成人向「{}」（推荐画幅 {}，自动填入已选角色；请确认角色均为成年人）",
+                                                                    p.label, p.suggested_aspect
+                                                                )
+                                                            } else {
+                                                                format!(
+                                                                    "套用「{}」（推荐画幅 {}，自动填入已选角色）",
+                                                                    p.label, p.suggested_aspect
+                                                                )
+                                                            };
+                                                            if button_sized(
+                                                                ui,
+                                                                cx,
+                                                                ButtonKind::Secondary,
+                                                                ButtonSize::Sm,
+                                                                &display_label,
+                                                                None,
+                                                                true,
+                                                            )
+                                                            .on_hover_text(hover)
+                                                            .clicked()
+                                                            {
+                                                                preset_pick = Some(idx);
+                                                            }
+                                                        }
+                                                    });
+                                                });
                                         }
-                                        ui.add_space(6.0);
+                                        ui.add_space(12.0);
                                         if !layout.items.is_empty() {
                                             ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
+                                                ui.label(
+                                                    RichText::new("当前画框")
+                                                        .font(fonts::bold(11.0))
+                                                        .color(theme.text()),
+                                                );
                                                 for i in 0..layout.items.len() {
                                                     let label = format!(
                                                         "#{} {}",
@@ -4980,7 +5026,7 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                 }
                                             });
                                         }
-                                        ui.add_space(8.0);
+                                        ui.add_space(10.0);
                                         if let Some(item) = layout.items.get_mut(selected) {
                                             card_frame(&theme).show(ui, |ui| {
                                                 ui.set_width(ui.available_width());
@@ -5932,6 +5978,34 @@ mod tests {
         assert!(duo_layout.items[2].caption.contains("荧"));
         assert!(!duo_layout.items[1].caption.contains("{CHAR_"));
         assert!(!duo_layout.items[2].caption.contains("{CHAR_"));
+
+        // 防遮挡校验：前景 object 框不得覆盖全画幅或大面积遮挡角色，避免断层飘带与怪异构图
+        for p in &styled {
+            for obj in &p.objects {
+                let [y0, x0, y1, x1] = obj.bbox;
+                let area = (y1 - y0) * (x1 - x0);
+                assert!(
+                    area <= 0.36,
+                    "style preset '{}' has oversized object bbox {:?} (area={area:.2})",
+                    p.label,
+                    obj.bbox
+                );
+                for ch in &p.chars {
+                    let [cy0, cx0, cy1, cx1] = ch.bbox;
+                    let iy = (y1.min(cy1) - y0.max(cy0)).max(0.0);
+                    let ix = (x1.min(cx1) - x0.max(cx0)).max(0.0);
+                    let carea = ((cy1 - cy0) * (cx1 - cx0)).max(1e-6);
+                    let ov = (iy * ix) / carea;
+                    assert!(
+                        ov <= 0.25,
+                        "style preset '{}' object {:?} overlaps char {:?} too much ({ov:.2})",
+                        p.label,
+                        obj.bbox,
+                        ch.bbox
+                    );
+                }
+            }
+        }
     }
 
     #[test]
