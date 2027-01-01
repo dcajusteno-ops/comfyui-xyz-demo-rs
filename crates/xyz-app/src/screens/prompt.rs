@@ -114,7 +114,9 @@ pub enum TagBlockTarget {
     Editor,
     Default,
     DefaultPromptBlock,
+    #[allow(dead_code)]
     MultiGlobal,
+    #[allow(dead_code)]
     MultiNegative,
     HighresPositive,
     HighresNegative,

@@ -1782,12 +1782,217 @@ pub fn compile_multi_prompt_preview(
     }
 }
 
-/// 多人画框工作流（内置 `LoraLoader` + 极简单一最优配方，零模式负担）：
+/// 剥离人数类标签（`2girls` / `3boys` / `multiple girls` 等），避免烘焙进单个角色分区后生出多余人物。
+fn strip_count_tags(text: &str) -> String {
+    text.split(',')
+        .map(str::trim)
+        .filter(|part| {
+            if part.is_empty() {
+                return false;
+            }
+            let low = part.to_ascii_lowercase();
+            if matches!(
+                low.as_str(),
+                "multiple girls" | "multiple boys" | "group" | "group portrait" | "group photo"
+            ) {
+                return false;
+            }
+            let bytes = low.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i > 0 {
+                let rest = low[i..].trim();
+                if matches!(
+                    rest,
+                    "girl" | "girls" | "boy" | "boys" | "other" | "others" | "people"
+                ) {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// 全出血无缝分区矩形（像素坐标 + 内侧羽化，贴画布四边方向羽化严格为 0，杜绝边框/画框伪影）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FullBleedRegion {
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+    pub feather_left: i64,
+    pub feather_right: i64,
+    pub feather_top: i64,
+    pub feather_bottom: i64,
+}
+
+/// 将任意用户画框自动扩展为无缝全出血分区：
+/// - 单排水平布局（常见 2/3/4 人并排）：按角色中心线切分整张画布 `[0..W]×[0..H]`，相邻处留重叠渐变羽化；
+/// - 纵排/自由错落布局：靠近画布外边缘自动吸附至 0/1，贴边方向羽化严格为 0，杜绝四周暗边变成画框。
+pub fn compute_full_bleed_partitions(
+    masks: &[crate::multi::MultiCharacterMask],
+    canvas_w: i64,
+    canvas_h: i64,
+) -> Vec<FullBleedRegion> {
+    let cw = canvas_w.max(16);
+    let ch = canvas_h.max(16);
+    let cwf = cw as f64;
+    let chf = ch as f64;
+    if masks.is_empty() {
+        return Vec::new();
+    }
+    if masks.len() == 1 {
+        return vec![FullBleedRegion {
+            x: 0,
+            y: 0,
+            w: cw,
+            h: ch,
+            feather_left: 0,
+            feather_right: 0,
+            feather_top: 0,
+            feather_bottom: 0,
+        }];
+    }
+
+    let clamped: Vec<crate::multi::MultiCharacterMask> =
+        masks.iter().map(crate::multi::clamp_mask_rect).collect();
+    let max_y1 = clamped.iter().map(|m| m.y).fold(0.0_f64, f64::max);
+    let min_y2 = clamped
+        .iter()
+        .map(|m| m.y + m.height)
+        .fold(1.0_f64, f64::min);
+    // 单排水平判定：所有框纵向有明显重叠（至少 15% 画布高度），且彼此水平中心不完全重合。
+    let mut order: Vec<usize> = (0..clamped.len()).collect();
+    order.sort_by(|&a, &b| {
+        let ca = clamped[a].x + clamped[a].width * 0.5;
+        let cb = clamped[b].x + clamped[b].width * 0.5;
+        ca.partial_cmp(&cb).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let centers: Vec<f64> = order
+        .iter()
+        .map(|&i| clamped[i].x + clamped[i].width * 0.5)
+        .collect();
+    let min_center_gap = centers
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .fold(f64::INFINITY, f64::min);
+    let single_row = (min_y2 - max_y1) >= 0.15 && min_center_gap >= 0.08;
+
+    let mut out = vec![
+        FullBleedRegion {
+            x: 0,
+            y: 0,
+            w: cw,
+            h: ch,
+            feather_left: 0,
+            feather_right: 0,
+            feather_top: 0,
+            feather_bottom: 0,
+        };
+        clamped.len()
+    ];
+
+    if single_row {
+        let n = order.len();
+        for pos in 0..n {
+            let idx = order[pos];
+            let left_bound = if pos == 0 {
+                0.0
+            } else {
+                (centers[pos - 1] + centers[pos]) * 0.5
+            };
+            let right_bound = if pos + 1 == n {
+                1.0
+            } else {
+                (centers[pos] + centers[pos + 1]) * 0.5
+            };
+            let ov_l = if pos == 0 {
+                0.0
+            } else {
+                ((centers[pos] - centers[pos - 1]) * 0.18).clamp(0.04, 0.08)
+            };
+            let ov_r = if pos + 1 == n {
+                0.0
+            } else {
+                ((centers[pos + 1] - centers[pos]) * 0.18).clamp(0.04, 0.08)
+            };
+            let x1 = (left_bound - ov_l).clamp(0.0, 1.0);
+            let x2 = (right_bound + ov_r).clamp(x1, 1.0);
+            let px1 = (x1 * cwf).round().clamp(0.0, (cw - 1) as f64) as i64;
+            let px2 = (x2 * cwf).round().clamp((px1 + 1) as f64, cwf) as i64;
+            let pw = (px2 - px1).max(1);
+            let fl = if pos == 0 {
+                0
+            } else {
+                ((ov_l * 2.0 * cwf).round() as i64).clamp(24, (pw / 2).clamp(24, 96))
+            };
+            let fr = if pos + 1 == n {
+                0
+            } else {
+                ((ov_r * 2.0 * cwf).round() as i64).clamp(24, (pw / 2).clamp(24, 96))
+            };
+            out[idx] = FullBleedRegion {
+                x: px1,
+                y: 0,
+                w: pw,
+                h: ch,
+                feather_left: fl.min(pw / 2),
+                feather_right: fr.min(pw / 2),
+                feather_top: 0,
+                feather_bottom: 0,
+            };
+        }
+    } else {
+        for (idx, m) in clamped.iter().enumerate() {
+            let mut x1 = (m.x - 0.04).max(0.0);
+            let mut y1 = (m.y - 0.04).max(0.0);
+            let mut x2 = (m.x + m.width + 0.04).min(1.0);
+            let mut y2 = (m.y + m.height + 0.04).min(1.0);
+            if x1 <= 0.14 {
+                x1 = 0.0;
+            }
+            if y1 <= 0.14 {
+                y1 = 0.0;
+            }
+            if x2 >= 0.86 {
+                x2 = 1.0;
+            }
+            if y2 >= 0.86 {
+                y2 = 1.0;
+            }
+            let px1 = (x1 * cwf).round().clamp(0.0, (cw - 1) as f64) as i64;
+            let py1 = (y1 * chf).round().clamp(0.0, (ch - 1) as f64) as i64;
+            let px2 = (x2 * cwf).round().clamp((px1 + 1) as f64, cwf) as i64;
+            let py2 = (y2 * chf).round().clamp((py1 + 1) as f64, chf) as i64;
+            let pw = (px2 - px1).max(1);
+            let ph = (py2 - py1).max(1);
+            let fx = (64_i64).min(pw / 2);
+            let fy = (64_i64).min(ph / 2);
+            out[idx] = FullBleedRegion {
+                x: px1,
+                y: py1,
+                w: pw,
+                h: ph,
+                feather_left: if px1 == 0 { 0 } else { fx },
+                feather_right: if px2 >= cw { 0 } else { fx },
+                feather_top: if py1 == 0 { 0 } else { fy },
+                feather_bottom: if py2 >= ch { 0 } else { fy },
+            };
+        }
+    }
+    out
+}
+
+/// 多人画框工作流（S3.67 重写版 · 全出血无缝分区 + 全局融合烘焙）：
+/// - 内置 `LoraLoader` 链（无 `PCLazyLoraLoader` `/` 静默失效陷阱）。
 /// - 单人 / 单区域 / 无区域：单节点 `CLIPTextEncode`（实测 ~`18s`）。
-/// - 2+ 区域：内置 `SolidMask + MaskComposite + FeatherMask + ConditioningSetMask(default)` +
-///   两阶段 `ConditioningSetTimestepRange`（`0.0–0.50` 锁位 + `0.50–1.0` 全提示词融合精修）+
-///   `g_sm(0.50)` 防三重叠加发灰（实测 ~`20–23s`）。
-/// - `style_prefix`（画风与触发词）始终自动前置到全局提示词与融合阶段，切换模板永不覆盖。
+/// - 2+ 区域：将 `style_prefix + global + full_bg` 烘焙进每个角色分区，并自动扩展为全出血无缝 Mask
+///   （外边缘羽化为 0，彻底消除四周暗边导致的木头画框伪影与漏人），
+///   `0.00–0.50` 分区锁位 + `0.50–1.00` 全提示词融合精修（实测 `19.55–21.25s`）。
 pub fn build_multi_prompt(
     params: &MultiGenerationParams,
     wildcards: &BTreeMap<String, Vec<String>>,
@@ -1884,17 +2089,13 @@ pub fn build_multi_prompt(
         link("3", 0)
     } else {
         let (canvas_w_i, canvas_h_i) = base.resolved_size();
-        let canvas_w = canvas_w_i.max(16) as f64;
-        let canvas_h = canvas_h_i.max(16) as f64;
-        let stage_end = MULTI_REGION_STAGE_END;
-        let global_strength = MULTI_REGION_GLOBAL_STRENGTH;
-        let global_text = {
-            let joined = compiled.global_parts.join(", ");
-            if joined.trim().is_empty() {
-                " ".to_owned()
-            } else {
-                joined
-            }
+        let canvas_w = canvas_w_i.max(16);
+        let canvas_h = canvas_h_i.max(16);
+        let global_joined = compiled.global_parts.join(", ");
+        let global_text = if global_joined.trim().is_empty() {
+            " ".to_owned()
+        } else {
+            global_joined.clone()
         };
         let mut full_parts = compiled.global_parts.clone();
         for (_, text) in &compiled.regions {
@@ -1913,7 +2114,7 @@ pub fn build_multi_prompt(
             "3".to_owned(),
             node(
                 "CLIPTextEncode",
-                "全局构图正向编码",
+                "全局场景编码",
                 json!({
                     "clip": clip_ref.clone(),
                     "text": global_text,
@@ -1924,7 +2125,7 @@ pub fn build_multi_prompt(
             "3_full".to_owned(),
             node(
                 "CLIPTextEncode",
-                "融合阶段正向编码",
+                "融合精修阶段编码",
                 json!({
                     "clip": clip_ref.clone(),
                     "text": full_text,
@@ -1932,25 +2133,28 @@ pub fn build_multi_prompt(
             ),
         );
 
+        let raw_masks: Vec<crate::multi::MultiCharacterMask> = compiled
+            .regions
+            .iter()
+            .map(|(layer, _)| layer.mask.clone())
+            .collect();
+        let partitions = compute_full_bleed_partitions(&raw_masks, canvas_w, canvas_h);
+
         let mut region_cond: Option<Value> = None;
-        for (idx, (layer, text)) in compiled.regions.iter().enumerate() {
+        let global_for_region = strip_count_tags(&global_joined);
+        for (idx, ((layer, text), part)) in
+            compiled.regions.iter().zip(partitions.iter()).enumerate()
+        {
             let prefix = format!("r{idx}");
-            let m = crate::multi::clamp_mask_rect(&layer.mask);
-            let x = (m.x * canvas_w).round().clamp(0.0, canvas_w - 1.0) as i64;
-            let y = (m.y * canvas_h).round().clamp(0.0, canvas_h - 1.0) as i64;
-            let max_w = (canvas_w as i64 - x).max(1);
-            let max_h = (canvas_h as i64 - y).max(1);
-            let w = (m.width * canvas_w).round().clamp(1.0, max_w as f64) as i64;
-            let h = (m.height * canvas_h).round().clamp(1.0, max_h as f64) as i64;
+            let baked_text = if global_for_region.trim().is_empty() {
+                text.clone()
+            } else {
+                format!("{global_for_region}, {text}")
+            };
             let weight = if layer.weight.is_finite() {
                 layer.weight.clamp(0.0, 2.0)
             } else {
                 1.0
-            };
-            let feather = if layer.feather.is_finite() {
-                (layer.feather.round() as i64).clamp(0, (w.min(h) / 2).max(0))
-            } else {
-                0
             };
 
             let cond_id = format!("{prefix}_cond");
@@ -1964,15 +2168,15 @@ pub fn build_multi_prompt(
                 node(
                     "CLIPTextEncode",
                     &format!("分区: {}", layer.name),
-                    json!({ "clip": clip_ref.clone(), "text": text }),
+                    json!({ "clip": clip_ref.clone(), "text": baked_text }),
                 ),
             );
             prompt.insert(
                 box_id.clone(),
                 node(
                     "SolidMask",
-                    "分区区域",
-                    json!({ "value": 1.0, "width": w, "height": h }),
+                    "全出血分区",
+                    json!({ "value": 1.0, "width": part.w, "height": part.h }),
                 ),
             );
             prompt.insert(
@@ -1980,7 +2184,7 @@ pub fn build_multi_prompt(
                 node(
                     "SolidMask",
                     "画布底 Mask",
-                    json!({ "value": 0.0, "width": canvas_w as i64, "height": canvas_h as i64 }),
+                    json!({ "value": 0.0, "width": canvas_w, "height": canvas_h }),
                 ),
             );
             prompt.insert(
@@ -1991,25 +2195,29 @@ pub fn build_multi_prompt(
                     json!({
                         "destination": link(&base_id, 0),
                         "source": link(&box_id, 0),
-                        "x": x,
-                        "y": y,
+                        "x": part.x,
+                        "y": part.y,
                         "operation": "add",
                     }),
                 ),
             );
-            let mask_ref = if feather > 0 {
+            let mask_ref = if part.feather_left > 0
+                || part.feather_right > 0
+                || part.feather_top > 0
+                || part.feather_bottom > 0
+            {
                 let feather_id = format!("{prefix}_feather");
                 prompt.insert(
                     feather_id.clone(),
                     node(
                         "FeatherMask",
-                        "羽化边缘",
+                        "内侧无缝羽化",
                         json!({
                             "mask": link(&mask_id, 0),
-                            "left": feather,
-                            "top": feather,
-                            "right": feather,
-                            "bottom": feather,
+                            "left": part.feather_left,
+                            "top": part.feather_top,
+                            "right": part.feather_right,
+                            "bottom": part.feather_bottom,
                         }),
                     ),
                 );
@@ -2021,7 +2229,7 @@ pub fn build_multi_prompt(
                 set_id.clone(),
                 node(
                     "ConditioningSetMask",
-                    "应用分区条件",
+                    "应用全出血分区",
                     json!({
                         "conditioning": link(&cond_id, 0),
                         "mask": mask_ref,
@@ -2048,67 +2256,47 @@ pub fn build_multi_prompt(
             });
         }
 
-        let reg_all_id = "comb_regions".to_owned();
-        if global_strength <= 0.001 {
-            prompt.insert(
-                reg_all_id.clone(),
-                node(
-                    "ConditioningCombine",
-                    "分区条件",
-                    json!({
-                        "conditioning_1": region_cond.clone().unwrap_or_else(|| link("3", 0)),
-                        "conditioning_2": region_cond.unwrap_or_else(|| link("3", 0)),
-                    }),
-                ),
-            );
-        } else {
-            let global_stage_ref = if global_strength < 0.999 {
-                prompt.insert(
-                    "g_mask".to_owned(),
-                    node(
-                        "SolidMask",
-                        "全局底图 Mask",
-                        json!({ "value": 1.0, "width": canvas_w as i64, "height": canvas_h as i64 }),
-                    ),
-                );
-                prompt.insert(
-                    "g_sm".to_owned(),
-                    node(
-                        "ConditioningSetMask",
-                        "缩放全局底图权重",
-                        json!({
-                            "conditioning": link("3", 0),
-                            "mask": link("g_mask", 0),
-                            "strength": global_strength,
-                            "set_cond_area": "default",
-                        }),
-                    ),
-                );
-                link("g_sm", 0)
-            } else {
-                link("3", 0)
-            };
-            prompt.insert(
-                reg_all_id.clone(),
-                node(
-                    "ConditioningCombine",
-                    "全局+分区",
-                    json!({
-                        "conditioning_1": global_stage_ref,
-                        "conditioning_2": region_cond.unwrap_or_else(|| link("3", 0)),
-                    }),
-                ),
-            );
-        }
+        prompt.insert(
+            "g_mask".to_owned(),
+            node(
+                "SolidMask",
+                "全画幅桥接 Mask",
+                json!({ "value": 1.0, "width": canvas_w, "height": canvas_h }),
+            ),
+        );
+        prompt.insert(
+            "g_sm".to_owned(),
+            node(
+                "ConditioningSetMask",
+                "弱化全画幅桥接",
+                json!({
+                    "conditioning": link("3", 0),
+                    "mask": link("g_mask", 0),
+                    "strength": 0.35,
+                    "set_cond_area": "default",
+                }),
+            ),
+        );
+        prompt.insert(
+            "comb_regions".to_owned(),
+            node(
+                "ConditioningCombine",
+                "桥接+全出血分区",
+                json!({
+                    "conditioning_1": link("g_sm", 0),
+                    "conditioning_2": region_cond.unwrap_or_else(|| link("3", 0)),
+                }),
+            ),
+        );
         prompt.insert(
             "ts_reg".to_owned(),
             node(
                 "ConditioningSetTimestepRange",
-                "分区锁位阶段",
+                "全出血分区锁位阶段",
                 json!({
-                    "conditioning": link(&reg_all_id, 0),
+                    "conditioning": link("comb_regions", 0),
                     "start": 0.0,
-                    "end": stage_end,
+                    "end": MULTI_REGION_STAGE_END,
                 }),
             ),
         );
@@ -2119,7 +2307,7 @@ pub fn build_multi_prompt(
                 "全提示词融合精修",
                 json!({
                     "conditioning": link("3_full", 0),
-                    "start": stage_end,
+                    "start": MULTI_REGION_STAGE_END,
                     "end": 1.0,
                 }),
             ),
@@ -4174,8 +4362,13 @@ mod multi_tests {
         assert_eq!(prompt["r0_set"].inputs["strength"], 1.1);
         assert_eq!(prompt["r0_set"].inputs["set_cond_area"], "default");
         assert_eq!(prompt["r1_set"].class_type, "ConditioningSetMask");
-        assert_eq!(prompt["g_sm"].class_type, "ConditioningSetMask");
-        assert_eq!(prompt["g_sm"].inputs["strength"], 0.5);
+        assert_eq!(prompt["g_sm"].inputs["strength"], 0.35);
+        assert_eq!(prompt["r0_box"].inputs["height"], 1536);
+        assert_eq!(prompt["r0_feather"].inputs["left"], 0);
+        assert_eq!(prompt["r0_feather"].inputs["top"], 0);
+        assert_eq!(prompt["r0_feather"].inputs["bottom"], 0);
+        assert_eq!(prompt["r1_feather"].inputs["right"], 0);
+        assert_eq!(prompt["r0_cond"].inputs["text"], "city, 1girl, black hair");
         assert_eq!(prompt["ts_reg"].inputs["start"], 0.0);
         assert_eq!(prompt["ts_reg"].inputs["end"], MULTI_REGION_STAGE_END);
         assert_eq!(prompt["ts_glb"].inputs["start"], MULTI_REGION_STAGE_END);
