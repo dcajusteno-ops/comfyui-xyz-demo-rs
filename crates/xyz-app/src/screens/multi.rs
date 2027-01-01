@@ -881,59 +881,28 @@ fn multi_settings(
                 );
             }
             ui.add_space(6.0);
-            let gap = 14.0;
-            let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(140.0);
-            let mut area_mode =
-                core::normalize_region_area_mode(&state.multi_tab.params.region_area_mode)
-                    .to_owned();
-            let mut global_phase_end = state.multi_tab.params.global_phase_end;
-            let mut global_tail = state.multi_tab.params.global_tail_strength;
-            let mut local = false;
-            grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
-                0 => {
-                    field(ui, theme, "区域模式", |ui| {
-                        let opts = [
-                            (
-                                core::REGION_AREA_DEFAULT.to_owned(),
-                                "自然融合（推荐·互动）",
-                            ),
-                            (
-                                core::REGION_AREA_MASK_BOUNDS.to_owned(),
-                                "严格限定（独立站位）",
-                            ),
-                        ];
-                        if select(ui, theme, "multi-area-mode", &mut area_mode, &opts, w) {
-                            local = true;
-                        }
-                    });
-                }
-                1 => {
-                    field(ui, theme, "构图协同比例", |ui| {
-                        if f64_slider(ui, theme, &mut global_phase_end, 0.0..=0.5, w) {
-                            local = true;
-                        }
-                    });
-                }
-                _ => {
-                    field(ui, theme, "后段全局权重", |ui| {
-                        if f64_slider(ui, theme, &mut global_tail, 0.0..=1.0, w) {
-                            local = true;
-                        }
-                    });
-                }
-            });
             muted_label(
                 ui,
                 theme,
-                "说明：前 N% 步数仅走全局提示词统一互动姿势（如膝枕/亲吻，0 = 全程分区）；后段压低全局权重（0.20–0.30）避免压过角色框；全画幅背景框自动并入全局提示词。",
+                "引擎：PCLazyTextEncode 跨注意力 COUPLE(x1 x2, y1 y2, 权重) · 全画幅背景并入全局前置 · 权重建议 0.90–1.05",
             );
-            if local {
-                let p = &mut state.multi_tab.params;
-                p.region_area_mode = area_mode;
-                p.global_phase_end = (global_phase_end * 100.0).round() / 100.0;
-                p.global_tail_strength = (global_tail * 100.0).round() / 100.0;
-                *changed = true;
-            }
+            let compiled = xyz_core::workflow::compile_multi_couple_prompt(
+                &state.multi_tab.params,
+                0,
+                &state.wildcards,
+            );
+            let preview = xyz_ui::widgets::ellipsize(
+                ui,
+                &compiled,
+                fonts::regular(11.5),
+                (ui.available_width() - 8.0).max(120.0),
+            );
+            ui.label(
+                egui::RichText::new(preview)
+                    .font(fonts::regular(11.5))
+                    .color(theme.muted()),
+            )
+            .on_hover_text(compiled);
         });
 }
 
