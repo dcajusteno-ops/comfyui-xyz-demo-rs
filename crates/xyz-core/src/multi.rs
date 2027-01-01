@@ -1076,42 +1076,227 @@ pub fn apply_multi_layout_preset(
     }
 }
 
+fn is_multi_count_tag(low: &str) -> bool {
+    if matches!(
+        low,
+        "multiple girls" | "multiple boys" | "group" | "group portrait" | "group photo"
+    ) {
+        return true;
+    }
+    let bytes = low.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i > 0 {
+        if let Ok(n) = low[..i].parse::<u32>() {
+            let rest = low[i..].trim();
+            if n >= 2
+                && matches!(
+                    rest,
+                    "girl" | "girls" | "boy" | "boys" | "other" | "others" | "people"
+                )
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 多人角色分区冲突词剥离：移除 `solo` / `solo focus` 以及 `2girls` / `3boys` 等多人总数词，
+/// **保留单人性别标识 `1girl` / `1boy`**。
+pub fn strip_solo_and_count_tags(text: &str) -> String {
+    text.split(',')
+        .map(str::trim)
+        .filter(|part| {
+            let low = part.to_ascii_lowercase();
+            !part.is_empty() && low != "solo" && low != "solo focus" && !is_multi_count_tag(&low)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// 智能检查当前多人工作流配置中容易导致“不听话”的常见问题。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MultiLintKind {
+    SoloInMulti,
+    CountInRegion,
+    EmptyObject,
+    PropOverlapsChars,
+    TallAspectForMulti,
+    ProseInAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MultiLintIssue {
+    pub kind: MultiLintKind,
+    pub message: String,
+}
+
+pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> {
+    let mut issues = Vec::new();
+    let active_chars: Vec<&MultiRegion> = params
+        .regions
+        .iter()
+        .filter(|r| r.enabled && r.kind == RegionKind::Character)
+        .collect();
+    let multi = active_chars.len() >= 2;
+
+    if multi {
+        let has_solo = active_chars.iter().any(|r| {
+            r.prompt.split(',').any(|t| {
+                matches!(
+                    t.trim().to_ascii_lowercase().as_str(),
+                    "solo" | "solo focus"
+                )
+            })
+        });
+        if has_solo {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::SoloInMulti,
+                message: "多人模式下角色特征含 `solo`（下发时已自动剥离，建议点右侧按钮彻底清理）"
+                    .to_owned(),
+            });
+        }
+        let has_multi_count = active_chars.iter().any(|r| {
+            r.prompt
+                .split(',')
+                .any(|t| is_multi_count_tag(&t.trim().to_ascii_lowercase()))
+        });
+        if has_multi_count {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::CountInRegion,
+                message: "角色框内含 `2girls/3boys` 等总数词（总人数应写在「共享场景」）"
+                    .to_owned(),
+            });
+        }
+        let ch = params.canvas_height.max(1) as f64;
+        let cw = params.canvas_width.max(1) as f64;
+        if ch > cw * 1.4 {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::TallAspectForMulti,
+                message: format!(
+                    "当前竖屏 {}×{} 偏窄，双人并排易裁掉道具/下半身，建议改用 4:3 或 16:9",
+                    params.canvas_width, params.canvas_height
+                ),
+            });
+        }
+    }
+
+    for r in params.regions.iter().filter(|r| r.enabled) {
+        if r.kind != RegionKind::Character && r.prompt.trim().is_empty() {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::EmptyObject,
+                message: format!("「{}」描述为空，生成时会被跳过", r.name),
+            });
+        }
+        if r.kind == RegionKind::Object && multi && !r.prompt.trim().is_empty() {
+            let overlaps = active_chars
+                .iter()
+                .any(|c| bbox_overlap_ratio(c.bbox, r.bbox) >= 0.35);
+            if overlaps {
+                issues.push(MultiLintIssue {
+                    kind: MultiLintKind::PropOverlapsChars,
+                    message: format!("「{}」与角色框重叠较大，容易互相抢权重导致不听话", r.name),
+                });
+            }
+        }
+        if r.kind == RegionKind::Character {
+            let act_low = r.action.to_ascii_lowercase();
+            if act_low.contains("your partner") || act_low.contains("other person") {
+                issues.push(MultiLintIssue {
+                    kind: MultiLintKind::ProseInAction,
+                    message: format!(
+                        "「{}」行为含自然语言代词，SDXL 更听懂 Danbooru 标签（如 facing left, kiss, hand on waist）",
+                        r.name
+                    ),
+                });
+            }
+        }
+    }
+    issues
+}
+
+/// 一键修复 `SoloInMulti` / `CountInRegion` 冲突词。
+pub fn clean_region_conflict_tags(params: &mut MultiGenerationParams) {
+    let active_chars = params
+        .regions
+        .iter()
+        .filter(|r| r.enabled && r.kind == RegionKind::Character)
+        .count();
+    for r in &mut params.regions {
+        if r.kind == RegionKind::Character {
+            r.prompt = if active_chars >= 2 {
+                strip_solo_and_count_tags(&r.prompt)
+            } else {
+                strip_count_tags(&r.prompt)
+            };
+        }
+    }
+}
+
+/// 自动抬高所有角色框底边，给底部道具框让出清晰独立区域。
+pub fn lift_chars_above_bottom_props(params: &mut MultiGenerationParams) {
+    let top_prop = params
+        .regions
+        .iter()
+        .filter(|r| r.enabled && r.kind == RegionKind::Object && r.bbox[0] >= 0.40)
+        .map(|r| r.bbox[0])
+        .fold(1.0_f64, f64::min);
+    if top_prop < 0.95 {
+        let target_y2 = (top_prop + 0.06).clamp(0.45, 0.95);
+        for r in &mut params.regions {
+            if r.enabled && r.kind == RegionKind::Character && r.bbox[2] > target_y2 {
+                r.bbox[2] = round3(target_y2);
+                r.bbox = clamp_bbox(r.bbox);
+            }
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ *
- * 从零一键填充（Quick Build）预设与生成器
+ * 从零一键填充（Quick Build）预设与生成器（S3.73 扩充版）
  * ------------------------------------------------------------------ */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuickCast {
     SoloGirl,
+    SoloBoy,
     DuoGirls,
     DuoCouple,
+    DuoBoys,
     TrioGirls,
     QuadGirls,
 }
 
 impl QuickCast {
-    pub const ALL: [QuickCast; 5] = [
+    pub const ALL: [QuickCast; 7] = [
         QuickCast::DuoGirls,
         QuickCast::DuoCouple,
+        QuickCast::DuoBoys,
         QuickCast::TrioGirls,
         QuickCast::QuadGirls,
         QuickCast::SoloGirl,
+        QuickCast::SoloBoy,
     ];
 
     pub fn label_zh(self) -> &'static str {
         match self {
-            QuickCast::SoloGirl => "单人女 (1girl)",
-            QuickCast::DuoGirls => "双人女女 (2girls)",
-            QuickCast::DuoCouple => "双人男女 (1girl, 1boy)",
-            QuickCast::TrioGirls => "三人合影 (3girls)",
-            QuickCast::QuadGirls => "四人合影 (4girls)",
+            QuickCast::SoloGirl => "单人女",
+            QuickCast::SoloBoy => "单人男",
+            QuickCast::DuoGirls => "双人女女",
+            QuickCast::DuoCouple => "双人男女",
+            QuickCast::DuoBoys => "双人男男",
+            QuickCast::TrioGirls => "三人合影",
+            QuickCast::QuadGirls => "四人合影",
         }
     }
 
     pub fn count(self) -> usize {
         match self {
-            QuickCast::SoloGirl => 1,
-            QuickCast::DuoGirls | QuickCast::DuoCouple => 2,
+            QuickCast::SoloGirl | QuickCast::SoloBoy => 1,
+            QuickCast::DuoGirls | QuickCast::DuoCouple | QuickCast::DuoBoys => 2,
             QuickCast::TrioGirls => 3,
             QuickCast::QuadGirls => 4,
         }
@@ -1120,8 +1305,10 @@ impl QuickCast {
     pub fn summary_count_tags(self) -> &'static str {
         match self {
             QuickCast::SoloGirl => "1girl, solo",
+            QuickCast::SoloBoy => "1boy, solo",
             QuickCast::DuoGirls => "2girls, yuri",
             QuickCast::DuoCouple => "1girl, 1boy, couple",
+            QuickCast::DuoBoys => "2boys, yaoi",
             QuickCast::TrioGirls => "3girls, group portrait",
             QuickCast::QuadGirls => "4girls, group portrait",
         }
@@ -1129,19 +1316,30 @@ impl QuickCast {
 
     pub fn suggested_aspect(self) -> &'static str {
         match self {
-            QuickCast::SoloGirl => "2:3",
-            QuickCast::DuoGirls | QuickCast::DuoCouple => "4:3",
+            QuickCast::SoloGirl | QuickCast::SoloBoy => "2:3",
+            QuickCast::DuoGirls | QuickCast::DuoCouple | QuickCast::DuoBoys => "4:3",
             QuickCast::TrioGirls => "16:9",
             QuickCast::QuadGirls => "21:9",
         }
     }
 
     pub fn has_male(self) -> bool {
-        matches!(self, QuickCast::DuoCouple)
+        matches!(
+            self,
+            QuickCast::SoloBoy | QuickCast::DuoCouple | QuickCast::DuoBoys
+        )
+    }
+
+    pub fn is_boy_slot(self, idx: usize) -> bool {
+        match self {
+            QuickCast::SoloBoy | QuickCast::DuoBoys => true,
+            QuickCast::DuoCouple => idx == 0,
+            _ => false,
+        }
     }
 }
 
-pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 6] = [
+pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 11] = [
     (
         "并肩看镜头",
         "standing side by side",
@@ -1175,12 +1373,44 @@ pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 6] = [
         56,
     ),
     (
+        "背后拥抱",
+        "hug from behind, intimate, close together",
+        "embracing from behind, resting chin on shoulder, smiling",
+        "blushing, looking down shyly, hands over arms",
+        0.20,
+        56,
+    ),
+    (
         "牵手漫步",
         "walking together, holding hands",
         "walking, gentle smile, looking at partner",
         "walking close, shy smile, looking at viewer",
         0.10,
         48,
+    ),
+    (
+        "靠肩坐着",
+        "sitting side by side, head on shoulder, cozy",
+        "sitting, calm gentle smile",
+        "sitting, leaning head on shoulder, eyes closed, peaceful",
+        0.10,
+        48,
+    ),
+    (
+        "面对面坐",
+        "sitting face-to-face, across table, conversing",
+        "sitting, facing right, leaning forward, smiling",
+        "sitting, facing left, resting chin on hand, gentle smile",
+        0.0,
+        48,
+    ),
+    (
+        "背靠背",
+        "back-to-back, cool composition",
+        "facing left, confident smirk, arms crossed",
+        "facing right, calm expression, looking over shoulder",
+        0.0,
+        40,
     ),
     (
         "背影看景",
@@ -1190,16 +1420,54 @@ pub const QUICK_INTERACTIONS: [(&str, &str, &str, &str, f64, i64); 6] = [
         0.0,
         48,
     ),
+    (
+        "递物 / 喂食",
+        "sharing food, feeding, close interaction",
+        "facing right, holding spoon, gentle smile",
+        "facing left, blushing, mouth open slightly, happy",
+        0.15,
+        52,
+    ),
 ];
 
-pub const QUICK_SHOTS: [(&str, &str); 4] = [
+pub const QUICK_SHOTS: [(&str, &str); 5] = [
+    ("大特写", "extreme close-up, face focus"),
     ("特写", "close-up"),
     ("半身", "upper body"),
     ("七分", "cowboy shot"),
     ("全身", "full body"),
 ];
 
-pub const QUICK_BACKGROUNDS: [(&str, &str); 8] = [
+pub const QUICK_ANGLES: [(&str, &str); 5] = [
+    ("默认机位", ""),
+    ("平视", "eye level, straight-on"),
+    ("俯视", "from above, high angle"),
+    ("仰视", "from below, low angle"),
+    ("侧视", "from side, profile"),
+];
+
+pub const QUICK_LIGHTINGS: [(&str, &str); 6] = [
+    ("默认光影", ""),
+    (
+        "明亮日光",
+        "bright daylight, crisp shadows, natural lighting",
+    ),
+    (
+        "黄金夕阳",
+        "golden hour, warm sunset light, glowing rim light",
+    ),
+    (
+        "暖灯室内",
+        "warm ambient lamp light, cozy shadows, soft bokeh",
+    ),
+    ("月夜霓虹", "moonlight, neon glow, cinematic night lighting"),
+    (
+        "逆光轮廓",
+        "backlighting, dramatic rim light, luminous hair",
+    ),
+];
+
+pub const QUICK_BACKGROUNDS: [(&str, &str); 16] = [
     (
         "夕阳咖啡馆",
         "cozy cafe interior, sunlit window, warm golden bokeh, wooden wall, soft curtains",
@@ -1209,8 +1477,16 @@ pub const QUICK_BACKGROUNDS: [(&str, &str); 8] = [
         "sunlit room by sheer white curtains, floating dust motes, gentle golden rays",
     ),
     (
+        "温馨卧室",
+        "cozy sunlit bedroom, soft pillows, linen bedding, sheer curtains, warm interior",
+    ),
+    (
         "校园天台",
         "japanese high school rooftop, chain-link fence, vast blue sky with cumulus clouds",
+    ),
+    (
+        "教室课桌",
+        "anime high school classroom, wooden desks, chalkboard, afternoon window light",
     ),
     (
         "樱花公园",
@@ -1229,8 +1505,52 @@ pub const QUICK_BACKGROUNDS: [(&str, &str); 8] = [
         "grand classic library, tall wooden bookshelves, warm desk lamp, dust motes in sunlight",
     ),
     (
+        "日式和室",
+        "traditional japanese tatami room, shoji sliding doors, warm lantern light, garden view",
+    ),
+    (
+        "温泉浴池",
+        "outdoor hot spring onsen, rising steam, bamboo fence, stone rocks, evening lanterns",
+    ),
+    (
+        "森林花海",
+        "sun-dappled enchanted forest, blooming wildflowers, dappled light rays, lush greenery",
+    ),
+    (
+        "古风庭院",
+        "classical chinese courtyard garden, wooden pavilion, weeping willow, lantern reflection",
+    ),
+    (
+        "霓虹都市",
+        "cyberpunk night alley, glowing pink and cyan neon signs, rain-slicked street",
+    ),
+    (
+        "阳台夜景",
+        "high-rise balcony overlooking dazzling city night skyline, starry dark blue sky",
+    ),
+    (
         "极简棚拍",
         "minimalist clean studio backdrop, subtle spotlight rim lighting, soft depth of field",
+    ),
+];
+
+pub const QUICK_PROPS: [(&str, &str); 5] = [
+    ("无道具", ""),
+    (
+        "木质书桌",
+        "wooden desk, open notebook, coffee mug, warm desk lamp",
+    ),
+    (
+        "茶点桌",
+        "tiered cake stand with macarons and strawberries, porcelain teapot, lace tablecloth",
+    ),
+    (
+        "花束",
+        "bouquet of fresh roses and baby's breath, wrapped in kraft paper",
+    ),
+    (
+        "沙发床沿",
+        "plush beige sofa edge, knit throw blanket, soft cushions",
     ),
 ];
 
@@ -1262,10 +1582,16 @@ const QUICK_SAMPLE_GIRLS: [(&str, &str); 4] = [
     ),
 ];
 
-const QUICK_SAMPLE_BOY: (&str, &str) = (
-    "男主角",
-    "1boy, dark navy short hair, crisp white dress shirt, rolled sleeves, dark trousers",
-);
+const QUICK_SAMPLE_BOYS: [(&str, &str); 2] = [
+    (
+        "黑发少年",
+        "1boy, dark navy short hair, crisp white dress shirt, rolled sleeves, dark trousers",
+    ),
+    (
+        "银发少年",
+        "1boy, silver messy short hair, golden eyes, black turtleneck sweater, grey coat",
+    ),
+];
 
 const CLEAN_NEGATIVE_BASE: &str = "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, extra fingers, missing fingers, extra arms, extra person, multiple views, split screen, comic panel, border, frame, text, watermark, signature";
 
@@ -1274,10 +1600,14 @@ pub struct QuickBuildConfig {
     pub cast: QuickCast,
     pub interaction_idx: usize,
     pub shot_idx: usize,
+    pub angle_idx: usize,
+    pub lighting_idx: usize,
     pub background_idx: usize,
-    /// 为 `true` 时尽量保留现有角色的外貌特征（`prompt`），只重写结构/场景/行为。
+    pub custom_background: String,
+    pub prop_idx: usize,
+    /// 为 `true` 时保留现有角色的外貌特征（`prompt`），只重写结构/场景/行为。
     pub keep_existing_features: bool,
-    /// 为 `true` 时给空/新角色填入干净示例外貌；为 `false` 时只填 `1girl`/`1boy` 骨架方便自己填。
+    /// 为 `true` 时给空/新角色填入干净示例外貌；为 `false` 时只填 `1girl`/`1boy` 骨架。
     pub fill_sample_features: bool,
     /// 为 `true` 时同步推荐画幅比例。
     pub sync_aspect: bool,
@@ -1288,8 +1618,12 @@ impl Default for QuickBuildConfig {
         Self {
             cast: QuickCast::DuoGirls,
             interaction_idx: 1,
-            shot_idx: 1,
+            shot_idx: 2,
+            angle_idx: 0,
+            lighting_idx: 0,
             background_idx: 0,
+            custom_background: String::new(),
+            prop_idx: 0,
             keep_existing_features: false,
             fill_sample_features: true,
             sync_aspect: true,
@@ -1297,7 +1631,7 @@ impl Default for QuickBuildConfig {
     }
 }
 
-/// 一键向标签串中追加或移除指定 tag（去重、大小写不敏感）。返回是否发生修改。
+/// 一键向标签串中追加或移除指定 tag（去重、大小写不敏感）。
 pub fn toggle_prompt_tag(current: &str, tag: &str) -> String {
     let target = tag.trim();
     if target.is_empty() {
@@ -1322,7 +1656,16 @@ pub fn apply_quick_build(params: &mut MultiGenerationParams, cfg: &QuickBuildCon
     let (_, inter_tag, act_left, act_right, bridge, feather) =
         QUICK_INTERACTIONS[cfg.interaction_idx.min(QUICK_INTERACTIONS.len() - 1)];
     let (_, shot_tag) = QUICK_SHOTS[cfg.shot_idx.min(QUICK_SHOTS.len() - 1)];
-    let (_, bg_tag) = QUICK_BACKGROUNDS[cfg.background_idx.min(QUICK_BACKGROUNDS.len() - 1)];
+    let (_, angle_tag) = QUICK_ANGLES[cfg.angle_idx.min(QUICK_ANGLES.len() - 1)];
+    let (_, light_tag) = QUICK_LIGHTINGS[cfg.lighting_idx.min(QUICK_LIGHTINGS.len() - 1)];
+    let (_, bg_preset_tag) = QUICK_BACKGROUNDS[cfg.background_idx.min(QUICK_BACKGROUNDS.len() - 1)];
+    let bg_tag = if cfg.custom_background.trim().is_empty() {
+        bg_preset_tag
+    } else {
+        cfg.custom_background.trim()
+    };
+    let (prop_lbl, prop_tag) = QUICK_PROPS[cfg.prop_idx.min(QUICK_PROPS.len() - 1)];
+    let has_prop = !prop_tag.is_empty();
 
     let count = cfg.cast.count();
     let existing_chars: Vec<MultiRegion> = params
@@ -1334,11 +1677,13 @@ pub fn apply_quick_build(params: &mut MultiGenerationParams, cfg: &QuickBuildCon
 
     let step = 1.0 / count as f64;
     let overlap = if count > 1 { 0.03 } else { 0.0 };
-    let mut regions = Vec::with_capacity(count);
+    // 带底部道具时自动抬高角色框底边，避免道具框压住角色下半身
+    let char_y2 = if has_prop { 0.80 } else { 1.0 };
+    let mut regions = Vec::with_capacity(count + usize::from(has_prop));
     for i in 0..count {
-        let is_boy = cfg.cast.has_male() && i == 0;
+        let is_boy = cfg.cast.is_boy_slot(i);
         let (default_name, sample_feat) = if is_boy {
-            QUICK_SAMPLE_BOY
+            QUICK_SAMPLE_BOYS[i % QUICK_SAMPLE_BOYS.len()]
         } else {
             QUICK_SAMPLE_GIRLS[i % QUICK_SAMPLE_GIRLS.len()]
         };
@@ -1353,7 +1698,11 @@ pub fn apply_quick_build(params: &mut MultiGenerationParams, cfg: &QuickBuildCon
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| default_name.to_owned());
         let prompt = if let Some(p) = kept_prompt {
-            p.to_owned()
+            if count >= 2 {
+                strip_solo_and_count_tags(p)
+            } else {
+                p.to_owned()
+            }
         } else if cfg.fill_sample_features {
             sample_feat.to_owned()
         } else if is_boy {
@@ -1378,7 +1727,7 @@ pub fn apply_quick_build(params: &mut MultiGenerationParams, cfg: &QuickBuildCon
             name,
             prompt,
             action,
-            bbox: clamp_bbox([0.0, x1, 1.0, x2]),
+            bbox: clamp_bbox([0.0, x1, char_y2, x2]),
             weight: 1.0,
             feather: if count == 1 { 0 } else { feather },
             color: palette_color(i).to_owned(),
@@ -1386,8 +1735,29 @@ pub fn apply_quick_build(params: &mut MultiGenerationParams, cfg: &QuickBuildCon
         });
     }
 
+    if has_prop {
+        regions.push(MultiRegion {
+            id: format!("reg-{}", count + 1),
+            kind: RegionKind::Object,
+            name: prop_lbl.to_owned(),
+            prompt: prop_tag.to_owned(),
+            action: String::new(),
+            bbox: [0.68, 0.14, 1.0, 0.86],
+            weight: 0.90,
+            feather: 36,
+            color: OBJECT_COLOR.to_owned(),
+            enabled: true,
+        });
+    }
+
     params.regions = regions;
-    params.summary = join_non_empty(&[cfg.cast.summary_count_tags(), inter_tag, shot_tag]);
+    params.summary = join_non_empty(&[
+        cfg.cast.summary_count_tags(),
+        inter_tag,
+        shot_tag,
+        angle_tag,
+        light_tag,
+    ]);
     params.schedule.background_prompt = bg_tag.to_owned();
     params.schedule.region_end = DEFAULT_REGION_END;
     params.schedule.bridge_strength = if count == 1 { 0.0 } else { bridge };
@@ -1571,47 +1941,86 @@ mod tests {
         let cfg = QuickBuildConfig {
             cast: QuickCast::DuoCouple,
             interaction_idx: 2, // 侧脸亲吻
-            shot_idx: 1,        // 半身
-            background_idx: 4,  // 雨夜街道
+            shot_idx: 2,        // 半身
+            angle_idx: 1,       // 平视
+            lighting_idx: 2,    // 黄金夕阳
+            background_idx: 6,  // 雨夜街道
+            custom_background: String::new(),
+            prop_idx: 1, // 木质书桌
             keep_existing_features: false,
             fill_sample_features: true,
             sync_aspect: true,
         };
         apply_quick_build(&mut p, &cfg);
         assert_eq!(p.style_prefix, "artist:keep_me");
-        assert_eq!(p.regions.len(), 2);
+        assert_eq!(p.regions.len(), 3); // 2 人 + 1 道具
         assert!(p.regions[0].prompt.starts_with("1boy"));
         assert!(p.regions[0].action.contains("facing right"));
         assert!(p.regions[1].prompt.starts_with("1girl"));
         assert!(p.regions[1].action.contains("facing left"));
+        assert_eq!(p.regions[2].kind, RegionKind::Object);
+        assert!(p.regions[0].bbox[2] <= 0.81);
         assert_eq!(p.schedule.bridge_strength, 0.20);
         assert!(!p.base.negative_prompt.contains("1boy"));
         assert!(!p.base.negative_prompt.contains("male"));
         assert!(p.summary.contains("kiss"));
+        assert!(p.summary.contains("golden hour"));
         assert!(p.schedule.background_prompt.contains("rainy city street"));
     }
 
     #[test]
     fn quick_build_keep_features_preserves_user_prompt_and_toggle_tag() {
         let mut p = default_multi_params();
-        p.regions[0].prompt = "1girl, purple hair, kimono".to_owned();
+        p.regions[0].prompt = "1girl, solo, purple hair, kimono".to_owned();
         let cfg = QuickBuildConfig {
             cast: QuickCast::DuoGirls,
             interaction_idx: 0,
-            shot_idx: 2,
-            background_idx: 3,
+            shot_idx: 3,
+            angle_idx: 0,
+            lighting_idx: 0,
+            background_idx: 5,
+            custom_background: "custom beach".to_owned(),
+            prop_idx: 0,
             keep_existing_features: true,
             fill_sample_features: false,
             sync_aspect: false,
         };
         apply_quick_build(&mut p, &cfg);
+        // 保留外貌特征时自动去掉多人冲突的 solo
         assert_eq!(p.regions[0].prompt, "1girl, purple hair, kimono");
-        assert_eq!(p.regions[1].prompt, "1girl, ice blue hair, short bob hair, emerald green eyes, navy sailor uniform, yellow scarf");
+        assert_eq!(p.schedule.background_prompt, "custom beach");
 
         let t1 = toggle_prompt_tag("smiling", "facing right");
         assert_eq!(t1, "smiling, facing right");
         let t2 = toggle_prompt_tag(&t1, "Smiling");
         assert_eq!(t2, "facing right");
+    }
+
+    #[test]
+    fn lint_catches_solo_and_prop_overlap_and_fixes_them() {
+        let mut p = default_multi_params();
+        p.regions[0].prompt = "1girl, solo, black hair".to_owned();
+        p.regions.push(MultiRegion {
+            id: "obj".into(),
+            kind: RegionKind::Object,
+            name: "书桌".into(),
+            prompt: "wooden desk".into(),
+            action: String::new(),
+            bbox: [0.65, 0.0, 1.0, 1.0],
+            weight: 0.9,
+            feather: 24,
+            color: OBJECT_COLOR.into(),
+            enabled: true,
+        });
+        let issues = multi_lint_issues(&p);
+        assert!(issues.iter().any(|i| i.kind == MultiLintKind::SoloInMulti));
+        assert!(issues
+            .iter()
+            .any(|i| i.kind == MultiLintKind::PropOverlapsChars));
+        clean_region_conflict_tags(&mut p);
+        assert!(!p.regions[0].prompt.contains("solo"));
+        lift_chars_above_bottom_props(&mut p);
+        assert!(p.regions[0].bbox[2] <= 0.72);
     }
 
     #[test]

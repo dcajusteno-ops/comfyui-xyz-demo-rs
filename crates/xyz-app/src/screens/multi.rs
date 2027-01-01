@@ -414,6 +414,9 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     ui.add_space(10.0);
     workbench_section(ui, cx, &theme, state, &mut changed);
 
+    // 2.5 智能检查提示条（发现 solo / 人数词冲突 / 道具遮挡 / 竖屏过窄等并提供一键修复）
+    smart_lint_banner(ui, cx, &theme, state, &mut changed);
+
     // 3. 共享场景 / 背景 / 画风与触发词
     ui.add_space(10.0);
     scene_and_style_card(ui, cx, &theme, state, &mut changed);
@@ -1231,18 +1234,24 @@ fn inspector_panel(
         ui.add_space(8.0);
         let prompt_w = (ui.available_width() - 4.0).max(120.0);
         let area_w = (ui.available_width() - 24.0).max(120.0);
-        if crate::screens::prompt::prompt_field(
+        let field_label = match next.kind {
+            RegionKind::Character => "角色特征（外貌 / 服装）",
+            RegionKind::Object => "道具描述（物体 / 材质 / 摆放）",
+            RegionKind::Background => "局部背景描述（环境 / 光影）",
+        };
+        if crate::screens::prompt::prompt_field_with_label(
             ui,
             cx,
             state,
             crate::screens::prompt::PromptFieldKey::MultiCharacter(active_idx),
+            field_label,
             &mut next.prompt,
             match next.kind {
                 RegionKind::Character => {
                     "例如：1girl, crimson red hair, long wavy hair, amber eyes, white blouse"
                 }
-                RegionKind::Object => "道具或前景物体描述（英文标签）",
-                RegionKind::Background => "局部背景描述（英文标签）",
+                RegionKind::Object => "例如：wooden desk, open notebook, coffee mug",
+                RegionKind::Background => "例如：sunlit window, sheer curtains, warm bokeh",
             },
             if next.kind == RegionKind::Character {
                 2
@@ -1436,23 +1445,37 @@ fn inspector_panel(
 
         if state.multi_tab.show_coords {
             ui.add_space(6.0);
-            let col_w = ((ui.available_width() - 18.0) / 4.0).max(52.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for (lbl, i) in [("y1", 0), ("x1", 1), ("y2", 2), ("x2", 3)] {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(col_w, 0.0),
-                        Layout::top_down(Align::LEFT),
-                        |ui| {
-                            field(ui, theme, lbl, |ui| {
-                                if f64_input(ui, &mut next.bbox[i], 0.0..=1.0, 0.01, 3, col_w) {
-                                    local = true;
-                                }
-                            });
-                        },
-                    );
-                }
-            });
+            let avail_c = ui.available_width();
+            let gap_c = 6.0;
+            let col_w = ((avail_c - gap_c * 3.0) / 4.0).max(52.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(avail_c, 58.0),
+                Layout::left_to_right(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = gap_c;
+                    for (lbl, i) in [("y1", 0), ("x1", 1), ("y2", 2), ("x2", 3)] {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(col_w, 58.0),
+                            Layout::top_down(Align::LEFT),
+                            |ui| {
+                                ui.set_width(col_w);
+                                field(ui, theme, lbl, |ui| {
+                                    if f64_input(
+                                        ui,
+                                        &mut next.bbox[i],
+                                        0.0..=1.0,
+                                        0.01,
+                                        3,
+                                        (col_w - 2.0).max(46.0),
+                                    ) {
+                                        local = true;
+                                    }
+                                });
+                            },
+                        );
+                    }
+                },
+            );
             let cw = state.multi_tab.params.canvas_width as f64;
             let ch = state.multi_tab.params.canvas_height as f64;
             muted_label(
@@ -2322,10 +2345,111 @@ fn preview_block(ui: &mut Ui, theme: &Theme, title: &str, text: &str) {
     });
 }
 
+fn smart_lint_banner(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    theme: &Theme,
+    state: &mut AppState,
+    changed: &mut bool,
+) {
+    let issues = core::multi_lint_issues(&state.multi_tab.params);
+    if issues.is_empty() {
+        return;
+    }
+    let mut fix_conflicts = false;
+    let mut fix_props = false;
+    let mut fix_aspect = false;
+    ui.add_space(8.0);
+    egui::Frame::new()
+        .fill(theme.warning_soft())
+        .stroke(Stroke::new(1.0, theme.warning()))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for issue in &issues {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                    ui.label(
+                        egui::RichText::new(format!("• {}", issue.message))
+                            .font(fonts::regular(11.8))
+                            .color(theme.text()),
+                    );
+                    match issue.kind {
+                        core::MultiLintKind::SoloInMulti | core::MultiLintKind::CountInRegion
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "一键清理冲突词",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_conflicts = true;
+                        }
+                        core::MultiLintKind::PropOverlapsChars
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "自动抬高角色避让",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_props = true;
+                        }
+                        core::MultiLintKind::TallAspectForMulti
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "切至 4:3 画幅",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_aspect = true;
+                        }
+                        _ => {}
+                    }
+                });
+            }
+        });
+    if fix_conflicts {
+        core::clean_region_conflict_tags(&mut state.multi_tab.params);
+        *changed = true;
+    }
+    if fix_props {
+        core::lift_chars_above_bottom_props(&mut state.multi_tab.params);
+        *changed = true;
+    }
+    if fix_aspect {
+        let ratio = xyz_core::resolution::ratio_for_moss_aspect("4:3");
+        let res = state
+            .multi_tab
+            .params
+            .base
+            .resolution
+            .get_or_insert_with(Default::default);
+        res.aspect_ratio = ratio.to_owned();
+        state.multi_tab.params.sync_resolution_canvas();
+        *changed = true;
+    }
+}
+
 fn quick_build_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     let theme = cx.theme.clone();
     let mut cfg = state.multi_tab.quick_cfg.clone();
-    let modal_w = (ctx.content_rect().width() - 96.0).clamp(520.0, 740.0);
+    let modal_w = (ctx.content_rect().width() - 80.0).clamp(560.0, 820.0);
+    let body_max_h = (ctx.content_rect().height() - 230.0).clamp(300.0, 560.0);
     let mut apply_now = false;
     let mut close_now = false;
 
@@ -2336,201 +2460,324 @@ fn quick_build_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now: f
         "从零一键填充工作台（保留画风与 LoRA）",
         modal_w,
         |ui, cx| {
-            let content_w = ui.available_width().max(260.0);
-            ui.set_width(content_w);
-
-            // 1. 人数组合
-            ui.label(
-                egui::RichText::new("1. 人数组合")
-                    .font(fonts::bold(12.5))
-                    .color(theme.accent()),
-            );
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                for cast in core::QuickCast::ALL {
-                    let active = cfg.cast == cast;
-                    if button_sized(
-                        ui,
-                        cx,
-                        if active {
-                            ButtonKind::Primary
-                        } else {
-                            ButtonKind::Secondary
-                        },
-                        ButtonSize::Sm,
-                        cast.label_zh(),
-                        None,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        cfg.cast = cast;
-                    }
-                }
-            });
-
-            // 2. 互动关系
-            ui.add_space(10.0);
-            ui.label(
-                egui::RichText::new("2. 互动关系（自动填入左右朝向与推荐桥接/羽化）")
-                    .font(fonts::bold(12.5))
-                    .color(theme.accent()),
-            );
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                for (idx, (label, tag, _, _, bridge, _)) in
-                    core::QUICK_INTERACTIONS.iter().enumerate()
-                {
-                    let active = cfg.interaction_idx == idx;
-                    if button_sized(
-                        ui,
-                        cx,
-                        if active {
-                            ButtonKind::Primary
-                        } else {
-                            ButtonKind::Secondary
-                        },
-                        ButtonSize::Sm,
-                        label,
-                        None,
-                        true,
-                    )
-                    .on_hover_text(format!("{tag}\n推荐桥接强度：{bridge:.2}"))
-                    .clicked()
-                    {
-                        cfg.interaction_idx = idx;
-                    }
-                }
-            });
-
-            // 3. 景别
-            ui.add_space(10.0);
-            ui.label(
-                egui::RichText::new("3. 景别")
-                    .font(fonts::bold(12.5))
-                    .color(theme.accent()),
-            );
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                for (idx, (label, tag)) in core::QUICK_SHOTS.iter().enumerate() {
-                    let active = cfg.shot_idx == idx;
-                    if button_sized(
-                        ui,
-                        cx,
-                        if active {
-                            ButtonKind::Primary
-                        } else {
-                            ButtonKind::Secondary
-                        },
-                        ButtonSize::Sm,
-                        label,
-                        None,
-                        true,
-                    )
-                    .on_hover_text(*tag)
-                    .clicked()
-                    {
-                        cfg.shot_idx = idx;
-                    }
-                }
-            });
-
-            // 4. 背景环境
-            ui.add_space(10.0);
-            ui.label(
-                egui::RichText::new("4. 背景环境（写入互补背景框，不压角色）")
-                    .font(fonts::bold(12.5))
-                    .color(theme.accent()),
-            );
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                for (idx, (label, tag)) in core::QUICK_BACKGROUNDS.iter().enumerate() {
-                    let active = cfg.background_idx == idx;
-                    if button_sized(
-                        ui,
-                        cx,
-                        if active {
-                            ButtonKind::Primary
-                        } else {
-                            ButtonKind::Secondary
-                        },
-                        ButtonSize::Sm,
-                        label,
-                        None,
-                        true,
-                    )
-                    .on_hover_text(*tag)
-                    .clicked()
-                    {
-                        cfg.background_idx = idx;
-                    }
-                }
-            });
-
-            // 5. 保留策略选项
-            ui.add_space(10.0);
-            divider(ui, &theme);
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(14.0, 6.0);
-                checkbox(
-                    ui,
-                    &theme,
-                    &mut cfg.keep_existing_features,
-                    "保留已有角色外貌特征（只换场景/动作）",
-                );
-                checkbox(
-                    ui,
-                    &theme,
-                    &mut cfg.fill_sample_features,
-                    "新/空角色填入示例外貌",
-                );
-                checkbox(ui, &theme, &mut cfg.sync_aspect, "同步推荐画幅比例");
-            });
-
-            // 预览将要生成的内容摘要
-            ui.add_space(8.0);
-            let (inter_lbl, inter_tag, _, _, bridge, feather) = core::QUICK_INTERACTIONS
-                [cfg.interaction_idx.min(core::QUICK_INTERACTIONS.len() - 1)];
-            let (shot_lbl, shot_tag) =
-                core::QUICK_SHOTS[cfg.shot_idx.min(core::QUICK_SHOTS.len() - 1)];
-            let (bg_lbl, _) =
-                core::QUICK_BACKGROUNDS[cfg.background_idx.min(core::QUICK_BACKGROUNDS.len() - 1)];
-            egui::Frame::new()
-                .fill(theme.accent_soft())
-                .stroke(Stroke::new(1.0, theme.accent()))
-                .corner_radius(8)
-                .inner_margin(egui::Margin::symmetric(12, 8))
+            let outer_w = ui.available_width().max(280.0);
+            egui::ScrollArea::vertical()
+                .id_salt("multi-v2-quick-scroll")
+                .max_height(body_max_h)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    ui.set_width((content_w - 26.0).max(160.0));
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(format!(
-                                "将生成：{} · {} · {} · {} · 推荐画幅 {} · 桥接 {:.2} · 羽化 {} px\n共享场景：{}, {}, {}",
-                                cfg.cast.label_zh(),
-                                inter_lbl,
-                                shot_lbl,
-                                bg_lbl,
-                                if cfg.sync_aspect {
-                                    cfg.cast.suggested_aspect()
-                                } else {
-                                    "保持当前"
-                                },
-                                if cfg.cast.count() == 1 { 0.0 } else { bridge },
-                                if cfg.cast.count() == 1 { 0 } else { feather },
-                                cfg.cast.summary_count_tags(),
-                                inter_tag,
-                                shot_tag
-                            ))
-                            .font(fonts::regular(11.8))
-                            .color(theme.text()),
-                        )
-                        .wrap(),
+                    let content_w = (outer_w - 14.0).max(260.0);
+                    ui.set_width(content_w);
+
+                    // 1. 人数组合
+                    ui.label(
+                        egui::RichText::new("1. 人数组合")
+                            .font(fonts::bold(12.2))
+                            .color(theme.accent()),
                     );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for cast in core::QuickCast::ALL {
+                            if button_sized(
+                                ui,
+                                cx,
+                                if cfg.cast == cast {
+                                    ButtonKind::Primary
+                                } else {
+                                    ButtonKind::Secondary
+                                },
+                                ButtonSize::Sm,
+                                cast.label_zh(),
+                                None,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                cfg.cast = cast;
+                            }
+                        }
+                    });
+
+                    // 2. 互动 / 姿势
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new("2. 互动关系（自动填入左右朝向与推荐桥接/羽化）")
+                            .font(fonts::bold(12.2))
+                            .color(theme.accent()),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for (idx, (label, tag, _, _, bridge, _)) in
+                            core::QUICK_INTERACTIONS.iter().enumerate()
+                        {
+                            if button_sized(
+                                ui,
+                                cx,
+                                if cfg.interaction_idx == idx {
+                                    ButtonKind::Primary
+                                } else {
+                                    ButtonKind::Secondary
+                                },
+                                ButtonSize::Sm,
+                                label,
+                                None,
+                                true,
+                            )
+                            .on_hover_text(format!("{tag}\n推荐桥接强度：{bridge:.2}"))
+                            .clicked()
+                            {
+                                cfg.interaction_idx = idx;
+                            }
+                        }
+                    });
+
+                    // 3. 景别 / 机位 / 光影
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new("3. 景别")
+                            .font(fonts::bold(12.2))
+                            .color(theme.accent()),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for (idx, (label, tag)) in core::QUICK_SHOTS.iter().enumerate() {
+                            if button_sized(
+                                ui,
+                                cx,
+                                if cfg.shot_idx == idx {
+                                    ButtonKind::Primary
+                                } else {
+                                    ButtonKind::Secondary
+                                },
+                                ButtonSize::Sm,
+                                label,
+                                None,
+                                true,
+                            )
+                            .on_hover_text(*tag)
+                            .clicked()
+                            {
+                                cfg.shot_idx = idx;
+                            }
+                        }
+                    });
+
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new("4. 机位视角")
+                            .font(fonts::bold(12.2))
+                            .color(theme.accent()),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for (idx, (label, tag)) in core::QUICK_ANGLES.iter().enumerate() {
+                            if button_sized(
+                                ui,
+                                cx,
+                                if cfg.angle_idx == idx {
+                                    ButtonKind::Primary
+                                } else {
+                                    ButtonKind::Secondary
+                                },
+                                ButtonSize::Sm,
+                                label,
+                                None,
+                                true,
+                            )
+                            .on_hover_text(*tag)
+                            .clicked()
+                            {
+                                cfg.angle_idx = idx;
+                            }
+                        }
+                    });
+
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new("5. 光影时间")
+                            .font(fonts::bold(12.2))
+                            .color(theme.accent()),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for (idx, (label, tag)) in core::QUICK_LIGHTINGS.iter().enumerate() {
+                            if button_sized(
+                                ui,
+                                cx,
+                                if cfg.lighting_idx == idx {
+                                    ButtonKind::Primary
+                                } else {
+                                    ButtonKind::Secondary
+                                },
+                                ButtonSize::Sm,
+                                label,
+                                None,
+                                true,
+                            )
+                            .on_hover_text(*tag)
+                            .clicked()
+                            {
+                                cfg.lighting_idx = idx;
+                            }
+                        }
+                    });
+
+                    // 6. 背景环境 + 自定义背景
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new("6. 背景环境（16 套常用 + 支持自定义输入）")
+                            .font(fonts::bold(12.2))
+                            .color(theme.accent()),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for (idx, (label, tag)) in core::QUICK_BACKGROUNDS.iter().enumerate() {
+                            if button_sized(
+                                ui,
+                                cx,
+                                if cfg.background_idx == idx
+                                    && cfg.custom_background.trim().is_empty()
+                                {
+                                    ButtonKind::Primary
+                                } else {
+                                    ButtonKind::Secondary
+                                },
+                                ButtonSize::Sm,
+                                label,
+                                None,
+                                true,
+                            )
+                            .on_hover_text(*tag)
+                            .clicked()
+                            {
+                                cfg.background_idx = idx;
+                                cfg.custom_background.clear();
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                    text_input(
+                        ui,
+                        &theme,
+                        &mut cfg.custom_background,
+                        "自定义背景（留空则使用上面选中的背景预设，如：cozy bedroom, moonlight）",
+                        (content_w - 24.0).max(160.0),
+                    );
+
+                    // 7. 可选底部道具框
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new("7. 可选前景道具（自动抬高角色框底边避让）")
+                            .font(fonts::bold(12.2))
+                            .color(theme.accent()),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for (idx, (label, tag)) in core::QUICK_PROPS.iter().enumerate() {
+                            if button_sized(
+                                ui,
+                                cx,
+                                if cfg.prop_idx == idx {
+                                    ButtonKind::Primary
+                                } else {
+                                    ButtonKind::Secondary
+                                },
+                                ButtonSize::Sm,
+                                label,
+                                None,
+                                true,
+                            )
+                            .on_hover_text(*tag)
+                            .clicked()
+                            {
+                                cfg.prop_idx = idx;
+                            }
+                        }
+                    });
+
+                    // 保留策略
+                    ui.add_space(10.0);
+                    divider(ui, &theme);
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(14.0, 6.0);
+                        checkbox(
+                            ui,
+                            &theme,
+                            &mut cfg.keep_existing_features,
+                            "保留已有角色外貌特征（自动清除 solo 冲突）",
+                        );
+                        checkbox(
+                            ui,
+                            &theme,
+                            &mut cfg.fill_sample_features,
+                            "新/空角色填入示例外貌",
+                        );
+                        checkbox(ui, &theme, &mut cfg.sync_aspect, "同步推荐画幅比例");
+                    });
+
+                    // 摘要预览
+                    ui.add_space(8.0);
+                    let (inter_lbl, inter_tag, _, _, bridge, feather) = core::QUICK_INTERACTIONS
+                        [cfg.interaction_idx.min(core::QUICK_INTERACTIONS.len() - 1)];
+                    let (shot_lbl, shot_tag) =
+                        core::QUICK_SHOTS[cfg.shot_idx.min(core::QUICK_SHOTS.len() - 1)];
+                    let (_, angle_tag) =
+                        core::QUICK_ANGLES[cfg.angle_idx.min(core::QUICK_ANGLES.len() - 1)];
+                    let (_, light_tag) =
+                        core::QUICK_LIGHTINGS[cfg.lighting_idx.min(core::QUICK_LIGHTINGS.len() - 1)];
+                    let (bg_lbl, _) = core::QUICK_BACKGROUNDS
+                        [cfg.background_idx.min(core::QUICK_BACKGROUNDS.len() - 1)];
+                    let (prop_lbl, _) =
+                        core::QUICK_PROPS[cfg.prop_idx.min(core::QUICK_PROPS.len() - 1)];
+                    let preview_summary = core::join_non_empty(&[
+                        cfg.cast.summary_count_tags(),
+                        inter_tag,
+                        shot_tag,
+                        angle_tag,
+                        light_tag,
+                    ]);
+                    egui::Frame::new()
+                        .fill(theme.accent_soft())
+                        .stroke(Stroke::new(1.0, theme.accent()))
+                        .corner_radius(8)
+                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_width((content_w - 26.0).max(160.0));
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(format!(
+                                        "将生成：{} · {} · {} · {} · 道具：{}\n推荐画幅 {} · 桥接 {:.2} · 羽化 {} px\n共享场景：{preview_summary}",
+                                        cfg.cast.label_zh(),
+                                        inter_lbl,
+                                        shot_lbl,
+                                        if cfg.custom_background.trim().is_empty() {
+                                            bg_lbl
+                                        } else {
+                                            "自定义背景"
+                                        },
+                                        prop_lbl,
+                                        if cfg.sync_aspect {
+                                            cfg.cast.suggested_aspect()
+                                        } else {
+                                            "保持当前"
+                                        },
+                                        if cfg.cast.count() == 1 { 0.0 } else { bridge },
+                                        if cfg.cast.count() == 1 { 0 } else { feather },
+                                    ))
+                                    .font(fonts::regular(11.8))
+                                    .color(theme.text()),
+                                )
+                                .wrap(),
+                            );
+                        });
                 });
 
             ui.add_space(10.0);

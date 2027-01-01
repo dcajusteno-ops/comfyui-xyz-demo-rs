@@ -1839,6 +1839,10 @@ pub fn build_multi_prompt(
         let region_end = params.schedule.region_end.clamp(0.20, 0.90);
         let bridge_strength = params.schedule.bridge_strength.clamp(0.0, 0.60);
         let base_for_region = crate::multi::strip_count_tags(&global_text);
+        let active_char_count = active_regions
+            .iter()
+            .filter(|(r, _)| r.kind == crate::multi::RegionKind::Character)
+            .count();
 
         prompt.insert(
             "3".to_owned(),
@@ -1870,10 +1874,19 @@ pub fn build_multi_prompt(
                 has_full_coverage_region = true;
             }
             let prefix = format!("r{idx}");
+            // 多人模式下自动剥离单个角色分区里误填的 `solo` / `2girls` 等冲突词
+            let clean_text =
+                if active_char_count >= 2 && layer.kind == crate::multi::RegionKind::Character {
+                    crate::multi::strip_solo_and_count_tags(text)
+                } else {
+                    text.clone()
+                };
             let baked_text = if base_for_region.is_empty() {
-                text.clone()
+                clean_text
+            } else if clean_text.is_empty() {
+                base_for_region.clone()
             } else {
-                format!("{base_for_region}, {text}")
+                format!("{base_for_region}, {clean_text}")
             };
             let weight = if layer.weight.is_finite() {
                 layer.weight.clamp(0.0, 2.0)

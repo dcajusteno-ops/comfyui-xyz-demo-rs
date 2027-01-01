@@ -1950,6 +1950,21 @@ pub fn prompt_field(
     rows: usize,
     width: f32,
 ) -> bool {
+    prompt_field_with_label(ui, cx, state, key, key.label(), value, hint, rows, width)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn prompt_field_with_label(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    state: &mut AppState,
+    key: PromptFieldKey,
+    label: &str,
+    value: &mut String,
+    hint: &str,
+    rows: usize,
+    width: f32,
+) -> bool {
     let theme = cx.theme.clone();
     let collapse_key = key.collapse_key();
     let collapsed = state.prompt.prompt_collapsed(key);
@@ -1964,7 +1979,7 @@ pub fn prompt_field(
         painter.text(
             egui::pos2(row_rect.left(), row_rect.center().y),
             egui::Align2::LEFT_CENTER,
-            key.label(),
+            label,
             fonts::regular(12.0),
             theme.muted(),
         );
@@ -2104,8 +2119,11 @@ pub fn prompt_field(
             if preview_resp.clicked() {
                 toggle = true;
             }
-        } else if text_area(ui, &theme, value, hint, rows, width).changed() {
-            changed = true;
+        } else {
+            ui.add_space(4.0);
+            if text_area(ui, &theme, value, hint, rows, (width - 24.0).max(80.0)).changed() {
+                changed = true;
+            }
         }
     });
 

@@ -398,25 +398,36 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
         return;
     }
     let total_h = ui.available_height().max(320.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
-        ui.allocate_ui_with_layout(
-            Vec2::new(SIDEBAR_WIDTH, total_h),
-            Layout::top_down(Align::LEFT),
-            |ui| sidebar(ui, cx, state, now),
-        );
-        let (line, _) = ui.allocate_exact_size(Vec2::new(1.0, total_h), Sense::hover());
-        ui.painter().line_segment(
-            [line.left_top(), line.left_bottom()],
-            Stroke::new(1.0, theme.border()),
-        );
-        let editor_w = ui.available_width().max(240.0);
-        ui.allocate_ui_with_layout(
-            Vec2::new(editor_w, total_h),
-            Layout::top_down(Align::LEFT),
-            |ui| editor(ui, cx, state, now),
-        );
-    });
+    let total_w = ui.available_width();
+    ui.allocate_ui_with_layout(
+        Vec2::new(total_w, total_h),
+        Layout::left_to_right(Align::Min),
+        |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(SIDEBAR_WIDTH, total_h),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_width(SIDEBAR_WIDTH);
+                    sidebar(ui, cx, state, now);
+                },
+            );
+            let (line, _) = ui.allocate_exact_size(Vec2::new(1.0, total_h), Sense::hover());
+            ui.painter().line_segment(
+                [line.left_top(), line.left_bottom()],
+                Stroke::new(1.0, theme.border()),
+            );
+            let editor_w = (total_w - SIDEBAR_WIDTH - 1.0).max(240.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(editor_w, total_h),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_width(editor_w);
+                    editor(ui, cx, state, now);
+                },
+            );
+        },
+    );
     confirm_delete_modal(&ctx, cx, state, now);
     confirm_clear_modal(&ctx, cx, state, now);
     preview_modal(&ctx, cx, state);
@@ -428,56 +439,54 @@ fn sidebar(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
     egui::Frame::new()
         .inner_margin(egui::Margin::same(14))
         .show(ui, |ui| {
-            ui.set_width(SIDEBAR_WIDTH - 28.0);
-            let (row, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
-            let mut right = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(row)
-                    .layout(Layout::right_to_left(Align::Center)),
+            let inner_w = (SIDEBAR_WIDTH - 28.0).max(160.0);
+            ui.set_width(inner_w);
+            ui.set_max_width(inner_w);
+            let mut add_clicked = false;
+            ui.allocate_ui_with_layout(
+                Vec2::new(inner_w, 30.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                    cx.icon(ui, "FileText", icon_rect, theme.text());
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new("记事本")
+                            .font(fonts::bold(14.0))
+                            .color(theme.text()),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Primary,
+                            ButtonSize::Sm,
+                            "新建",
+                            Some("Plus"),
+                            true,
+                        )
+                        .on_hover_text("新建一条空白笔记")
+                        .clicked()
+                        {
+                            add_clicked = true;
+                        }
+                    });
+                },
             );
-            let (add_rect, add_resp) =
-                right.allocate_exact_size(Vec2::new(28.0, 26.0), Sense::click());
-            let add_painter = right.painter().clone();
-            let add_fill = if add_resp.hovered() {
-                theme.surface_hover()
-            } else {
-                theme.accent_soft()
-            };
-            rounded_rect(&add_painter, add_rect, 5, add_fill, None);
-            cx.icon(&right, "Plus", add_rect.shrink(6.0), theme.accent());
-            if add_resp
-                .on_hover_text("新建笔记")
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
+            if add_clicked {
                 state.notes.add_note(now);
                 state.save_notes(&ctx, false);
             }
-            let left_rect =
-                Rect::from_min_max(row.min, egui::pos2(row.right() - 44.0, row.bottom()));
-            let mut left = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(left_rect)
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
-            let (icon_rect, _) = left.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-            cx.icon(&left, "FileText", icon_rect, theme.text());
-            left.add_space(6.0);
-            left.label(
-                egui::RichText::new("记事本")
-                    .font(fonts::bold(14.0))
-                    .color(theme.text()),
-            );
 
             ui.add_space(10.0);
-            let width = ui.available_width();
+            // 扣除 input_frame 左右内边距+边框 22px，避免搜索框溢出到右侧编辑区
+            let search_w = (inner_w - 24.0).max(120.0);
             text_input(
                 ui,
                 &theme,
                 &mut state.notes.search,
                 "搜索笔记或标签...",
-                width,
+                search_w,
             );
             let tags = all_tags(&state.notes.notes);
             if !tags.is_empty() {
@@ -751,7 +760,7 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                 &theme,
                 &mut title,
                 "笔记标题",
-                title_rect.width(),
+                (title_rect.width() - 24.0).max(100.0),
             )
             .changed()
             {
