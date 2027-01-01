@@ -640,11 +640,15 @@ impl AppState {
                 }
             }
             if let Some(params) = data.get(MULTI_PARAMS_KEY) {
-                if let Ok(mut parsed) =
-                    serde_json::from_value::<xyz_core::multi::MultiGenerationParams>(params.clone())
-                {
-                    parsed.ensure_resolution();
-                    self.multi_tab.params = parsed;
+                // 仅加载包含 `regions` 的 v2 多人工作流存档；旧版 v1 存档自动回退干净默认双人工作台
+                if params.get("regions").is_some() {
+                    if let Ok(mut parsed) = serde_json::from_value::<
+                        xyz_core::multi::MultiGenerationParams,
+                    >(params.clone())
+                    {
+                        parsed.normalize();
+                        self.multi_tab.params = parsed;
+                    }
                 }
             }
             if let Some(params) = data.get(ANIMA_PARAMS_KEY) {
@@ -1666,10 +1670,9 @@ impl AppState {
         let text = clean.join(", ");
         match target {
             "multi" => {
-                if let Some(next) =
-                    append_prompt_text(&self.multi_tab.params.global_prompt, &text, true)
+                if let Some(next) = append_prompt_text(&self.multi_tab.params.summary, &text, true)
                 {
-                    self.multi_tab.params.global_prompt = next;
+                    self.multi_tab.params.summary = next;
                     self.persist_multi_params();
                 }
             }
@@ -2311,13 +2314,12 @@ impl AppState {
                 .and_then(Value::as_str)
                 .unwrap_or("");
             if !prompt_append.is_empty() {
-                let joined: Vec<&str> =
-                    [self.multi_tab.params.global_prompt.as_str(), prompt_append]
-                        .into_iter()
-                        .map(str::trim)
-                        .filter(|part| !part.is_empty())
-                        .collect();
-                next.global_prompt = joined.join("\n");
+                let joined: Vec<&str> = [self.multi_tab.params.summary.as_str(), prompt_append]
+                    .into_iter()
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .collect();
+                next.summary = joined.join("\n");
             }
             self.multi_tab.params = next;
             self.persist_multi_params();
@@ -2726,8 +2728,8 @@ impl AppState {
             .unwrap_or("默认生图");
         match target.as_str() {
             "multi" => {
-                let current = self.multi_tab.params.global_prompt.clone();
-                self.multi_tab.params.global_prompt =
+                let current = self.multi_tab.params.summary.clone();
+                self.multi_tab.params.summary =
                     xyz_core::wheel::append_prompt_dedup(&current, &text);
                 self.persist_multi_params();
             }
@@ -4077,7 +4079,7 @@ impl AppState {
                 self.persist_multi_params();
             }
             PromptFieldKey::MultiGlobal => {
-                self.multi_tab.params.global_prompt = text;
+                self.multi_tab.params.summary = text;
                 self.persist_multi_params();
             }
             PromptFieldKey::HighresPositive => {
@@ -4129,8 +4131,8 @@ impl AppState {
                 self.persist_anima_params();
             }
             PromptFieldKey::MultiCharacter(index) => {
-                if let Some(character) = self.multi_tab.params.characters.get_mut(index) {
-                    character.prompt = text;
+                if let Some(region) = self.multi_tab.params.regions.get_mut(index) {
+                    region.prompt = text;
                     self.persist_multi_params();
                 }
             }
@@ -5046,9 +5048,9 @@ mod xyz_tests {
             Some(("标签已应用", "已追加 2 个标签到 默认生图 正向提示词"))
         );
 
-        state.multi_tab.params.global_prompt = "global".to_owned();
+        state.multi_tab.params.summary = "global".to_owned();
         state.apply_mobile_tags(&ctx, "a, b", "multi");
-        assert_eq!(state.multi_tab.params.global_prompt, "global, a, b");
+        assert_eq!(state.multi_tab.params.summary, "global, a, b");
         assert!(state.pending_writes.contains_key("comfyui_multi_params"));
 
         state.highres_tab.params.base.positive_prompt = String::new();
@@ -5203,7 +5205,7 @@ mod xyz_tests {
         state.apply_prompt_field_translation(PromptFieldKey::MultiNegative, "lowres".to_owned());
         assert_eq!(state.multi_tab.params.base.negative_prompt, "lowres");
         state.apply_prompt_field_translation(PromptFieldKey::MultiGlobal, "global".to_owned());
-        assert_eq!(state.multi_tab.params.global_prompt, "global");
+        assert_eq!(state.multi_tab.params.summary, "global");
         state.apply_prompt_field_translation(
             PromptFieldKey::AnimaNegative,
             "low quality".to_owned(),
@@ -5227,27 +5229,19 @@ mod xyz_tests {
         );
         state.apply_prompt_field_translation(PromptFieldKey::HighresDetailer(1), String::new());
         assert_eq!(state.highres_tab.params.hand_detailer.prompt, None);
-        state
-            .multi_tab
-            .params
-            .characters
-            .push(xyz_core::multi::MultiCharacter {
-                id: "c1".to_owned(),
-                name: String::new(),
-                kind: xyz_core::multi::LAYER_KIND_CHARACTER.to_owned(),
-                prompt: String::new(),
-                weight: 1.0,
-                color: "#ffffff".to_owned(),
-                enabled: true,
-                position: 0.0,
-                mask: Default::default(),
-                syntax_type: String::new(),
-                use_mask_syntax: true,
-                use_fill: false,
-                feather: 0.0,
-            });
+        state.multi_tab.params.regions = vec![xyz_core::multi::MultiRegion {
+            id: "c1".to_owned(),
+            kind: xyz_core::multi::RegionKind::Character,
+            name: String::new(),
+            prompt: String::new(),
+            bbox: [0.0, 0.0, 1.0, 0.5],
+            weight: 1.0,
+            feather: 48,
+            color: "#ffffff".to_owned(),
+            enabled: true,
+        }];
         state.apply_prompt_field_translation(PromptFieldKey::MultiCharacter(0), "smile".to_owned());
-        assert_eq!(state.multi_tab.params.characters[0].prompt, "smile");
+        assert_eq!(state.multi_tab.params.regions[0].prompt, "smile");
     }
 
     #[test]
@@ -5262,6 +5256,21 @@ mod xyz_tests {
             state.lora_tab.sidebar_collapsed,
             vec!["anime".to_owned(), "style".to_owned()]
         );
+    }
+
+    #[test]
+    fn apply_ui_state_ignores_legacy_v1_multi_params() {
+        let mut state = test_state();
+        let ctx = egui::Context::default();
+        let default_count = state.multi_tab.params.regions.len();
+        assert_eq!(default_count, 2);
+        state.apply_ui_state(
+            &ctx,
+            &json!({"data": {"comfyui_multi_params": {"globalPrompt": "old", "characters": []}}}),
+        );
+        // 旧版 v1 存档无 `regions` 字段，应保留 v2 默认双人工作台而非静默清空画布
+        assert_eq!(state.multi_tab.params.regions.len(), 2);
+        assert!(!state.multi_tab.params.summary.is_empty());
     }
 
     #[test]
@@ -5335,12 +5344,12 @@ mod xyz_tests {
         );
 
         state.active_tab = TabId::Multi;
+        state.multi_tab.params.style_prefix.clear();
         state.lora_apply_trigger_words(&ctx, "multi", &["c".to_owned()]);
-        assert_eq!(state.multi_tab.params.global_prompt, "c");
-        assert!(state.multi_tab.params.base.positive_prompt.is_empty());
+        assert_eq!(state.multi_tab.params.style_prefix, "c");
         state.active_tab = TabId::Default;
         state.lora_apply_trigger_words(&ctx, "multi", &["d".to_owned()]);
-        assert_eq!(state.multi_tab.params.base.positive_prompt, "d");
+        assert_eq!(state.multi_tab.params.style_prefix, "c, d");
 
         state.lora_apply_trigger_words(&ctx, "highres", &["e".to_owned()]);
         state.lora_apply_trigger_words(&ctx, "anima", &["f".to_owned()]);
@@ -5931,10 +5940,10 @@ mod xyz_tests {
         );
         assert!(state.pending_writes.contains_key("comfyui_default_params"));
 
-        state.multi_tab.params.global_prompt = "global".to_owned();
+        state.multi_tab.params.summary = "global".to_owned();
         state.wheel.target = "multi".to_owned();
         state.apply_wheel_prompt(21.0);
-        assert_eq!(state.multi_tab.params.global_prompt, "global, 1girl, beach");
+        assert_eq!(state.multi_tab.params.summary, "global, 1girl, beach");
         assert!(state.pending_writes.contains_key("comfyui_multi_params"));
 
         state.highres_tab.params.base.positive_prompt = "1girl".to_owned();

@@ -1325,7 +1325,7 @@ impl AppState {
             }
             TabId::Multi => {
                 let params = &mut self.multi_tab.params;
-                params.global_prompt = append_with_comma(&params.global_prompt, &positive);
+                params.summary = append_with_comma(&params.summary, &positive);
                 params.base.negative_prompt =
                     append_with_comma(&params.base.negative_prompt, &negative);
                 self.persist_multi_params();
@@ -1484,7 +1484,7 @@ impl AppState {
             TabId::Multi => {
                 let params = &mut self.multi_tab.params;
                 if positive {
-                    params.global_prompt = apply(&params.global_prompt);
+                    params.summary = apply(&params.summary);
                 } else {
                     params.base.negative_prompt = apply(&params.base.negative_prompt);
                 }
@@ -1560,7 +1560,7 @@ impl AppState {
             }
             TabId::Multi => {
                 if positive {
-                    self.multi_tab.params.global_prompt.clone()
+                    self.multi_tab.params.summary.clone()
                 } else {
                     self.multi_tab.params.base.negative_prompt.clone()
                 }
@@ -5827,10 +5827,10 @@ mod tests {
         assert_eq!(state.anima_tab.params.base.positive_prompt, "a, b");
 
         state.active_tab = TabId::Multi;
-        state.multi_tab.params.global_prompt = "g".to_owned();
+        state.multi_tab.params.summary = "g".to_owned();
         state.multi_tab.params.base.negative_prompt.clear();
         state.prompt_sidebar_select(&ctx, "x", true);
-        assert_eq!(state.multi_tab.params.global_prompt, "g, x");
+        assert_eq!(state.multi_tab.params.summary, "g, x");
         state.prompt_sidebar_select(&ctx, "neg", false);
         assert_eq!(state.multi_tab.params.base.negative_prompt, "neg");
 
@@ -5865,12 +5865,12 @@ mod tests {
         );
 
         state.active_tab = TabId::Multi;
-        state.multi_tab.params.global_prompt.clear();
+        state.multi_tab.params.summary.clear();
         state.multi_tab.params.base.negative_prompt.clear();
         state.prompt.editor.positive_base = "g".to_owned();
         state.prompt.editor.negative_base = String::new();
         state.prompt_editor_apply(&ctx);
-        assert_eq!(state.multi_tab.params.global_prompt, "g");
+        assert_eq!(state.multi_tab.params.summary, "g");
         assert!(state.multi_tab.params.base.negative_prompt.is_empty());
     }
 

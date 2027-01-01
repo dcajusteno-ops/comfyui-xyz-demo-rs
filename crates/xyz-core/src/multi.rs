@@ -1,178 +1,377 @@
-//! 多人工作流领域模型（S2.5，对齐 `types.ts` 的 `MultiGenerationParams`/`MultiCharacter`、
-//! `lib/multiCharacters.ts`、`lib/multiCanvas.ts`、`data/multiTemplate.ts`）。
+//! 多人工作流领域模型 v2（从头重写 · 参考 MOSS 分层画框数据模型，底层驱动 SDXL/NoobAI 分区条件）。
 //!
-//! 参数 JSON 与前端 `comfyui_multi_params` 完全一致（camelCase），可交替读写。
+//! 设计原则：
+//! - 坐标统一采用归一化 `[y1, x1, y2, x2]`（`0.0..=1.0`），与 MOSS 画框编辑器完全一致。
+//! - 数据结构极简无历史包袱：移除旧 `MultiCharacterEditorNode` / `syntax_mode` / `fusion_mode` /
+//!   `use_fill` / `region_area_mode` / `blend_mode` / `z_index` / `position` 等全部废弃字段。
+//! - 参数仍持久化至 `comfyui_multi_params`（全新 v2 schema，旧存档读取失败时自动回退默认）。
+
+use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::resolution::ratio_for_moss_aspect;
 use crate::workflow::BaseGenerationParams;
 
-pub const MIN_MASK_SIZE: f64 = 0.02;
+/// 画框最小归一化边长。
+pub const MIN_BOX_SIZE: f64 = 0.05;
+
+/// 多人画布最长边上限（对齐 SDXL 显存安全边界）。
+pub const MAX_CANVAS_SIDE: i64 = 2048;
+
+/// 默认内侧羽化像素（贴画布四边方向羽化始终强制为 0，杜绝四周暗边变成画框）。
+pub const DEFAULT_INNER_FEATHER: i64 = 48;
+
+/// 默认分区阶段结束时间步（实测 0.55 兼顾零串味与自然光影融合）。
+pub const DEFAULT_REGION_END: f64 = 0.55;
+
+/// 默认全局弱桥接权重（0.0 = 最纯净零串味 + 最快 ~17.5s；0.15–0.35 用于强拥抱/亲吻互动）。
+pub const DEFAULT_BRIDGE_STRENGTH: f64 = 0.0;
+
+/// 图层默认配色板。
 pub const PALETTE: [&str; 6] = [
-    "#e17055", "#74b9ff", "#d17e47", "#45b7d1", "#96ceb4", "#a29bfe",
+    "#e17055", "#60a5fa", "#f59e0b", "#34d399", "#a78bfa", "#f472b6",
 ];
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MultiCharacterMask {
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub character_id: String,
-    #[serde(default)]
-    pub x: f64,
-    #[serde(default)]
-    pub y: f64,
-    #[serde(default)]
-    pub width: f64,
-    #[serde(default)]
-    pub height: f64,
-    #[serde(default)]
-    pub feather: f64,
-    #[serde(default = "default_blend_mode", rename = "blend_mode")]
-    pub blend_mode: String,
-    #[serde(default)]
-    pub z_index: f64,
+/// 背景层默认颜色。
+pub const BG_COLOR: &str = "#64748b";
+/// 道具层默认颜色。
+pub const OBJECT_COLOR: &str = "#f59e0b";
+
+/// 内置构图模板 JSON（与 `data/multi_layout_presets.json` 同一份文件，缺失或损坏时回退）。
+pub const DEFAULT_MULTI_LAYOUT_PRESETS_JSON: &str =
+    include_str!("../../../data/multi_layout_presets.json");
+
+/* ------------------------------------------------------------------ *
+ * 图层类型与 8 向缩放手柄（对齐 MOSS 画框编辑器）
+ * ------------------------------------------------------------------ */
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RegionKind {
+    Background,
+    #[default]
+    Character,
+    Object,
 }
 
-fn default_blend_mode() -> String {
-    "normal".to_owned()
-}
+impl RegionKind {
+    pub const ALL: [RegionKind; 3] = [
+        RegionKind::Background,
+        RegionKind::Character,
+        RegionKind::Object,
+    ];
 
-impl Default for MultiCharacterMask {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            character_id: String::new(),
-            x: 0.0,
-            y: 0.125,
-            width: 0.46875,
-            height: 0.6875,
-            feather: 0.0,
-            blend_mode: default_blend_mode(),
-            z_index: 0.0,
+    pub fn label_zh(self) -> &'static str {
+        match self {
+            RegionKind::Background => "背景",
+            RegionKind::Character => "角色",
+            RegionKind::Object => "道具",
+        }
+    }
+
+    /// 渲染/合成顺序：背景 → 角色 → 道具。
+    pub fn order(self) -> u8 {
+        match self {
+            RegionKind::Background => 0,
+            RegionKind::Character => 1,
+            RegionKind::Object => 2,
         }
     }
 }
 
-pub const DEFAULT_MULTI_LAYOUT_PRESETS_JSON: &str =
-    include_str!("../../../data/multi_layout_presets.json");
-
-pub const LAYER_KIND_BACKGROUND: &str = "background";
-pub const LAYER_KIND_CHARACTER: &str = "character";
-pub const LAYER_KIND_OBJECT: &str = "object";
-pub const REGION_AREA_DEFAULT: &str = "default";
-pub const REGION_AREA_MASK_BOUNDS: &str = "mask bounds";
-
-fn default_layer_kind() -> String {
-    LAYER_KIND_CHARACTER.to_owned()
+/// 8 向缩放手柄 + 整体平移。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoxHandle {
+    Move,
+    N,
+    S,
+    E,
+    W,
+    Nw,
+    Ne,
+    Sw,
+    Se,
 }
 
-fn default_region_area_mode() -> String {
-    REGION_AREA_DEFAULT.to_owned()
+/* ------------------------------------------------------------------ *
+ * 归一化 bbox `[y1, x1, y2, x2]` 工具函数
+ * ------------------------------------------------------------------ */
+
+fn round3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
 }
 
-fn default_global_phase_end() -> f64 {
-    0.12
+pub fn clamp_bbox(raw: [f64; 4]) -> [f64; 4] {
+    let mut y1 = if raw[0].is_finite() { raw[0] } else { 0.0 };
+    let mut x1 = if raw[1].is_finite() { raw[1] } else { 0.0 };
+    let mut y2 = if raw[2].is_finite() { raw[2] } else { 1.0 };
+    let mut x2 = if raw[3].is_finite() { raw[3] } else { 1.0 };
+    y1 = y1.clamp(0.0, 1.0);
+    x1 = x1.clamp(0.0, 1.0);
+    y2 = y2.clamp(0.0, 1.0);
+    x2 = x2.clamp(0.0, 1.0);
+    if y1 > y2 {
+        std::mem::swap(&mut y1, &mut y2);
+    }
+    if x1 > x2 {
+        std::mem::swap(&mut x1, &mut x2);
+    }
+    if y2 - y1 < MIN_BOX_SIZE {
+        if y1 + MIN_BOX_SIZE <= 1.0 {
+            y2 = y1 + MIN_BOX_SIZE;
+        } else {
+            y1 = (1.0 - MIN_BOX_SIZE).max(0.0);
+            y2 = 1.0;
+        }
+    }
+    if x2 - x1 < MIN_BOX_SIZE {
+        if x1 + MIN_BOX_SIZE <= 1.0 {
+            x2 = x1 + MIN_BOX_SIZE;
+        } else {
+            x1 = (1.0 - MIN_BOX_SIZE).max(0.0);
+            x2 = 1.0;
+        }
+    }
+    [round3(y1), round3(x1), round3(y2), round3(x2)]
 }
 
-fn default_global_tail_strength() -> f64 {
-    0.25
+pub fn is_full_canvas_bbox(bbox: [f64; 4]) -> bool {
+    bbox[0] <= 0.002 && bbox[1] <= 0.002 && bbox[2] >= 0.998 && bbox[3] >= 0.998
 }
 
-pub const FUSION_MODE_FAST_MASK: &str = "fast_mask";
-pub const FUSION_MODE_COUPLE: &str = "couple";
-pub const FUSION_MODE_DIRECT: &str = "direct";
-
-fn default_region_stage_end() -> f64 {
-    0.50
+pub fn center_bbox(bbox: [f64; 4]) -> [f64; 4] {
+    let b = clamp_bbox(bbox);
+    let h = b[2] - b[0];
+    let w = b[3] - b[1];
+    let y1 = (1.0 - h) * 0.5;
+    let x1 = (1.0 - w) * 0.5;
+    clamp_bbox([y1, x1, y1 + h, x1 + w])
 }
 
-fn default_region_global_strength() -> f64 {
-    0.50
+pub fn bbox_area(bbox: [f64; 4]) -> f64 {
+    ((bbox[2] - bbox[0]).max(0.0)) * ((bbox[3] - bbox[1]).max(0.0))
 }
 
-pub fn normalize_fusion_mode(raw: &str) -> &'static str {
-    match raw.trim() {
-        FUSION_MODE_COUPLE => FUSION_MODE_COUPLE,
-        FUSION_MODE_DIRECT => FUSION_MODE_DIRECT,
-        _ => FUSION_MODE_FAST_MASK,
+pub fn bbox_overlap_ratio(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let iy1 = a[0].max(b[0]);
+    let ix1 = a[1].max(b[1]);
+    let iy2 = a[2].min(b[2]);
+    let ix2 = a[3].min(b[3]);
+    let inter = (iy2 - iy1).max(0.0) * (ix2 - ix1).max(0.0);
+    let denom = bbox_area(a).min(bbox_area(b));
+    if denom <= 1e-6 {
+        0.0
+    } else {
+        inter / denom
     }
 }
 
-pub fn normalize_layer_kind(raw: &str) -> &'static str {
-    match raw.trim() {
-        LAYER_KIND_BACKGROUND => LAYER_KIND_BACKGROUND,
-        LAYER_KIND_OBJECT => LAYER_KIND_OBJECT,
-        _ => LAYER_KIND_CHARACTER,
-    }
+/// 根据拖拽起始 bbox、手柄方向与归一化位移 `(dx, dy)` 计算新 bbox。
+pub fn apply_bbox_drag(orig: [f64; 4], handle: BoxHandle, dx: f64, dy: f64) -> [f64; 4] {
+    let [y1, x1, y2, x2] = clamp_bbox(orig);
+    let next = match handle {
+        BoxHandle::Move => {
+            let bh = (y2 - y1).clamp(MIN_BOX_SIZE, 1.0);
+            let bw = (x2 - x1).clamp(MIN_BOX_SIZE, 1.0);
+            let ny1 = (y1 + dy).clamp(0.0, 1.0 - bh);
+            let nx1 = (x1 + dx).clamp(0.0, 1.0 - bw);
+            [ny1, nx1, ny1 + bh, nx1 + bw]
+        }
+        BoxHandle::N => [(y1 + dy).clamp(0.0, y2 - MIN_BOX_SIZE), x1, y2, x2],
+        BoxHandle::S => [y1, x1, (y2 + dy).clamp(y1 + MIN_BOX_SIZE, 1.0), x2],
+        BoxHandle::W => [y1, (x1 + dx).clamp(0.0, x2 - MIN_BOX_SIZE), y2, x2],
+        BoxHandle::E => [y1, x1, y2, (x2 + dx).clamp(x1 + MIN_BOX_SIZE, 1.0)],
+        BoxHandle::Nw => [
+            (y1 + dy).clamp(0.0, y2 - MIN_BOX_SIZE),
+            (x1 + dx).clamp(0.0, x2 - MIN_BOX_SIZE),
+            y2,
+            x2,
+        ],
+        BoxHandle::Ne => [
+            (y1 + dy).clamp(0.0, y2 - MIN_BOX_SIZE),
+            x1,
+            y2,
+            (x2 + dx).clamp(x1 + MIN_BOX_SIZE, 1.0),
+        ],
+        BoxHandle::Sw => [
+            y1,
+            (x1 + dx).clamp(0.0, x2 - MIN_BOX_SIZE),
+            (y2 + dy).clamp(y1 + MIN_BOX_SIZE, 1.0),
+            x2,
+        ],
+        BoxHandle::Se => [
+            y1,
+            x1,
+            (y2 + dy).clamp(y1 + MIN_BOX_SIZE, 1.0),
+            (x2 + dx).clamp(x1 + MIN_BOX_SIZE, 1.0),
+        ],
+    };
+    clamp_bbox(next)
 }
 
-pub fn normalize_region_area_mode(raw: &str) -> &'static str {
-    match raw.trim() {
-        "mask_bounds" | REGION_AREA_MASK_BOUNDS => REGION_AREA_MASK_BOUNDS,
-        _ => REGION_AREA_DEFAULT,
-    }
-}
-
-pub fn layer_kind_label(kind: &str) -> &'static str {
-    match normalize_layer_kind(kind) {
-        LAYER_KIND_BACKGROUND => "背景",
-        LAYER_KIND_OBJECT => "道具",
-        _ => "角色",
-    }
-}
-
-pub fn layer_kind_order(kind: &str) -> u8 {
-    match normalize_layer_kind(kind) {
-        LAYER_KIND_BACKGROUND => 0,
-        LAYER_KIND_CHARACTER => 1,
-        LAYER_KIND_OBJECT => 2,
-        _ => 1,
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MultiCharacter {
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default = "default_layer_kind")]
-    pub kind: String,
-    #[serde(default)]
-    pub prompt: String,
-    #[serde(default = "default_weight")]
-    pub weight: f64,
-    #[serde(default)]
-    pub color: String,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    #[serde(default)]
-    pub position: f64,
-    #[serde(default)]
-    pub mask: MultiCharacterMask,
-    #[serde(default = "default_syntax_type", rename = "syntax_type")]
-    pub syntax_type: String,
-    #[serde(default = "default_true", rename = "use_mask_syntax")]
-    pub use_mask_syntax: bool,
-    #[serde(default, rename = "use_fill")]
-    pub use_fill: bool,
-    #[serde(default)]
-    pub feather: f64,
-}
+/* ------------------------------------------------------------------ *
+ * 核心数据结构
+ * ------------------------------------------------------------------ */
 
 fn default_weight() -> f64 {
     1.0
+}
+
+fn default_feather() -> i64 {
+    DEFAULT_INNER_FEATHER
 }
 
 fn default_true() -> bool {
     true
 }
 
-fn default_syntax_type() -> String {
-    "COUPLE".to_owned()
+fn default_region_end() -> f64 {
+    DEFAULT_REGION_END
+}
+
+fn default_bridge_strength() -> f64 {
+    DEFAULT_BRIDGE_STRENGTH
+}
+
+fn default_canvas_width() -> i64 {
+    1152
+}
+
+fn default_canvas_height() -> i64 {
+    864
+}
+
+fn default_color() -> String {
+    PALETTE[0].to_owned()
+}
+
+pub fn palette_color(index: usize) -> &'static str {
+    PALETTE[index % PALETTE.len()]
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiRegion {
+    pub id: String,
+    #[serde(default)]
+    pub kind: RegionKind,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub prompt: String,
+    /// 归一化 `[y1, x1, y2, x2]`（0.0..=1.0）。
+    pub bbox: [f64; 4],
+    #[serde(default = "default_weight")]
+    pub weight: f64,
+    /// 内侧羽化像素（贴画布边缘方向始终自动归零）。
+    #[serde(default = "default_feather")]
+    pub feather: i64,
+    #[serde(default = "default_color")]
+    pub color: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl MultiRegion {
+    pub fn new(id: impl Into<String>, kind: RegionKind, index: usize) -> Self {
+        let (name, color, bbox, weight, feather) = match kind {
+            RegionKind::Background => (
+                "局部背景".to_owned(),
+                BG_COLOR.to_owned(),
+                [0.0, 0.0, 0.55, 1.0],
+                0.9,
+                DEFAULT_INNER_FEATHER,
+            ),
+            RegionKind::Object => (
+                format!("道具 {}", index + 1),
+                OBJECT_COLOR.to_owned(),
+                [0.62, 0.34, 0.96, 0.66],
+                0.9,
+                36,
+            ),
+            RegionKind::Character => (
+                format!("角色 {}", index + 1),
+                palette_color(index).to_owned(),
+                [0.0, 0.0, 1.0, 0.5],
+                1.0,
+                DEFAULT_INNER_FEATHER,
+            ),
+        };
+        Self {
+            id: id.into(),
+            kind,
+            name,
+            prompt: String::new(),
+            bbox,
+            weight,
+            feather,
+            color,
+            enabled: true,
+        }
+    }
+
+    pub fn normalize(&mut self) {
+        self.bbox = clamp_bbox(self.bbox);
+        self.weight = if self.weight.is_finite() {
+            (self.weight.clamp(0.0, 2.0) * 100.0).round() / 100.0
+        } else {
+            1.0
+        };
+        self.feather = self.feather.clamp(0, 128);
+        if self.color.trim().is_empty() {
+            self.color = match self.kind {
+                RegionKind::Background => BG_COLOR.to_owned(),
+                RegionKind::Object => OBJECT_COLOR.to_owned(),
+                RegionKind::Character => PALETTE[0].to_owned(),
+            };
+        }
+    }
+}
+
+/// SDXL 两阶段分区调度参数（简洁 3 项，告别旧版 8 个晦涩滑块）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiSchedule {
+    /// 前段分区锁位结束比例（0.20..=0.90，默认 0.55）。后段仅用全局词润色光影，不混拼角色特征防串味。
+    #[serde(default = "default_region_end")]
+    pub region_end: f64,
+    /// 前段全局弱桥接强度（0.0..=0.60，默认 0.0 最纯净最快 ~17.5s；亲吻/拥抱可调 0.15–0.30）。
+    #[serde(default = "default_bridge_strength")]
+    pub bridge_strength: f64,
+    /// 是否将靠近画布边缘（12% 内）的分区框自动吸附到画布边界并关闭外边缘羽化（防木头画框）。
+    #[serde(default = "default_true")]
+    pub auto_full_bleed: bool,
+    /// 全局互补背景描述（自动填充未覆盖像素，不与角色层双倍权重争夺）。
+    #[serde(default)]
+    pub background_prompt: String,
+}
+
+impl Default for MultiSchedule {
+    fn default() -> Self {
+        Self {
+            region_end: DEFAULT_REGION_END,
+            bridge_strength: DEFAULT_BRIDGE_STRENGTH,
+            auto_full_bleed: true,
+            background_prompt: String::new(),
+        }
+    }
+}
+
+impl MultiSchedule {
+    pub fn normalize(&mut self) {
+        self.region_end = if self.region_end.is_finite() {
+            (self.region_end.clamp(0.20, 0.90) * 100.0).round() / 100.0
+        } else {
+            DEFAULT_REGION_END
+        };
+        self.bridge_strength = if self.bridge_strength.is_finite() {
+            (self.bridge_strength.clamp(0.0, 0.60) * 100.0).round() / 100.0
+        } else {
+            DEFAULT_BRIDGE_STRENGTH
+        };
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -180,49 +379,22 @@ fn default_syntax_type() -> String {
 pub struct MultiGenerationParams {
     #[serde(flatten)]
     pub base: BaseGenerationParams,
-    /// 画风 / LoRA 触发词前缀（独立保存，切换构图模板时不会被覆盖，自动拼在全局提示词最前）。
+    /// 画风 / LoRA 触发词前缀（独立保存，切换构图模板不会被覆盖）。
     #[serde(default)]
     pub style_prefix: String,
+    /// 共享场景、人数、互动与光影描述（类似 MOSS `summary.caption`）。
     #[serde(default)]
-    pub global_prompt: String,
-    #[serde(default = "default_syntax_mode")]
-    pub syntax_mode: String,
-    #[serde(default = "default_fusion_mode")]
-    pub fusion_mode: String,
+    pub summary: String,
+    /// 分区调度与互补背景配置。
     #[serde(default)]
-    pub use_fill: bool,
-    #[serde(default = "default_region_area_mode")]
-    pub region_area_mode: String,
-    /// 前段全局构图协同占比（0.0–0.5）：0.0 表示全程分区；0.10–0.20 先统一姿势/互动再锁角色特征。
-    #[serde(default = "default_global_phase_end")]
-    pub global_phase_end: f64,
-    /// 后段分区阶段保留的全局背景权重（0.0–1.0）：压低到 0.2–0.3 可防止全局/背景压过角色框。
-    #[serde(default = "default_global_tail_strength")]
-    pub global_tail_strength: f64,
-    /// `fast_mask` 模式下分区锁位阶段占比（0.15–0.80）：越高越防串色，越低越自然融图。
-    #[serde(default = "default_region_stage_end")]
-    pub region_stage_end: f64,
-    /// `fast_mask` 模式下分区阶段内全局提示词的叠加权重（0.0–1.0）：避免 1.0+1.0+1.0 三重叠加冲淡画风与对比度。
-    #[serde(default = "default_region_global_strength")]
-    pub region_global_strength: f64,
-    #[serde(default = "default_canvas_size")]
+    pub schedule: MultiSchedule,
+    /// 分层画框列表（角色 / 道具 / 局部背景）。
+    #[serde(default)]
+    pub regions: Vec<MultiRegion>,
+    #[serde(default = "default_canvas_width")]
     pub canvas_width: i64,
-    #[serde(default = "default_canvas_size")]
+    #[serde(default = "default_canvas_height")]
     pub canvas_height: i64,
-    #[serde(default)]
-    pub characters: Vec<MultiCharacter>,
-}
-
-fn default_syntax_mode() -> String {
-    "attention_couple".to_owned()
-}
-
-fn default_fusion_mode() -> String {
-    FUSION_MODE_FAST_MASK.to_owned()
-}
-
-fn default_canvas_size() -> i64 {
-    1024
 }
 
 impl Default for MultiGenerationParams {
@@ -232,604 +404,497 @@ impl Default for MultiGenerationParams {
 }
 
 pub fn default_multi_params() -> MultiGenerationParams {
-    let base = BaseGenerationParams {
-        width: 1024,
-        height: 1536,
-        steps: 25,
-        cfg: 5.0,
-        scheduler: "karras".to_owned(),
+    let mut base = BaseGenerationParams {
+        width: 1152,
+        height: 864,
+        steps: 24,
+        cfg: 5.5,
+        sampler_name: "euler_ancestral".to_owned(),
+        scheduler: "simple".to_owned(),
+        negative_prompt: "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, extra fingers, missing fingers, extra arms, extra person, multiple views, split screen, comic panel, border, frame, text, watermark, signature".to_owned(),
         filename_prefix: "多人/%date:yyyy-MM-dd%/ComfyUI".to_owned(),
-        ..BaseGenerationParams::default()
+        ..Default::default()
     };
-    MultiGenerationParams {
+    base.ensure_resolution();
+    let (cw, ch) = base.resolved_size();
+
+    let mut params = MultiGenerationParams {
         base,
-        style_prefix: String::new(),
-        global_prompt: String::new(),
-        syntax_mode: default_syntax_mode(),
-        fusion_mode: default_fusion_mode(),
-        use_fill: false,
-        region_area_mode: default_region_area_mode(),
-        global_phase_end: default_global_phase_end(),
-        global_tail_strength: default_global_tail_strength(),
-        region_stage_end: default_region_stage_end(),
-        region_global_strength: default_region_global_strength(),
-        canvas_width: 1024,
-        canvas_height: 1024,
-        characters: template_characters(),
-    }
-}
-
-struct TemplateEntry {
-    id: &'static str,
-    name: &'static str,
-    color: &'static str,
-    enabled: bool,
-    position: usize,
-    mask_id: &'static str,
-    x: f64,
-    z_index: f64,
-    feather: f64,
-}
-
-const TEMPLATE: [TemplateEntry; 8] = [
-    TemplateEntry {
-        id: "character_1774369729665_15b7clafb",
-        name: "本体",
-        color: "#e17055",
-        enabled: false,
-        position: 0,
-        mask_id: "mask_1774369729665_hhxxmlkl2",
-        x: 0.0,
-        z_index: 0.0,
-        feather: 5.0,
-    },
-    TemplateEntry {
-        id: "character_1774369753359_6uzqhuqz5",
-        name: "椎名真昼",
-        color: "#74b9ff",
-        enabled: false,
-        position: 1,
-        mask_id: "mask_1774369753359_ls6sft588",
-        x: 0.53125,
-        z_index: 1.0,
-        feather: 0.0,
-    },
-    TemplateEntry {
-        id: "character_1775732276059_z9ba00czq",
-        name: "林翩翩",
-        color: "#d17e47",
-        enabled: true,
-        position: 2,
-        mask_id: "mask_1775732276059_1ato5ph1k",
-        x: 0.0,
-        z_index: 2.0,
-        feather: 0.0,
-    },
-    TemplateEntry {
-        id: "character_1775308828234_szbq6ijz1",
-        name: "男1",
-        color: "#45b7d1",
-        enabled: false,
-        position: 3,
-        mask_id: "mask_1775308828234_3xopifi9a",
-        x: 0.53125,
-        z_index: 2.0,
-        feather: 0.0,
-    },
-    TemplateEntry {
-        id: "character_1775311925164_xw21lnhv9",
-        name: "男2",
-        color: "#45b7d1",
-        enabled: false,
-        position: 4,
-        mask_id: "mask_1775311925164_1qpp2utaz",
-        x: 0.53125,
-        z_index: 2.0,
-        feather: 0.0,
-    },
-    TemplateEntry {
-        id: "character_1775973816467_g3v9lhvov",
-        name: "达妮娅",
-        color: "#45b7d1",
-        enabled: true,
-        position: 5,
-        mask_id: "mask_1775973816467_1jnjhiask",
-        x: 0.53125,
-        z_index: 1.0,
-        feather: 0.0,
-    },
-    TemplateEntry {
-        id: "character_1776425058117_zy3qu5fpd",
-        name: "古月娜",
-        color: "#365610",
-        enabled: false,
-        position: 6,
-        mask_id: "mask_1776425058117_5ryxqlsnj",
-        x: 0.0,
-        z_index: 0.0,
-        feather: 0.0,
-    },
-    TemplateEntry {
-        id: "character_1776425068498_schc3b7fn",
-        name: "白秀秀",
-        color: "#96ceb4",
-        enabled: false,
-        position: 7,
-        mask_id: "mask_1776425068498_dsvamx3ia",
-        x: 0.53125,
-        z_index: 2.0,
-        feather: 0.0,
-    },
-];
-
-/// 对齐 `data/multiTemplate.ts` 的 `originalMultiCharacterConfig.characters`（8 个模板角色）。
-pub fn template_characters() -> Vec<MultiCharacter> {
-    TEMPLATE
-        .iter()
-        .map(|entry| MultiCharacter {
-            id: entry.id.to_owned(),
-            name: entry.name.to_owned(),
-            kind: default_layer_kind(),
-            prompt: String::new(),
-            weight: 1.0,
-            color: entry.color.to_owned(),
-            enabled: entry.enabled,
-            position: entry.position as f64,
-            mask: MultiCharacterMask {
-                id: entry.mask_id.to_owned(),
-                character_id: entry.id.to_owned(),
-                x: entry.x,
-                y: 0.125,
-                width: 0.46875,
-                height: 0.6875,
-                feather: 0.0,
-                blend_mode: "normal".to_owned(),
-                z_index: entry.z_index,
-            },
-            syntax_type: "COUPLE".to_owned(),
-            use_mask_syntax: true,
-            use_fill: false,
-            feather: entry.feather,
-        })
-        .collect()
-}
-
-fn now_millis() -> i64 {
-    (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
-}
-
-fn unique_suffix() -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = time::OffsetDateTime::now_utc().unix_timestamp_nanos() as u64;
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let mixed = nanos ^ count.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    format!("{:08x}", (mixed & 0xFFFF_FFFF) as u32)
-}
-
-pub fn palette_color(index: usize) -> &'static str {
-    PALETTE[index % PALETTE.len()]
-}
-
-fn default_character(position: usize) -> MultiCharacter {
-    let id = format!("character_{}_{}", now_millis(), unique_suffix());
-    let mask_id = format!("mask_{}_{}", now_millis(), unique_suffix());
-    MultiCharacter {
-        id: id.clone(),
-        name: format!("角色 {}", position + 1),
-        kind: default_layer_kind(),
-        prompt: String::new(),
-        weight: 1.0,
-        color: palette_color(position).to_owned(),
-        enabled: true,
-        position: position as f64,
-        mask: MultiCharacterMask {
-            id: mask_id,
-            character_id: id,
-            x: if position.is_multiple_of(2) {
-                0.0
-            } else {
-                0.53125
-            },
-            y: 0.125,
-            width: 0.46875,
-            height: 0.6875,
-            feather: 0.0,
-            blend_mode: "normal".to_owned(),
-            z_index: position as f64,
+        style_prefix: "masterpiece, best quality, amazing quality, crisp lighting, rich contrast"
+            .to_owned(),
+        summary: "2girls, yuri, sitting in cafe by sunlit window, warm sunset bokeh, upper body"
+            .to_owned(),
+        schedule: MultiSchedule {
+            background_prompt:
+                "cozy cafe interior, sunlit window, warm golden bokeh, wooden wall, soft curtains"
+                    .to_owned(),
+            ..Default::default()
         },
-        syntax_type: "COUPLE".to_owned(),
-        use_mask_syntax: true,
-        use_fill: false,
-        feather: 0.0,
-    }
-}
-
-pub fn create_character(position: usize, source: Option<&MultiCharacter>) -> MultiCharacter {
-    let id = format!("character_{}_{}", now_millis(), unique_suffix());
-    let mask_id = format!("mask_{}_{}", now_millis(), unique_suffix());
-    let mut character = source
-        .cloned()
-        .unwrap_or_else(|| default_character(position));
-    character.id = id.clone();
-    character.name = match source {
-        Some(src) => format!("{} 副本", src.name),
-        None => format!("角色 {}", position + 1),
+        regions: vec![
+            MultiRegion {
+                id: "reg-1".to_owned(),
+                kind: RegionKind::Character,
+                name: "左侧角色".to_owned(),
+                prompt: "1girl, crimson red hair, long wavy hair, amber eyes, white ruffled blouse, black ribbon, smiling, looking at viewer".to_owned(),
+                bbox: [0.0, 0.0, 1.0, 0.52],
+                weight: 1.0,
+                feather: DEFAULT_INNER_FEATHER,
+                color: PALETTE[0].to_owned(),
+                enabled: true,
+            },
+            MultiRegion {
+                id: "reg-2".to_owned(),
+                kind: RegionKind::Character,
+                name: "右侧角色".to_owned(),
+                prompt: "1girl, ice blue hair, short bob hair, emerald green eyes, navy sailor uniform, yellow scarf, shy blush, looking at viewer".to_owned(),
+                bbox: [0.0, 0.48, 1.0, 1.0],
+                weight: 1.0,
+                feather: DEFAULT_INNER_FEATHER,
+                color: PALETTE[1].to_owned(),
+                enabled: true,
+            },
+        ],
+        canvas_width: cw,
+        canvas_height: ch,
     };
-    character.position = position as f64;
-    character.color = match source {
-        Some(src) => src.color.clone(),
-        None => palette_color(position).to_owned(),
-    };
-    character.enabled = source.map(|src| src.enabled).unwrap_or(true);
-    character.mask.id = mask_id;
-    character.mask.character_id = id;
-    character.mask.z_index = position as f64;
-    character
-}
-
-pub fn normalize_characters(characters: Vec<MultiCharacter>) -> Vec<MultiCharacter> {
-    characters
-        .into_iter()
-        .enumerate()
-        .map(|(index, mut character)| {
-            character.position = index as f64;
-            character.mask.z_index = index as f64;
-            character
-        })
-        .collect()
-}
-
-pub fn add_character(characters: &[MultiCharacter]) -> Vec<MultiCharacter> {
-    add_layer(characters, LAYER_KIND_CHARACTER)
-}
-
-pub fn add_layer(characters: &[MultiCharacter], kind: &str) -> Vec<MultiCharacter> {
-    let kind = normalize_layer_kind(kind);
-    let mut next = characters.to_vec();
-    let mut item = create_character(characters.len(), None);
-    item.kind = kind.to_owned();
-    match kind {
-        LAYER_KIND_BACKGROUND => {
-            item.name = "背景".to_owned();
-            item.color = "#64748b".to_owned();
-            item.feather = 0.0;
-            item.mask.x = 0.0;
-            item.mask.y = 0.0;
-            item.mask.width = 1.0;
-            item.mask.height = 1.0;
-        }
-        LAYER_KIND_OBJECT => {
-            let count = characters
-                .iter()
-                .filter(|c| normalize_layer_kind(&c.kind) == LAYER_KIND_OBJECT)
-                .count();
-            item.name = format!("道具 {}", count + 1);
-            item.color = "#f59e0b".to_owned();
-            item.feather = 20.0;
-            item.mask.x = 0.30;
-            item.mask.y = 0.56;
-            item.mask.width = 0.40;
-            item.mask.height = 0.36;
-        }
-        _ => {
-            let count = characters
-                .iter()
-                .filter(|c| normalize_layer_kind(&c.kind) == LAYER_KIND_CHARACTER)
-                .count();
-            item.name = format!("角色 {}", count + 1);
-            item.feather = 20.0;
-        }
-    }
-    next.push(item);
-    normalize_characters(next)
-}
-
-pub fn set_full_canvas(mask: &mut MultiCharacterMask) {
-    mask.x = 0.0;
-    mask.y = 0.0;
-    mask.width = 1.0;
-    mask.height = 1.0;
-}
-
-pub fn duplicate_character(characters: &[MultiCharacter], index: usize) -> Vec<MultiCharacter> {
-    let Some(source) = characters.get(index) else {
-        return characters.to_vec();
-    };
-    let mut next = characters.to_vec();
-    next.push(create_character(characters.len(), Some(source)));
-    normalize_characters(next)
-}
-
-pub fn remove_character(characters: &[MultiCharacter], index: usize) -> Vec<MultiCharacter> {
-    let next: Vec<MultiCharacter> = characters
-        .iter()
-        .enumerate()
-        .filter(|(item_index, _)| *item_index != index)
-        .map(|(_, character)| character.clone())
-        .collect();
-    normalize_characters(next)
-}
-
-pub fn enabled_canvas_characters(characters: &[MultiCharacter]) -> Vec<&MultiCharacter> {
-    characters.iter().filter(|c| c.enabled).collect()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MaskHandle {
-    Nw,
-    Ne,
-    Sw,
-    Se,
-}
-
-impl MaskHandle {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MaskHandle::Nw => "nw",
-            MaskHandle::Ne => "ne",
-            MaskHandle::Sw => "sw",
-            MaskHandle::Se => "se",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "nw" => Some(MaskHandle::Nw),
-            "ne" => Some(MaskHandle::Ne),
-            "sw" => Some(MaskHandle::Sw),
-            "se" => Some(MaskHandle::Se),
-            _ => None,
-        }
-    }
-
-    fn includes_e(self) -> bool {
-        matches!(self, MaskHandle::Ne | MaskHandle::Se)
-    }
-
-    fn includes_s(self) -> bool {
-        matches!(self, MaskHandle::Sw | MaskHandle::Se)
-    }
-
-    fn includes_w(self) -> bool {
-        matches!(self, MaskHandle::Nw | MaskHandle::Sw)
-    }
-
-    fn includes_n(self) -> bool {
-        matches!(self, MaskHandle::Nw | MaskHandle::Ne)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MaskRect {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-fn clamp(value: f64, min: f64, max: f64) -> f64 {
-    if value.is_finite() {
-        value.clamp(min, max)
-    } else {
-        min
-    }
-}
-
-pub fn clamp_mask_rect(mask: &MultiCharacterMask) -> MultiCharacterMask {
-    let width = clamp(mask.width, MIN_MASK_SIZE, 1.0);
-    let height = clamp(mask.height, MIN_MASK_SIZE, 1.0);
-    let mut next = mask.clone();
-    next.width = width;
-    next.height = height;
-    next.x = clamp(mask.x, 0.0, 1.0 - width);
-    next.y = clamp(mask.y, 0.0, 1.0 - height);
-    next
-}
-
-pub fn move_mask_rect(mask: &MultiCharacterMask, delta_x: f64, delta_y: f64) -> MultiCharacterMask {
-    let mut next = mask.clone();
-    next.x = mask.x + delta_x;
-    next.y = mask.y + delta_y;
-    clamp_mask_rect(&next)
-}
-
-pub fn resize_mask_rect(
-    mask: &MultiCharacterMask,
-    handle: MaskHandle,
-    delta_x: f64,
-    delta_y: f64,
-) -> MultiCharacterMask {
-    let mut next = mask.clone();
-    if handle.includes_e() {
-        next.width = mask.width + delta_x;
-    }
-    if handle.includes_s() {
-        next.height = mask.height + delta_y;
-    }
-    if handle.includes_w() {
-        next.x = mask.x + delta_x;
-        next.width = mask.width - delta_x;
-    }
-    if handle.includes_n() {
-        next.y = mask.y + delta_y;
-        next.height = mask.height - delta_y;
-    }
-    let clamped = clamp_resize_to_canvas(&next, mask);
-    let mut out = mask.clone();
-    out.x = clamped.x;
-    out.y = clamped.y;
-    out.width = clamped.width;
-    out.height = clamped.height;
-    out
-}
-
-fn clamp_resize_to_canvas(next: &MultiCharacterMask, previous: &MultiCharacterMask) -> MaskRect {
-    let mut x = clamp(next.x, 0.0, 1.0 - MIN_MASK_SIZE);
-    let mut y = clamp(next.y, 0.0, 1.0 - MIN_MASK_SIZE);
-    let mut width = next.width;
-    let mut height = next.height;
-
-    if width < MIN_MASK_SIZE {
-        if next.x != previous.x {
-            x = previous.x + previous.width - MIN_MASK_SIZE;
-        }
-        width = MIN_MASK_SIZE;
-    }
-    if height < MIN_MASK_SIZE {
-        if next.y != previous.y {
-            y = previous.y + previous.height - MIN_MASK_SIZE;
-        }
-        height = MIN_MASK_SIZE;
-    }
-
-    width = clamp(width, MIN_MASK_SIZE, 1.0 - x);
-    height = clamp(height, MIN_MASK_SIZE, 1.0 - y);
-    MaskRect {
-        x,
-        y,
-        width,
-        height,
-    }
-}
-
-pub fn get_intersection(a: &MultiCharacterMask, b: &MultiCharacterMask) -> Option<MaskRect> {
-    let x = a.x.max(b.x);
-    let y = a.y.max(b.y);
-    let x2 = (a.x + a.width).min(b.x + b.width);
-    let y2 = (a.y + a.height).min(b.y + b.height);
-    let width = x2 - x;
-    let height = y2 - y;
-    if width > 0.0 && height > 0.0 {
-        Some(MaskRect {
-            x,
-            y,
-            width,
-            height,
-        })
-    } else {
-        None
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct OverlapRegion {
-    pub a: String,
-    pub b: String,
-    pub rect: MaskRect,
-}
-
-pub fn find_overlap_regions(characters: &[MultiCharacter]) -> Vec<OverlapRegion> {
-    let visible: Vec<&MultiCharacter> = enabled_canvas_characters(characters)
-        .into_iter()
-        .filter(|c| normalize_layer_kind(&c.kind) == LAYER_KIND_CHARACTER)
-        .collect();
-    let mut overlaps = Vec::new();
-    for i in 0..visible.len() {
-        for j in (i + 1)..visible.len() {
-            if let Some(rect) = get_intersection(&visible[i].mask, &visible[j].mask) {
-                overlaps.push(OverlapRegion {
-                    a: visible[i].id.clone(),
-                    b: visible[j].id.clone(),
-                    rect,
-                });
-            }
-        }
-    }
-    overlaps
-}
-
-pub fn auto_balance_weights(characters: &[MultiCharacter]) -> Vec<MultiCharacter> {
-    let visible: Vec<&MultiCharacter> = enabled_canvas_characters(characters)
-        .into_iter()
-        .filter(|c| normalize_layer_kind(&c.kind) == LAYER_KIND_CHARACTER)
-        .collect();
-    if visible.len() < 2 {
-        return characters.to_vec();
-    }
-    let mut overlap_areas: Vec<(String, f64)> = visible
-        .iter()
-        .map(|character| (character.id.clone(), 0.0))
-        .collect();
-    for i in 0..visible.len() {
-        for j in (i + 1)..visible.len() {
-            if let Some(rect) = get_intersection(&visible[i].mask, &visible[j].mask) {
-                let area = rect.width * rect.height;
-                for id in [&visible[i].id, &visible[j].id] {
-                    if let Some(entry) = overlap_areas.iter_mut().find(|(key, _)| key == id) {
-                        entry.1 += area;
-                    }
-                }
-            }
-        }
-    }
-    characters
-        .iter()
-        .map(|character| {
-            if !character.enabled {
-                return character.clone();
-            }
-            let overlap_area = overlap_areas
-                .iter()
-                .find(|(id, _)| id == &character.id)
-                .map(|(_, area)| *area)
-                .unwrap_or(0.0);
-            let self_area = character.mask.width * character.mask.height;
-            let overlap_ratio = if self_area > 0.0 {
-                overlap_area / self_area
-            } else {
-                0.0
-            };
-            if overlap_ratio > 0.1 {
-                let new_weight =
-                    (0.5_f64).max(character.weight * (1.0 - (overlap_ratio * 0.5).min(0.3)));
-                let mut next = character.clone();
-                next.weight = (new_weight * 100.0).round() / 100.0;
-                next
-            } else {
-                character.clone()
-            }
-        })
-        .collect()
-}
-
-pub fn round_canvas_mask(mask: &MultiCharacterMask) -> MultiCharacterMask {
-    let round = |value: f64| (value * 10000.0).round() / 10000.0;
-    let mut next = mask.clone();
-    next.x = round(mask.x);
-    next.y = round(mask.y);
-    next.width = round(mask.width);
-    next.height = round(mask.height);
-    next
+    params.sync_resolution_canvas();
+    params
 }
 
 impl MultiGenerationParams {
-    /// 同步 ResolutionSelector 参数，并把派生尺寸写入多人画布宽高。
-    /// `MultiCharacterEditorNode` 画布上限 2048，超出时降低百万像素直到最长边不超限。
     pub fn ensure_resolution(&mut self) {
         self.base.ensure_resolution();
         self.sync_resolution_canvas();
     }
 
-    /// 仅同步已有 ResolutionSelector 参数与多人画布（不把旧字面量宽高迁移成 resolution）。
     pub fn sync_resolution_canvas(&mut self) {
         if let Some(resolution) = self.base.resolution.clone() {
-            self.base.resolution = Some(resolution.clamped_to_max_side(2048));
+            self.base.resolution = Some(resolution.clamped_to_max_side(MAX_CANVAS_SIDE));
             self.base.sync_resolution_size();
         }
         let (width, height) = self.base.resolved_size();
-        self.canvas_width = width;
-        self.canvas_height = height;
+        self.canvas_width = width.clamp(64, MAX_CANVAS_SIDE);
+        self.canvas_height = height.clamp(64, MAX_CANVAS_SIDE);
+    }
+
+    pub fn normalize(&mut self) {
+        self.schedule.normalize();
+        for region in &mut self.regions {
+            region.normalize();
+        }
+        self.ensure_resolution();
+    }
+
+    fn next_id(&self) -> String {
+        let mut n = self.regions.len() + 1;
+        loop {
+            let candidate = format!("reg-{n}");
+            if !self.regions.iter().any(|r| r.id == candidate) {
+                return candidate;
+            }
+            n += 1;
+        }
+    }
+
+    pub fn add_region(&mut self, kind: RegionKind) -> String {
+        let same_kind = self.regions.iter().filter(|r| r.kind == kind).count();
+        let id = self.next_id();
+        let mut region = MultiRegion::new(id.clone(), kind, same_kind);
+        if kind == RegionKind::Character {
+            let offset = (same_kind % 3) as f64 * 0.16;
+            region.bbox = clamp_bbox([0.0, offset, 1.0, (offset + 0.48).min(1.0)]);
+        }
+        self.regions.push(region);
+        id
+    }
+
+    pub fn duplicate_region(&mut self, index: usize) -> Option<String> {
+        let mut copy = self.regions.get(index)?.clone();
+        copy.id = self.next_id();
+        copy.name = format!("{} 副本", copy.name);
+        let shift = 0.04;
+        copy.bbox = clamp_bbox([
+            (copy.bbox[0] + shift).min(0.95),
+            (copy.bbox[1] + shift).min(0.95),
+            (copy.bbox[2] + shift).min(1.0),
+            (copy.bbox[3] + shift).min(1.0),
+        ]);
+        let id = copy.id.clone();
+        self.regions.insert(index + 1, copy);
+        Some(id)
+    }
+
+    pub fn remove_region(&mut self, index: usize) {
+        if index < self.regions.len() {
+            self.regions.remove(index);
+        }
+    }
+
+    /// 一键将 `count` 位角色横向均分铺满画布（保留道具与局部背景）。
+    pub fn distribute_characters_even(&mut self, count: usize) {
+        let count = count.clamp(1, 6);
+        let mut others: Vec<MultiRegion> = self
+            .regions
+            .iter()
+            .filter(|r| r.kind != RegionKind::Character)
+            .cloned()
+            .collect();
+        let mut chars: Vec<MultiRegion> = self
+            .regions
+            .iter()
+            .filter(|r| r.kind == RegionKind::Character)
+            .cloned()
+            .collect();
+        while chars.len() < count {
+            let idx = chars.len();
+            let mut ch = MultiRegion::new(self.next_id(), RegionKind::Character, idx);
+            // 避免和已有的 `chars` 中 id 撞车
+            while chars.iter().any(|c| c.id == ch.id) {
+                ch.id = format!("{}-{}", ch.id, idx + 1);
+            }
+            chars.push(ch);
+        }
+        let step = 1.0 / count as f64;
+        let overlap = if count > 1 { 0.03 } else { 0.0 };
+        for (i, ch) in chars.iter_mut().enumerate() {
+            ch.enabled = i < count;
+            if i < count {
+                let x1 = (step * i as f64 - if i == 0 { 0.0 } else { overlap }).max(0.0);
+                let x2 =
+                    (step * (i + 1) as f64 + if i + 1 == count { 0.0 } else { overlap }).min(1.0);
+                ch.bbox = clamp_bbox([0.0, x1, 1.0, x2]);
+            }
+        }
+        others.extend(chars);
+        self.regions = others;
+    }
+
+    /// 角色框过度重叠提示（仅提醒，不阻塞生成）。
+    pub fn overlap_warnings(&self) -> Vec<String> {
+        let active: Vec<&MultiRegion> = self
+            .regions
+            .iter()
+            .filter(|r| r.enabled && r.kind == RegionKind::Character)
+            .collect();
+        let mut out = Vec::new();
+        for i in 0..active.len() {
+            for j in (i + 1)..active.len() {
+                let ratio = bbox_overlap_ratio(active[i].bbox, active[j].bbox);
+                if ratio >= 0.45 {
+                    out.push(format!(
+                        "「{}」与「{}」重叠 {:.0}%（拥抱/亲吻可接受；否则建议拉开或略降权重）",
+                        active[i].name,
+                        active[j].name,
+                        ratio * 100.0
+                    ));
+                }
+            }
+        }
+        out
     }
 }
 
 /* ------------------------------------------------------------------ *
- * 多人画框构图模板（data/multi_layout_presets.json，热重载）
+ * 提示词剥离与分区像素规划（与 workflow.rs 共用，保证所见即所得）
  * ------------------------------------------------------------------ */
 
-fn default_preset_feather() -> f64 {
-    20.0
+/// 剥离人数类标签（`2girls` / `3boys` / `multiple girls` 等），避免注入单个角色分区后生出多余人物。
+pub fn strip_count_tags(text: &str) -> String {
+    text.split(',')
+        .map(str::trim)
+        .filter(|part| {
+            if part.is_empty() {
+                return false;
+            }
+            let low = part.to_ascii_lowercase();
+            if matches!(
+                low.as_str(),
+                "multiple girls" | "multiple boys" | "group" | "group portrait" | "group photo"
+            ) {
+                return false;
+            }
+            let bytes = low.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i > 0 {
+                let rest = low[i..].trim();
+                if matches!(
+                    rest,
+                    "girl" | "girls" | "boy" | "boys" | "other" | "others" | "people"
+                ) {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
+
+/// 分区像素矩形与内侧羽化（贴画布外边方向羽化严格为 0）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegionMaskRect {
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+    pub feather_left: i64,
+    pub feather_right: i64,
+    pub feather_top: i64,
+    pub feather_bottom: i64,
+}
+
+/// 将归一化画框列表转换为像素 Mask 矩形：
+/// - `auto_full_bleed = true` 时，靠近画布四边（12% 内）自动贴边，消除四周暗边导致的木头画框；
+/// - 单排水平布局（常见并排双人/三人）自动按角色中心线留柔和重叠渐变，消除竖线接缝；
+/// - 外边缘羽化严格强制为 0。
+pub fn compute_region_mask_rects(
+    regions: &[&MultiRegion],
+    canvas_w: i64,
+    canvas_h: i64,
+    auto_full_bleed: bool,
+) -> Vec<RegionMaskRect> {
+    let cw = canvas_w.max(16);
+    let ch = canvas_h.max(16);
+    let cwf = cw as f64;
+    let chf = ch as f64;
+    if regions.is_empty() {
+        return Vec::new();
+    }
+    if regions.len() == 1 && auto_full_bleed && regions[0].kind == RegionKind::Character {
+        return vec![RegionMaskRect {
+            x: 0,
+            y: 0,
+            w: cw,
+            h: ch,
+            feather_left: 0,
+            feather_right: 0,
+            feather_top: 0,
+            feather_bottom: 0,
+        }];
+    }
+
+    // 仅对并排角色做中心线无缝切分，避免道具或局部背景打乱角色切分
+    let char_indices: Vec<usize> = regions
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.kind == RegionKind::Character)
+        .map(|(i, _)| i)
+        .collect();
+
+    let mut out: Vec<RegionMaskRect> = regions
+        .iter()
+        .map(|r| build_freeform_mask(r.bbox, r.feather, cw, ch, auto_full_bleed))
+        .collect();
+
+    if auto_full_bleed && char_indices.len() >= 2 {
+        let max_y1 = char_indices
+            .iter()
+            .map(|&i| regions[i].bbox[0])
+            .fold(0.0_f64, f64::max);
+        let min_y2 = char_indices
+            .iter()
+            .map(|&i| regions[i].bbox[2])
+            .fold(1.0_f64, f64::min);
+        let mut order = char_indices.clone();
+        order.sort_by(|&a, &b| {
+            let ca = (regions[a].bbox[1] + regions[a].bbox[3]) * 0.5;
+            let cb = (regions[b].bbox[1] + regions[b].bbox[3]) * 0.5;
+            ca.total_cmp(&cb)
+        });
+        let centers: Vec<f64> = order
+            .iter()
+            .map(|&i| (regions[i].bbox[1] + regions[i].bbox[3]) * 0.5)
+            .collect();
+        let min_gap = centers
+            .windows(2)
+            .map(|w| w[1] - w[0])
+            .fold(f64::INFINITY, f64::min);
+        // 仅在真正单排并排（纵向重叠≥25%且中心间距≥10%）时切分中心线，不强拉错位/上下构图
+        if (min_y2 - max_y1) >= 0.25 && min_gap >= 0.10 {
+            let n = order.len();
+            // 如果所有角色本来就接近全高，保持全高；否则保留各自纵向范围（仅贴近顶底时吸附）
+            let all_near_full_h = char_indices.iter().all(|&i| {
+                let b = regions[i].bbox;
+                b[0] <= 0.12 && b[2] >= 0.88
+            });
+            for pos in 0..n {
+                let idx = order[pos];
+                let r = regions[idx];
+                let b = clamp_bbox(r.bbox);
+                let left_bound = if pos == 0 {
+                    0.0
+                } else {
+                    (centers[pos - 1] + centers[pos]) * 0.5
+                };
+                let right_bound = if pos + 1 == n {
+                    1.0
+                } else {
+                    (centers[pos] + centers[pos + 1]) * 0.5
+                };
+                let ov_l = if pos == 0 {
+                    0.0
+                } else {
+                    ((centers[pos] - centers[pos - 1]) * 0.10).clamp(0.025, 0.05)
+                };
+                let ov_r = if pos + 1 == n {
+                    0.0
+                } else {
+                    ((centers[pos + 1] - centers[pos]) * 0.10).clamp(0.025, 0.05)
+                };
+                let x1 = (left_bound - ov_l).clamp(0.0, 1.0);
+                let x2 = (right_bound + ov_r).clamp(x1, 1.0);
+                let (y1, y2) = if all_near_full_h {
+                    (0.0, 1.0)
+                } else {
+                    (
+                        if b[0] <= 0.12 { 0.0 } else { b[0] },
+                        if b[2] >= 0.88 { 1.0 } else { b[2] },
+                    )
+                };
+                let px1 = (x1 * cwf).round().clamp(0.0, (cw - 1) as f64) as i64;
+                let px2 = (x2 * cwf).round().clamp((px1 + 1) as f64, cwf) as i64;
+                let py1 = (y1 * chf).round().clamp(0.0, (ch - 1) as f64) as i64;
+                let py2 = (y2 * chf).round().clamp((py1 + 1) as f64, chf) as i64;
+                let pw = (px2 - px1).max(1);
+                let ph = (py2 - py1).max(1);
+                let user_f = r.feather.clamp(0, 128);
+                let seam_l = ((ov_l * 2.0 * cwf).round() as i64).max(user_f);
+                let seam_r = ((ov_r * 2.0 * cwf).round() as i64).max(user_f);
+                out[idx] = RegionMaskRect {
+                    x: px1,
+                    y: py1,
+                    w: pw,
+                    h: ph,
+                    feather_left: if px1 == 0 { 0 } else { seam_l.min(pw / 2) },
+                    feather_right: if px2 >= cw { 0 } else { seam_r.min(pw / 2) },
+                    feather_top: if py1 == 0 { 0 } else { user_f.min(ph / 2) },
+                    feather_bottom: if py2 >= ch { 0 } else { user_f.min(ph / 2) },
+                };
+            }
+        }
+    }
+    out
+}
+
+fn build_freeform_mask(
+    bbox: [f64; 4],
+    feather: i64,
+    cw: i64,
+    ch: i64,
+    auto_full_bleed: bool,
+) -> RegionMaskRect {
+    let [mut y1, mut x1, mut y2, mut x2] = clamp_bbox(bbox);
+    if auto_full_bleed {
+        if x1 <= 0.12 {
+            x1 = 0.0;
+        }
+        if y1 <= 0.12 {
+            y1 = 0.0;
+        }
+        if x2 >= 0.88 {
+            x2 = 1.0;
+        }
+        if y2 >= 0.88 {
+            y2 = 1.0;
+        }
+    }
+    let cwf = cw as f64;
+    let chf = ch as f64;
+    let px1 = (x1 * cwf).round().clamp(0.0, (cw - 1) as f64) as i64;
+    let py1 = (y1 * chf).round().clamp(0.0, (ch - 1) as f64) as i64;
+    let px2 = (x2 * cwf).round().clamp((px1 + 1) as f64, cwf) as i64;
+    let py2 = (y2 * chf).round().clamp((py1 + 1) as f64, chf) as i64;
+    let pw = (px2 - px1).max(1);
+    let ph = (py2 - py1).max(1);
+    let f = feather.clamp(0, 128);
+    RegionMaskRect {
+        x: px1,
+        y: py1,
+        w: pw,
+        h: ph,
+        feather_left: if px1 == 0 { 0 } else { f.min(pw / 2) },
+        feather_right: if px2 >= cw { 0 } else { f.min(pw / 2) },
+        feather_top: if py1 == 0 { 0 } else { f.min(ph / 2) },
+        feather_bottom: if py2 >= ch { 0 } else { f.min(ph / 2) },
+    }
+}
+
+/// 预览结构：展示实际编译到各阶段的文本，方便排错。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledMultiPreview {
+    pub global_text: String,
+    pub background_text: String,
+    pub regions: Vec<(String, RegionKind, String)>,
+}
+
+pub fn compile_multi_preview(params: &MultiGenerationParams) -> CompiledMultiPreview {
+    let mut global_parts = Vec::new();
+    if !params.style_prefix.trim().is_empty() {
+        global_parts.push(params.style_prefix.trim().to_owned());
+    }
+    if !params.summary.trim().is_empty() {
+        global_parts.push(params.summary.trim().to_owned());
+    }
+    if !params.schedule.background_prompt.trim().is_empty() {
+        global_parts.push(params.schedule.background_prompt.trim().to_owned());
+    }
+    let global_text = global_parts.join(", ");
+    let base_for_region = strip_count_tags(&global_text);
+
+    let bg_text = if params.schedule.background_prompt.trim().is_empty() {
+        String::new()
+    } else if params.style_prefix.trim().is_empty() {
+        params.schedule.background_prompt.trim().to_owned()
+    } else {
+        format!(
+            "{}, {}",
+            params.style_prefix.trim(),
+            params.schedule.background_prompt.trim()
+        )
+    };
+
+    let mut active: Vec<&MultiRegion> = params
+        .regions
+        .iter()
+        .filter(|r| r.enabled && !r.prompt.trim().is_empty())
+        .collect();
+    active.sort_by_key(|r| r.kind.order());
+
+    let regions = active
+        .into_iter()
+        .map(|r| {
+            let compiled = if base_for_region.is_empty() {
+                r.prompt.trim().to_owned()
+            } else {
+                format!("{base_for_region}, {}", r.prompt.trim())
+            };
+            (r.name.clone(), r.kind, compiled)
+        })
+        .collect();
+
+    CompiledMultiPreview {
+        global_text,
+        background_text: bg_text,
+        regions,
+    }
+}
+
+/// 解析动态提示词（与 `workflow::resolve_dynamic_prompt` 对齐）的占位便捷包装。
+pub fn join_non_empty(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/* ------------------------------------------------------------------ *
+ * 构图模板库 v2（data/multi_layout_presets.json，热重载）
+ * ------------------------------------------------------------------ */
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct MultiLayoutPresetFile {
@@ -840,33 +905,50 @@ pub struct MultiLayoutPresetFile {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct MultiLayoutPresetItem {
+    #[serde(default)]
+    pub kind: RegionKind,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub prompt: String,
+    /// 归一化 `[y1, x1, y2, x2]`。
+    pub bbox: [f64; 4],
+    #[serde(default = "default_weight")]
+    pub weight: f64,
+    #[serde(default = "default_feather")]
+    pub feather: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct MultiLayoutPreset {
     pub label: String,
     #[serde(default)]
     pub category: String,
     #[serde(default)]
-    pub nsfw: bool,
-    #[serde(default)]
     pub suggested_aspect: String,
     #[serde(default)]
-    pub global_prompt: String,
+    pub summary: String,
     #[serde(default)]
     pub negative_prompt: String,
     #[serde(default)]
-    pub bg_caption: String,
+    pub background: String,
     #[serde(default)]
-    pub chars: Vec<MultiLayoutPresetBox>,
-    #[serde(default)]
-    pub objects: Vec<MultiLayoutPresetBox>,
+    pub items: Vec<MultiLayoutPresetItem>,
 }
 
 impl MultiLayoutPreset {
     pub fn effective_category(&self) -> &str {
-        let explicit = self.category.trim();
-        if !explicit.is_empty() {
-            return explicit;
+        let cat = self.category.trim();
+        if !cat.is_empty() {
+            return cat;
         }
-        match self.chars.len() {
+        let char_count = self
+            .items
+            .iter()
+            .filter(|i| i.kind == RegionKind::Character)
+            .count();
+        match char_count {
             0..=1 => "单人",
             2 => "双人",
             _ => "多人",
@@ -874,23 +956,10 @@ impl MultiLayoutPreset {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct MultiLayoutPresetBox {
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub prompt: String,
-    pub bbox: [f64; 4], // [x, y, width, height] 归一化 0..1
-    #[serde(default = "default_weight")]
-    pub weight: f64,
-    #[serde(default = "default_preset_feather")]
-    pub feather: f64,
-}
-
 pub fn parse_multi_layout_presets(text: &str) -> Vec<MultiLayoutPreset> {
     serde_json::from_str::<MultiLayoutPresetFile>(text)
-        .map(|file| {
-            file.presets
+        .map(|f| {
+            f.presets
                 .into_iter()
                 .filter(|p| !p.label.trim().is_empty())
                 .collect()
@@ -898,7 +967,7 @@ pub fn parse_multi_layout_presets(text: &str) -> Vec<MultiLayoutPreset> {
         .unwrap_or_default()
 }
 
-pub fn load_multi_layout_presets(path: &std::path::Path) -> Vec<MultiLayoutPreset> {
+pub fn load_multi_layout_presets(path: &Path) -> Vec<MultiLayoutPreset> {
     if let Ok(text) = std::fs::read_to_string(path) {
         let parsed = parse_multi_layout_presets(&text);
         if !parsed.is_empty() {
@@ -908,107 +977,88 @@ pub fn load_multi_layout_presets(path: &std::path::Path) -> Vec<MultiLayoutPrese
     parse_multi_layout_presets(DEFAULT_MULTI_LAYOUT_PRESETS_JSON)
 }
 
-/// 移除负面提示词里误残留的 `1boy` / `male`（切换 `女女 → 男女` 模板时防止禁用男性角色）。
 fn strip_male_bans(negative: &str) -> String {
     negative
         .split(',')
         .map(str::trim)
         .filter(|tok| {
-            let lower = tok.to_ascii_lowercase();
-            !tok.is_empty() && lower != "1boy" && lower != "male" && lower != "boy"
+            let low = tok.to_ascii_lowercase();
+            !tok.is_empty() && low != "1boy" && low != "male" && low != "boy"
         })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-/// 将构图模板应用到 `MultiGenerationParams`：替换分层画框、更新全局/反向提示词（若模板提供），
-/// 并自动同步推荐画幅比例。返回是否同步了画幅比例。
+/// 将 v2 构图模板应用到 `MultiGenerationParams`，保留 `style_prefix` 与 LoRA，自动同步推荐画幅比例。
 pub fn apply_multi_layout_preset(
     params: &mut MultiGenerationParams,
     preset: &MultiLayoutPreset,
 ) -> bool {
-    let mut layers: Vec<MultiCharacter> = Vec::new();
-    if !preset.bg_caption.trim().is_empty() {
-        let mut bg = create_character(layers.len(), None);
-        bg.kind = LAYER_KIND_BACKGROUND.to_owned();
-        bg.name = "背景".to_owned();
-        bg.color = "#64748b".to_owned();
-        bg.prompt = preset.bg_caption.trim().to_owned();
-        bg.weight = 1.0;
-        bg.feather = 0.0;
-        set_full_canvas(&mut bg.mask);
-        layers.push(bg);
-    }
-    for (idx, item) in preset.chars.iter().enumerate() {
-        let mut ch = create_character(layers.len(), None);
-        ch.kind = LAYER_KIND_CHARACTER.to_owned();
-        ch.name = if item.name.trim().is_empty() {
-            format!("角色 {}", idx + 1)
-        } else {
-            item.name.trim().to_owned()
+    let mut regions = Vec::with_capacity(preset.items.len());
+    let mut char_idx = 0usize;
+    let mut obj_idx = 0usize;
+    for (idx, item) in preset.items.iter().enumerate() {
+        let (default_name, color) = match item.kind {
+            RegionKind::Background => ("局部背景".to_owned(), BG_COLOR.to_owned()),
+            RegionKind::Object => {
+                obj_idx += 1;
+                (format!("道具 {obj_idx}"), OBJECT_COLOR.to_owned())
+            }
+            RegionKind::Character => {
+                let c = palette_color(char_idx).to_owned();
+                char_idx += 1;
+                (format!("角色 {char_idx}"), c)
+            }
         };
-        ch.color = palette_color(idx).to_owned();
-        ch.prompt = item.prompt.trim().to_owned();
-        ch.weight = clamp(item.weight, 0.0, 2.0);
-        ch.feather = clamp(item.feather, 0.0, 128.0);
-        ch.mask.x = item.bbox[0];
-        ch.mask.y = item.bbox[1];
-        ch.mask.width = item.bbox[2];
-        ch.mask.height = item.bbox[3];
-        ch.mask = round_canvas_mask(&clamp_mask_rect(&ch.mask));
-        layers.push(ch);
+        regions.push(MultiRegion {
+            id: format!("reg-{}", idx + 1),
+            kind: item.kind,
+            name: if item.name.trim().is_empty() {
+                default_name
+            } else {
+                item.name.trim().to_owned()
+            },
+            prompt: item.prompt.trim().to_owned(),
+            bbox: clamp_bbox(item.bbox),
+            weight: item.weight.clamp(0.0, 2.0),
+            feather: item.feather.clamp(0, 128),
+            color,
+            enabled: true,
+        });
     }
-    for (idx, item) in preset.objects.iter().enumerate() {
-        let mut obj = create_character(layers.len(), None);
-        obj.kind = LAYER_KIND_OBJECT.to_owned();
-        obj.name = if item.name.trim().is_empty() {
-            format!("道具 {}", idx + 1)
-        } else {
-            item.name.trim().to_owned()
-        };
-        obj.color = "#f59e0b".to_owned();
-        obj.prompt = item.prompt.trim().to_owned();
-        obj.weight = clamp(item.weight, 0.0, 2.0);
-        obj.feather = clamp(item.feather, 0.0, 128.0);
-        obj.mask.x = item.bbox[0];
-        obj.mask.y = item.bbox[1];
-        obj.mask.width = item.bbox[2];
-        obj.mask.height = item.bbox[3];
-        obj.mask = round_canvas_mask(&clamp_mask_rect(&obj.mask));
-        layers.push(obj);
-    }
-    params.characters = normalize_characters(layers);
-    params.global_prompt = preset.global_prompt.trim().to_owned();
+    params.regions = regions;
+    params.summary = preset.summary.trim().to_owned();
+    params.schedule.background_prompt = preset.background.trim().to_owned();
+
     if !preset.negative_prompt.trim().is_empty() {
         params.base.negative_prompt = preset.negative_prompt.trim().to_owned();
-    } else if preset.effective_category() == "男女"
-        || preset.global_prompt.to_ascii_lowercase().contains("1boy")
-        || preset
-            .chars
-            .iter()
-            .any(|c| c.prompt.to_ascii_lowercase().contains("1boy"))
-    {
-        // 避免上一个「女女」模板残留的 `1boy, male` 误伤「男女」模板里的男性角色。
-        params.base.negative_prompt = strip_male_bans(&params.base.negative_prompt);
-    }
-    let aspect_raw = preset.suggested_aspect.trim();
-    if !aspect_raw.is_empty() {
-        let canonical = crate::resolution::canonical_aspect_ratio(aspect_raw);
-        let res = params.base.resolution.get_or_insert_with(|| {
-            crate::resolution::ResolutionParams::from_legacy_size(
-                params.base.width,
-                params.base.height,
-            )
-        });
-        let changed = res.aspect_ratio != canonical;
-        res.aspect_ratio = canonical;
-        res.normalize();
-        params.sync_resolution_canvas();
-        changed
     } else {
+        let has_male = preset.effective_category() == "男女"
+            || preset.summary.to_ascii_lowercase().contains("1boy")
+            || preset
+                .items
+                .iter()
+                .any(|i| i.prompt.to_ascii_lowercase().contains("1boy"));
+        if has_male {
+            params.base.negative_prompt = strip_male_bans(&params.base.negative_prompt);
+        }
+    }
+
+    let aspect = preset.suggested_aspect.trim();
+    if !aspect.is_empty() {
+        let ratio = ratio_for_moss_aspect(aspect);
+        let res = params.base.resolution.get_or_insert_with(Default::default);
+        res.aspect_ratio = ratio.to_owned();
         params.sync_resolution_canvas();
+        true
+    } else {
         false
     }
+}
+
+/// 供 `workflow.rs` 或其它调用方使用的空 wildcards 映射。
+pub fn empty_wildcards() -> BTreeMap<String, Vec<String>> {
+    BTreeMap::new()
 }
 
 #[cfg(test)]
@@ -1016,229 +1066,153 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ensure_resolution_clamps_canvas_to_2048() {
-        let mut params = MultiGenerationParams::default();
-        params.base.resolution = Some(crate::resolution::ResolutionParams::new(
-            crate::resolution::RATIO_ULTRAWIDE_H,
-            2.0,
-            16,
-        ));
-        params.base.sync_resolution_size();
-        params.ensure_resolution();
-        let resolution = params.base.resolution.as_ref().unwrap();
-        assert!(resolution.megapixels < 2.0);
-        assert!(params.canvas_width.max(params.canvas_height) <= 2048);
-        assert_eq!(
-            (params.canvas_width, params.canvas_height),
-            resolution.size()
-        );
-        assert_eq!((params.base.width, params.base.height), resolution.size());
-    }
-
-    #[test]
-    fn template_matches_ts_config() {
+    fn default_params_roundtrip_cleanly() {
         let params = default_multi_params();
-        assert_eq!(params.base.width, 1024);
-        assert_eq!(params.base.height, 1536);
-        assert_eq!(params.base.steps, 25);
-        assert_eq!(params.base.cfg, 5.0);
-        assert_eq!(params.base.scheduler, "karras");
-        assert_eq!(
-            params.base.filename_prefix,
-            "多人/%date:yyyy-MM-dd%/ComfyUI"
-        );
-        assert_eq!(params.syntax_mode, "attention_couple");
-        assert_eq!(params.fusion_mode, FUSION_MODE_FAST_MASK);
-        assert_eq!(params.canvas_width, 1024);
-        assert_eq!(params.canvas_height, 1024);
-        assert_eq!(params.characters.len(), 8);
-        let enabled: Vec<&str> = params
-            .characters
-            .iter()
-            .filter(|c| c.enabled)
-            .map(|c| c.name.as_str())
-            .collect();
-        assert_eq!(enabled, vec!["林翩翩", "达妮娅"]);
-        assert_eq!(params.characters[0].name, "本体");
-        assert_eq!(params.characters[0].feather, 5.0);
-        assert_eq!(params.characters[1].mask.x, 0.53125);
-        assert_eq!(params.characters[2].mask.z_index, 2.0);
-        assert_eq!(params.characters[7].color, "#96ceb4");
-    }
-
-    #[test]
-    fn params_round_trip_flat_json() {
-        let params = default_multi_params();
-        let value = serde_json::to_value(&params).unwrap();
-        assert_eq!(value["width"], 1024);
-        assert_eq!(value["globalPrompt"], "");
-        assert_eq!(value["canvasWidth"], 1024);
-        assert_eq!(value["characters"][0]["mask"]["blend_mode"], "normal");
-        let parsed: MultiGenerationParams = serde_json::from_value(value).unwrap();
+        let json = serde_json::to_value(&params).unwrap();
+        assert!(json.get("regions").is_some());
+        assert!(json.get("summary").is_some());
+        assert!(json.get("schedule").is_some());
+        assert!(json.get("syntaxMode").is_none());
+        assert!(json.get("fusionMode").is_none());
+        assert!(json.get("characters").is_none());
+        let parsed: MultiGenerationParams = serde_json::from_value(json).unwrap();
         assert_eq!(parsed, params);
     }
 
     #[test]
-    fn add_duplicate_remove_normalize() {
-        let params = default_multi_params();
-        let added = add_character(&params.characters);
-        assert_eq!(added.len(), 9);
-        assert_eq!(added[8].name, "角色 9");
-        assert_eq!(added[8].position, 8.0);
-        assert_eq!(added[8].mask.z_index, 8.0);
-        assert_eq!(added[8].color, palette_color(8));
-        assert!(added[8].enabled);
-        assert_eq!(added[8].kind, LAYER_KIND_CHARACTER);
+    fn bbox_drag_supports_all_eight_handles_and_move() {
+        let orig = [0.2, 0.2, 0.8, 0.8];
+        let moved = apply_bbox_drag(orig, BoxHandle::Move, 0.5, -0.5);
+        assert_eq!(moved, [0.0, 0.4, 0.6, 1.0]);
 
-        let with_bg = add_layer(&added, LAYER_KIND_BACKGROUND);
-        assert_eq!(with_bg[9].kind, LAYER_KIND_BACKGROUND);
-        assert_eq!(
-            (
-                with_bg[9].mask.x,
-                with_bg[9].mask.y,
-                with_bg[9].mask.width,
-                with_bg[9].mask.height
-            ),
-            (0.0, 0.0, 1.0, 1.0)
-        );
-        // 背景框覆盖全画幅，但不会增加角色重叠告警。
-        assert_eq!(
-            find_overlap_regions(&with_bg).len(),
-            find_overlap_regions(&added).len()
-        );
+        let n = apply_bbox_drag(orig, BoxHandle::N, 0.0, 0.1);
+        assert_eq!(n, [0.3, 0.2, 0.8, 0.8]);
 
-        let dup = duplicate_character(&added, 2);
-        assert_eq!(dup.len(), 10);
-        assert_eq!(dup[9].name, "林翩翩 副本");
-        assert_eq!(dup[9].prompt, "");
-        assert_eq!(dup[9].color, "#d17e47");
-        assert!(dup[9].enabled);
-        assert_ne!(dup[9].id, dup[2].id);
-        assert_ne!(dup[9].mask.id, dup[2].mask.id);
-        assert_eq!(dup[9].mask.character_id, dup[9].id);
+        let se = apply_bbox_drag(orig, BoxHandle::Se, 0.1, 0.1);
+        assert_eq!(se, [0.2, 0.2, 0.9, 0.9]);
 
-        let removed = remove_character(&dup, 0);
-        assert_eq!(removed.len(), 9);
-        assert_eq!(removed[0].name, "椎名真昼");
-        assert_eq!(removed[0].position, 0.0);
-        assert_eq!(removed[0].mask.z_index, 0.0);
-        assert_eq!(removed[8].position, 8.0);
+        let nw = apply_bbox_drag(orig, BoxHandle::Nw, 1.0, 1.0);
+        assert!(nw[2] - nw[0] >= MIN_BOX_SIZE - 1e-6);
+        assert!(nw[3] - nw[1] >= MIN_BOX_SIZE - 1e-6);
     }
 
     #[test]
-    fn mask_clamp_move_and_resize() {
-        let mut mask = MultiCharacterMask {
-            x: 0.5,
-            y: 0.5,
-            width: 0.4,
-            height: 0.4,
-            ..Default::default()
+    fn region_masks_snap_outer_edges_and_zero_outer_feather() {
+        let a = MultiRegion {
+            id: "a".into(),
+            kind: RegionKind::Character,
+            name: "L".into(),
+            prompt: "red hair".into(),
+            bbox: [0.04, 0.05, 0.94, 0.50],
+            weight: 1.0,
+            feather: 48,
+            color: "#e17055".into(),
+            enabled: true,
         };
-        let moved = move_mask_rect(&mask, 0.5, 0.5);
-        assert_eq!((moved.x, moved.y), (0.6, 0.6));
-        let moved_back = move_mask_rect(&mask, -1.0, -1.0);
-        assert_eq!((moved_back.x, moved_back.y), (0.0, 0.0));
-
-        let resized = resize_mask_rect(&mask, MaskHandle::Se, 0.5, 0.5);
-        assert_eq!((resized.width, resized.height), (0.5, 0.5));
-        assert_eq!((resized.x, resized.y), (0.5, 0.5));
-
-        let shrunk = resize_mask_rect(&mask, MaskHandle::Nw, 0.5, 0.5);
-        assert_eq!((shrunk.x, shrunk.y), (0.88, 0.88));
-        assert_eq!(
-            (shrunk.width, shrunk.height),
-            (MIN_MASK_SIZE, MIN_MASK_SIZE)
-        );
-
-        mask.width = 0.0;
-        let clamped = clamp_mask_rect(&mask);
-        assert_eq!(clamped.width, MIN_MASK_SIZE);
-        assert!(clamped.x <= 1.0 - MIN_MASK_SIZE);
-    }
-
-    #[test]
-    fn overlaps_and_auto_balance() {
-        let params = default_multi_params();
-        assert!(find_overlap_regions(&params.characters).is_empty());
-
-        let mut characters = params.characters.clone();
-        characters[2].mask.x = 0.5;
-        let overlaps = find_overlap_regions(&characters);
-        assert_eq!(overlaps.len(), 1);
-        assert_eq!(overlaps[0].a, "character_1775732276059_z9ba00czq");
-        assert_eq!(overlaps[0].b, "character_1775973816467_g3v9lhvov");
-        assert!((overlaps[0].rect.x - 0.53125).abs() < 1e-9);
-        assert!((overlaps[0].rect.width - 0.4375).abs() < 1e-9);
-
-        let ratio: f64 = (0.4375 * 0.6875) / (0.46875 * 0.6875);
-        let expected: f64 = ((1.0 - (ratio * 0.5).min(0.3)) * 100.0).round() / 100.0;
-        let balanced = auto_balance_weights(&characters);
-        assert_eq!(balanced[2].weight, expected);
-        assert_eq!(balanced[5].weight, expected);
-        assert_eq!(balanced[0].weight, 1.0);
-        assert!(!balanced[0].enabled);
-    }
-
-    #[test]
-    fn round_canvas_mask_rounds_to_four_decimals() {
-        let mask = MultiCharacterMask {
-            x: 0.123456,
-            y: 0.987654,
-            width: 0.333333,
-            height: 0.666666,
-            ..Default::default()
+        let b = MultiRegion {
+            id: "b".into(),
+            kind: RegionKind::Character,
+            name: "R".into(),
+            prompt: "blue hair".into(),
+            bbox: [0.04, 0.50, 0.94, 0.95],
+            weight: 1.0,
+            feather: 48,
+            color: "#60a5fa".into(),
+            enabled: true,
         };
-        let rounded = round_canvas_mask(&mask);
-        assert_eq!(rounded.x, 0.1235);
-        assert_eq!(rounded.y, 0.9877);
-        assert_eq!(rounded.width, 0.3333);
-        assert_eq!(rounded.height, 0.6667);
+        let rects = compute_region_mask_rects(&[&a, &b], 1152, 864, true);
+        assert_eq!(rects.len(), 2);
+        // 左侧贴画布左/上/下边，羽化强制为 0
+        assert_eq!(rects[0].x, 0);
+        assert_eq!(rects[0].y, 0);
+        assert_eq!(rects[0].h, 864);
+        assert_eq!(rects[0].feather_left, 0);
+        assert_eq!(rects[0].feather_top, 0);
+        assert_eq!(rects[0].feather_bottom, 0);
+        assert!(rects[0].feather_right > 0);
+        // 右侧贴画布右/上/下边，羽化强制为 0
+        assert_eq!(rects[1].x + rects[1].w, 1152);
+        assert_eq!(rects[1].y, 0);
+        assert_eq!(rects[1].h, 864);
+        assert_eq!(rects[1].feather_right, 0);
+        assert!(rects[1].feather_left > 0);
     }
 
     #[test]
-    fn embedded_multi_layout_presets_parse_and_apply() {
+    fn strip_count_tags_removes_counts_only() {
+        let out = strip_count_tags("masterpiece, 2girls, yuri, 3boys, multiple girls, cafe");
+        assert_eq!(out, "masterpiece, yuri, cafe");
+    }
+
+    #[test]
+    fn distribute_characters_even_keeps_objects() {
+        let mut p = default_multi_params();
+        p.add_region(RegionKind::Object);
+        p.distribute_characters_even(3);
+        let obj_count = p
+            .regions
+            .iter()
+            .filter(|r| r.kind == RegionKind::Object)
+            .count();
+        let active_chars = p
+            .regions
+            .iter()
+            .filter(|r| r.kind == RegionKind::Character && r.enabled)
+            .count();
+        assert_eq!(obj_count, 1);
+        assert_eq!(active_chars, 3);
+    }
+
+    #[test]
+    fn apply_preset_preserves_style_and_loras_and_strips_male_bans() {
+        let mut p = default_multi_params();
+        p.style_prefix = "artist:my_style".to_owned();
+        p.base.negative_prompt = "worst quality, 1boy, male".to_owned();
+        let preset = MultiLayoutPreset {
+            label: "男女测试".to_owned(),
+            category: "男女".to_owned(),
+            suggested_aspect: "4:3".to_owned(),
+            summary: "1girl, 1boy, walking".to_owned(),
+            negative_prompt: String::new(),
+            background: "park".to_owned(),
+            items: vec![
+                MultiLayoutPresetItem {
+                    kind: RegionKind::Character,
+                    name: "女".to_owned(),
+                    prompt: "1girl".to_owned(),
+                    bbox: [0.0, 0.0, 1.0, 0.52],
+                    weight: 1.0,
+                    feather: 48,
+                },
+                MultiLayoutPresetItem {
+                    kind: RegionKind::Character,
+                    name: "男".to_owned(),
+                    prompt: "1boy".to_owned(),
+                    bbox: [0.0, 0.48, 1.0, 1.0],
+                    weight: 1.0,
+                    feather: 48,
+                },
+            ],
+        };
+        assert!(apply_multi_layout_preset(&mut p, &preset));
+        assert_eq!(p.style_prefix, "artist:my_style");
+        assert!(!p.base.negative_prompt.contains("1boy"));
+        assert!(!p.base.negative_prompt.contains("male"));
+        assert_eq!(p.schedule.background_prompt, "park");
+        assert_eq!(p.regions.len(), 2);
+    }
+
+    #[test]
+    fn builtin_v2_presets_parse_and_cover_categories() {
         let presets = parse_multi_layout_presets(DEFAULT_MULTI_LAYOUT_PRESETS_JSON);
-        assert!(
-            presets.len() >= 20,
-            "expected >= 20 presets, got {}",
-            presets.len()
-        );
-        let kiss = presets
-            .iter()
-            .find(|p| p.label == "女女侧脸亲吻")
-            .expect("missing yuri kiss preset");
-        let mut params = default_multi_params();
-        let synced = apply_multi_layout_preset(&mut params, kiss);
-        assert!(synced);
-        assert_eq!(
-            params.base.resolution.as_ref().unwrap().aspect_ratio,
-            "4:3 (Standard)"
-        );
-        assert_eq!(params.characters.len(), 3); // 1 background + 2 characters
-        assert_eq!(params.characters[0].kind, LAYER_KIND_BACKGROUND);
-        assert_eq!(params.characters[1].kind, LAYER_KIND_CHARACTER);
-        assert_eq!(params.characters[2].kind, LAYER_KIND_CHARACTER);
-        assert!(params.global_prompt.contains("kiss"));
-        assert!(params.base.negative_prompt.contains("1boy"));
-
-        let hetero = presets
-            .iter()
-            .find(|p| p.label == "男女牵手回眸")
-            .expect("missing hetero beach preset");
-        apply_multi_layout_preset(&mut params, hetero);
-        assert!(!params
-            .base
-            .negative_prompt
-            .to_ascii_lowercase()
-            .contains("1boy"));
-        assert!(!params
-            .base
-            .negative_prompt
-            .to_ascii_lowercase()
-            .contains("male"));
-        assert_eq!(
-            strip_male_bans("worst quality, 1boy, male, boy, watermark"),
-            "worst quality, watermark"
-        );
+        assert!(presets.len() >= 16);
+        for p in &presets {
+            assert!(!p.label.trim().is_empty());
+            assert!(!p.items.is_empty());
+            for item in &p.items {
+                let b = clamp_bbox(item.bbox);
+                assert!(b[2] > b[0] && b[3] > b[1]);
+            }
+        }
     }
 }

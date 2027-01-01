@@ -428,12 +428,12 @@ fn real_submit_multi() {
         let options = harness.state.default_tab.options.checkpoints.clone();
         let params = &mut harness.state.multi_tab.params;
         ensure_checkpoint(&mut params.base.checkpoint, &options);
-        if params.global_prompt.is_empty() {
-            params.global_prompt = TEST_PROMPT.to_owned();
+        if params.summary.is_empty() {
+            params.summary = TEST_PROMPT.to_owned();
         }
-        for character in params.characters.iter_mut().filter(|c| c.enabled) {
-            if character.prompt.is_empty() {
-                character.prompt = TEST_PROMPT.to_owned();
+        for region in params.regions.iter_mut().filter(|r| r.enabled) {
+            if region.prompt.is_empty() {
+                region.prompt = TEST_PROMPT.to_owned();
             }
         }
     }
@@ -1937,10 +1937,10 @@ fn real_submit_resolution_selector_sizes() {
         p.base.steps = 6;
         p.base.cfg = 5.0;
         p.base.scheduler = "simple".to_owned();
-        p.global_prompt = TEST_PROMPT.to_owned();
-        for character in p.characters.iter_mut().filter(|c| c.enabled) {
-            if character.prompt.trim().is_empty() {
-                character.prompt = TEST_PROMPT.to_owned();
+        p.summary = TEST_PROMPT.to_owned();
+        for region in p.regions.iter_mut().filter(|r| r.enabled) {
+            if region.prompt.trim().is_empty() {
+                region.prompt = TEST_PROMPT.to_owned();
             }
         }
         assert_eq!(

@@ -1270,12 +1270,12 @@ pub fn build_xyz_prompt(
             .and_then(Value::as_str)
             .unwrap_or("");
         if !prompt_append.is_empty() {
-            let joined: Vec<&str> = [multi_params.global_prompt.as_str(), prompt_append]
+            let joined: Vec<&str> = [multi_params.summary.as_str(), prompt_append]
                 .into_iter()
                 .map(str::trim)
                 .filter(|part| !part.is_empty())
                 .collect();
-            patched.global_prompt = joined.join("\n");
+            patched.summary = joined.join("\n");
         }
         let patched = borrowed_draw_text(&patched, combo, default_params);
         return build_multi_prompt(&patched, &wildcards);
@@ -1970,7 +1970,9 @@ mod tests {
         assert_eq!(anima_prompt["5"].inputs["cfg"].as_f64(), Some(5.0));
 
         let multi = MultiGenerationParams {
-            global_prompt: "global".to_owned(),
+            style_prefix: String::new(),
+            summary: "global".to_owned(),
+            schedule: crate::multi::MultiSchedule::default(),
             ..MultiGenerationParams::default()
         };
         let append_combo = build_xyz_combinations(

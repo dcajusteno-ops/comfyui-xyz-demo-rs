@@ -1253,18 +1253,14 @@ impl AppState {
                 );
             }
             "multi" => {
-                if self.active_tab == TabId::Multi {
-                    let current = self.multi_tab.params.global_prompt.trim().to_owned();
-                    self.multi_tab.params.global_prompt = join_prompt(&current, &text);
-                } else {
-                    let current = self.multi_tab.params.base.positive_prompt.trim().to_owned();
-                    self.multi_tab.params.base.positive_prompt = join_prompt(&current, &text);
-                }
+                // 统一追加到独立画风与触发词前缀（切模板不丢失，且无论在哪个页签都真实生效）
+                let current = self.multi_tab.params.style_prefix.trim().to_owned();
+                self.multi_tab.params.style_prefix = join_prompt(&current, &text);
                 self.persist_multi_params();
                 self.push_toast(
                     ToastKind::Success,
                     "触发词已应用",
-                    format!("已追加到 {label} 正向提示词"),
+                    format!("已追加到 {label} 画风与触发词"),
                     now,
                 );
             }
