@@ -2999,6 +2999,14 @@ struct LayoutPresetChar {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+struct LayoutPresetText {
+    text: String,
+    #[serde(default)]
+    caption: String,
+    bbox: [f64; 4],
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub(crate) struct LayoutPreset {
     label: String,
     #[serde(default)]
@@ -3013,6 +3021,8 @@ pub(crate) struct LayoutPreset {
     bg_caption: String,
     #[serde(default)]
     chars: Vec<LayoutPresetChar>,
+    #[serde(default)]
+    texts: Vec<LayoutPresetText>,
 }
 
 fn default_layout_aspect() -> String {
@@ -3134,6 +3144,15 @@ fn apply_layout_preset(preset: &LayoutPreset, chars: &[MossCharacter]) -> MossLa
             caption,
             text: String::new(),
             bbox: ch.bbox,
+        });
+    }
+    for (idx, txt) in preset.texts.iter().enumerate() {
+        items.push(MossLayoutItem {
+            id: format!("txt_{}", idx + 1),
+            label: "text".to_owned(),
+            caption: txt.caption.clone(),
+            text: txt.text.clone(),
+            bbox: txt.bbox,
         });
     }
     MossLayout {
@@ -4782,8 +4801,10 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                             }
                                             const ALL_KEY: &str = "__all__";
                                             const REGULAR_KEY: &str = "常规";
-                                            let regular_cnt =
-                                                presets.iter().filter(|p| !p.nsfw).count();
+                                            let regular_cnt = presets
+                                                .iter()
+                                                .filter(|p| !p.nsfw && p.category.trim().is_empty())
+                                                .count();
                                             // 默认选「常规」（若不存在常规项则选首个分类）
                                             let valid_cat = preset_cat == ALL_KEY
                                                 || (preset_cat == REGULAR_KEY && regular_cnt > 0)
@@ -4845,7 +4866,9 @@ fn layout_picker_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState, now:
                                                 .enumerate()
                                                 .filter(|(_, p)| match preset_cat.as_str() {
                                                     ALL_KEY => true,
-                                                    REGULAR_KEY => !p.nsfw,
+                                                    REGULAR_KEY => {
+                                                        !p.nsfw && p.category.trim().is_empty()
+                                                    }
                                                     other => layout_preset_category(p) == other,
                                                 })
                                                 .collect();
@@ -5791,5 +5814,47 @@ mod tests {
         let regular_same = climax_layout_preset(regular);
         assert_eq!(regular_same.label, regular.label);
         assert_eq!(regular_same.summary, regular.summary);
+    }
+
+    #[test]
+    fn style_layout_presets_load_and_apply_with_optional_text_boxes() {
+        let chars = preset_test_chars();
+        let presets = parse_layout_presets(DEFAULT_LAYOUT_PRESETS_JSON);
+        let styled: Vec<&LayoutPreset> = presets
+            .iter()
+            .filter(|p| !p.nsfw && !p.category.trim().is_empty())
+            .collect();
+        assert_eq!(styled.len(), 24);
+        for cat in ["杂志大片", "电影光影", "国风幻想", "日系唯美"] {
+            assert_eq!(
+                styled
+                    .iter()
+                    .filter(|p| layout_preset_category(p) == cat)
+                    .count(),
+                6,
+                "category {cat} should have 6 presets"
+            );
+        }
+        let cover = styled
+            .iter()
+            .find(|p| p.label == "高定杂志封面")
+            .expect("missing 高定杂志封面");
+        let cover_layout = apply_layout_preset(cover, &chars);
+        assert_eq!(cover_layout.items.len(), 3);
+        assert_eq!(cover_layout.items[2].label, "text");
+        assert!(!cover_layout.items[2].text.is_empty());
+        assert!(cover_layout.items[1].caption.contains("芙宁娜"));
+        assert!(!cover_layout.items[1].caption.contains("{CHAR_"));
+
+        let duo = styled
+            .iter()
+            .find(|p| p.label == "上元灯会双人")
+            .expect("missing 上元灯会双人");
+        let duo_layout = apply_layout_preset(duo, &chars);
+        assert_eq!(duo_layout.items.len(), 3);
+        assert!(duo_layout.items[1].caption.contains("芙宁娜"));
+        assert!(duo_layout.items[2].caption.contains("荧"));
+        assert!(!duo_layout.items[1].caption.contains("{CHAR_"));
+        assert!(!duo_layout.items[2].caption.contains("{CHAR_"));
     }
 }
