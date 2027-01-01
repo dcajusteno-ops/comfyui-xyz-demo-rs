@@ -825,7 +825,7 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
 
             ui.add_space(8.0);
             let area_w = ui.available_width();
-            let area_h = (ui.available_height() - 150.0).max(180.0);
+            let area_h = (ui.available_height() - 168.0).max(160.0);
             let mut save_now = false;
             let mut clear_now = false;
             let mut import_now = false;
@@ -860,13 +860,42 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                             .max(30.0);
                     let fs_w = 30.0;
                     let right_w = zoom_box_w + 8.0 + save_w + 8.0 + fs_w;
-                    let left_w = (toolbar_w - right_w - 8.0).max(120.0);
+                    let single_row = toolbar_w >= 830.0;
+                    let left_w = if single_row {
+                        (toolbar_w - right_w - 8.0).max(120.0)
+                    } else {
+                        toolbar_w
+                    };
                     let mut left = ui.new_child(
                         egui::UiBuilder::new()
                             .max_rect(Rect::from_min_size(toolbar_start, Vec2::new(left_w, 320.0)))
                             .layout(Layout::top_down(Align::LEFT)),
                     );
                     left.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                    let mut row2_y = toolbar_start.y;
+                    let show_io_buttons = |ui: &mut Ui, cx: &mut UiCtx| -> (bool, bool) {
+                        let exp = button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "导出",
+                            Some("Download"),
+                            true,
+                        )
+                        .clicked();
+                        let imp = button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Ghost,
+                            ButtonSize::Sm,
+                            "导入",
+                            Some("Upload"),
+                            true,
+                        )
+                        .clicked();
+                        (exp, imp)
+                    };
                     left.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                         if button_sized(
@@ -939,40 +968,35 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                         {
                             clear_now = true;
                         }
-                        toolbar_divider(ui, &theme);
-                        if button_sized(
-                            ui,
-                            cx,
-                            ButtonKind::Ghost,
-                            ButtonSize::Sm,
-                            "导出",
-                            Some("Download"),
-                            true,
-                        )
-                        .clicked()
-                        {
-                            export_now = true;
-                        }
-                        if button_sized(
-                            ui,
-                            cx,
-                            ButtonKind::Ghost,
-                            ButtonSize::Sm,
-                            "导入",
-                            Some("Upload"),
-                            true,
-                        )
-                        .clicked()
-                        {
-                            import_now = true;
+                        if single_row {
+                            toolbar_divider(ui, &theme);
+                            let (exp, imp) = show_io_buttons(ui, cx);
+                            export_now |= exp;
+                            import_now |= imp;
                         }
                     });
                     let left_h = left.min_rect().height().max(30.0);
-                    let right_y = if left_h <= 34.0 {
+                    let right_y = if single_row && left_h <= 34.0 {
                         toolbar_start.y
                     } else {
-                        toolbar_start.y + left_h + 6.0
+                        row2_y = toolbar_start.y + left_h + 6.0;
+                        row2_y
                     };
+                    if !single_row {
+                        let io_rect = Rect::from_min_size(
+                            egui::pos2(toolbar_start.x, row2_y),
+                            Vec2::new((toolbar_w - right_w - 8.0).max(80.0), 30.0),
+                        );
+                        let mut io = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(io_rect)
+                                .layout(Layout::left_to_right(Align::Center)),
+                        );
+                        io.spacing_mut().item_spacing.x = 8.0;
+                        let (exp, imp) = show_io_buttons(&mut io, cx);
+                        export_now |= exp;
+                        import_now |= imp;
+                    }
                     let right_rect = Rect::from_min_size(
                         egui::pos2(toolbar_start.x + toolbar_w - right_w, right_y),
                         Vec2::new(right_w, 30.0),
@@ -1109,29 +1133,47 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
                     }
                 });
             ui.add_space(8.0);
-            let rows = ((area_h / (zoom * 1.8)).max(6.0)) as usize;
-            let output = ScrollArea::vertical()
-                .id_salt("note-content")
-                .max_height(area_h)
-                .auto_shrink([false, false])
+            let count_text = format!(
+                "{} 字符 | {} 单词",
+                content.chars().count(),
+                content.split_whitespace().count()
+            );
+            let scroll_h = (area_h - 46.0).max(120.0);
+            let rows = ((scroll_h / (zoom * 1.8)).max(5.0)) as usize;
+            let output = egui::Frame::new()
+                .fill(theme.surface())
+                .stroke(Stroke::new(1.0, theme.border()))
+                .corner_radius(12)
+                .inner_margin(egui::Margin::symmetric(16, 12))
                 .show(ui, |ui| {
-                    egui::TextEdit::multiline(&mut content)
-                        .hint_text(
-                            egui::RichText::new("在这里记录您的提示词（Prompt）...")
+                    ui.set_width((area_w - 34.0).max(120.0));
+                    let output = ScrollArea::vertical()
+                        .id_salt("note-content")
+                        .max_height(scroll_h)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            egui::TextEdit::multiline(&mut content)
+                                .hint_text(
+                                    egui::RichText::new("在这里记录您的提示词（Prompt）...")
+                                        .color(theme.muted()),
+                                )
+                                .desired_width(ui.available_width())
+                                .desired_rows(rows)
+                                .font(fonts::mono(zoom))
+                                .text_color(theme.text())
+                                .frame(egui::Frame::NONE)
+                                .show(ui)
+                        })
+                        .inner;
+                    ui.add_space(4.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(&count_text)
+                                .font(fonts::regular(11.0))
                                 .color(theme.muted()),
-                        )
-                        .desired_width(area_w - 12.0)
-                        .desired_rows(rows)
-                        .font(fonts::mono(zoom))
-                        .text_color(theme.text())
-                        .frame(
-                            egui::Frame::new()
-                                .fill(theme.surface())
-                                .stroke(Stroke::new(1.0, theme.border()))
-                                .corner_radius(12)
-                                .inner_margin(egui::Margin::same(20)),
-                        )
-                        .show(ui)
+                        );
+                    });
+                    output
                 })
                 .inner;
             if output.response.changed() {
@@ -1140,18 +1182,6 @@ fn editor(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState, now: f64) {
             state.notes.cursor = output
                 .cursor_range
                 .map(|range| usize::from(range.primary.index));
-            let count_text = format!(
-                "{} 字符 | {} 单词",
-                content.chars().count(),
-                content.split_whitespace().count()
-            );
-            ui.painter().text(
-                output.response.rect.right_top() + Vec2::new(-20.0, 10.0),
-                Align2::RIGHT_TOP,
-                count_text,
-                fonts::regular(11.0),
-                theme.muted(),
-            );
             if let Some(text) = replace_content {
                 if text != content {
                     content = text;

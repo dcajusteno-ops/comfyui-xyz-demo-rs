@@ -1080,15 +1080,18 @@ impl XyzApp {
         }
         let theme = self.state.theme.clone();
         let progress = self.state.progress.clone();
+        let has_batch = progress.batch.is_some();
+        let panel_h = if has_batch { 80.0 } else { 52.0 };
         egui::Panel::top("run-progress-strip")
             .show_separator_line(false)
-            .exact_size(if progress.batch.is_some() { 64.0 } else { 46.0 })
+            .exact_size(panel_h)
             .frame(
                 Frame::new()
                     .fill(theme.surface())
                     .inner_margin(Margin::symmetric(18, 8)),
             )
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
                 let rect = ui.max_rect();
                 let painter = ui.painter().clone();
                 painter.line_segment(
@@ -1099,81 +1102,95 @@ impl XyzApp {
                     Stroke::new(1.0, theme.border()),
                 );
                 if let Some(batch) = &progress.batch {
-                    ui.horizontal(|ui| {
-                        let (badge_rect, _) =
-                            ui.allocate_exact_size(Vec2::new(44.0, 20.0), Sense::hover());
-                        let p = ui.painter();
-                        rounded_rect(p, badge_rect, 6, theme.accent_soft(), None);
-                        p.text(
-                            badge_rect.center(),
-                            Align2::CENTER_CENTER,
-                            if batch.label.is_empty() {
-                                "XYZ"
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), 22.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            let (badge_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(44.0, 20.0), Sense::hover());
+                            let p = ui.painter();
+                            rounded_rect(p, badge_rect, 6, theme.accent_soft(), None);
+                            p.text(
+                                badge_rect.center(),
+                                Align2::CENTER_CENTER,
+                                if batch.label.is_empty() {
+                                    "XYZ"
+                                } else {
+                                    &batch.label
+                                },
+                                fonts::bold(11.0),
+                                theme.accent(),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!("{}/{}", batch.current, batch.total))
+                                    .font(fonts::bold(13.0))
+                                    .color(theme.text()),
+                            );
+                            ui.label(
+                                egui::RichText::new(if batch.item_label.is_empty() {
+                                    if progress.running {
+                                        "准备中"
+                                    } else {
+                                        "全部组合已处理"
+                                    }
+                                } else {
+                                    &batch.item_label
+                                })
+                                .font(fonts::regular(12.0))
+                                .color(theme.muted()),
+                            );
+                            let fraction = if batch.total > 0 {
+                                batch.current as f32 / batch.total as f32
                             } else {
-                                &batch.label
-                            },
-                            fonts::bold(11.0),
-                            theme.accent(),
-                        );
+                                0.0
+                            };
+                            widgets::progress_bar(
+                                ui,
+                                &theme,
+                                fraction,
+                                ui.available_width().max(40.0),
+                                6.0,
+                            );
+                        },
+                    );
+                }
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), 22.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
                         ui.label(
-                            egui::RichText::new(format!("{}/{}", batch.current, batch.total))
+                            egui::RichText::new(&progress.label)
                                 .font(fonts::bold(13.0))
                                 .color(theme.text()),
                         );
-                        ui.label(
-                            egui::RichText::new(if batch.item_label.is_empty() {
-                                if progress.running {
-                                    "准备中"
-                                } else {
-                                    "全部组合已处理"
-                                }
-                            } else {
-                                &batch.item_label
-                            })
-                            .font(fonts::regular(12.0))
-                            .color(theme.muted()),
-                        );
-                        let fraction = if batch.total > 0 {
-                            batch.current as f32 / batch.total as f32
+                        let detail = if let Some(node) = &progress.node {
+                            format!("节点 {node}")
+                        } else if let Some(id) = &progress.prompt_id {
+                            format!("任务 {}", &id[..id.len().min(8)])
+                        } else if progress.running {
+                            "等待提交".to_owned()
                         } else {
-                            0.0
+                            String::new()
                         };
-                        widgets::progress_bar(ui, &theme, fraction, ui.available_width(), 6.0);
-                    });
-                }
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(&progress.label)
-                            .font(fonts::bold(13.0))
-                            .color(theme.text()),
-                    );
-                    let detail = if let Some(node) = &progress.node {
-                        format!("节点 {node}")
-                    } else if let Some(id) = &progress.prompt_id {
-                        format!("任务 {}", &id[..id.len().min(8)])
-                    } else if progress.running {
-                        "等待提交".to_owned()
-                    } else {
-                        String::new()
-                    };
-                    ui.label(
-                        egui::RichText::new(detail)
-                            .font(fonts::regular(12.0))
-                            .color(theme.muted()),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let indeterminate = progress.running && progress.percent() <= 0.0;
                         ui.label(
-                            egui::RichText::new(if indeterminate {
-                                "处理中".to_owned()
-                            } else {
-                                format!("{:.0}%", progress.percent())
-                            })
-                            .font(fonts::bold(13.0))
-                            .color(theme.text()),
+                            egui::RichText::new(detail)
+                                .font(fonts::regular(12.0))
+                                .color(theme.muted()),
                         );
-                    });
-                });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let indeterminate = progress.running && progress.percent() <= 0.0;
+                            ui.label(
+                                egui::RichText::new(if indeterminate {
+                                    "处理中".to_owned()
+                                } else {
+                                    format!("{:.0}%", progress.percent())
+                                })
+                                .font(fonts::bold(13.0))
+                                .color(theme.text()),
+                            );
+                        });
+                    },
+                );
                 let indeterminate = progress.running && progress.percent() <= 0.0;
                 let fraction = if indeterminate {
                     0.34

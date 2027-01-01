@@ -17,8 +17,8 @@ use xyz_core::xyz_review::{
 use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
-    button, button_sized, checkbox, field, modal, modal_actions, muted_label, pill, rounded_rect,
-    section_title, select, text_input, text_width, ButtonKind, ButtonSize, UiCtx,
+    button, button_sized, checkbox, ellipsize, field, modal, modal_actions, muted_label, pill,
+    rounded_rect, section_title, select, text_input, text_width, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::api::LocalApi;
@@ -1000,53 +1000,121 @@ fn result_card(
     rerun_index: &mut Option<usize>,
     open_lightbox: &mut Option<String>,
 ) {
+    let inner_w = (col_w - 22.0).max(80.0);
     egui::Frame::new()
         .fill(theme.surface())
         .stroke(Stroke::new(1.0, theme.border()))
         .corner_radius(10)
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
-            ui.set_width(col_w - 20.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(&item.label)
-                        .font(fonts::bold(12.0))
-                        .color(theme.text()),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    muted_label(ui, theme, item.status.label());
+            // egui::Grid 默认是 left_to_right 布局；Frame 会继承该布局，必须显式切回 vertical，
+            // 否则卡片标题、图片和「重跑」按钮会横排溢出遮挡右侧卡片。
+            ui.vertical(|ui| {
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+                ui.horizontal(|ui| {
+                    ui.set_width(inner_w);
+                    let status_text = item.status.label();
+                    let status_w = text_width(ui, status_text, fonts::regular(12.0)) + 8.0;
+                    let label_w = (inner_w - status_w - 6.0).max(40.0);
+                    let label = ellipsize(ui, &item.label, fonts::bold(12.0), label_w);
+                    ui.label(
+                        egui::RichText::new(label)
+                            .font(fonts::bold(12.0))
+                            .color(theme.text()),
+                    )
+                    .on_hover_text(&item.label);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        muted_label(ui, theme, status_text);
+                    });
                 });
-            });
-            ui.add_space(6.0);
-            let image = item.result.as_ref().and_then(|r| r.images.first());
-            let image_url = image.map(|img| img.path.clone());
-            let cell_score = image_url
-                .as_ref()
-                .and_then(|url| review.scores_by_url.get(url).copied());
-            let is_best = image_url
-                .as_ref()
-                .is_some_and(|url| review.best_urls.contains(url));
-            let media_w = col_w - 20.0;
-            if let Some(image) = image {
-                state.ensure_image(ctx, &image.path);
-                let size = state
-                    .textures
-                    .get(&image.path)
-                    .map(|tex| tex.resolution_vec2());
-                let media_h = match size {
-                    Some(size) if size.x > 0.0 => (media_w * size.y / size.x).clamp(80.0, 420.0),
-                    _ => 160.0,
-                };
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(media_w, media_h), Sense::click());
-                if let Some(tex) = state.textures.get(&image.path) {
-                    ui.painter().image(
-                        tex.id(),
-                        rect,
-                        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
+                ui.add_space(6.0);
+                let image = item.result.as_ref().and_then(|r| r.images.first());
+                let image_url = image.map(|img| img.path.clone());
+                let cell_score = image_url
+                    .as_ref()
+                    .and_then(|url| review.scores_by_url.get(url).copied());
+                let is_best = image_url
+                    .as_ref()
+                    .is_some_and(|url| review.best_urls.contains(url));
+                let media_w = inner_w;
+                if let Some(image) = image {
+                    state.ensure_image(ctx, &image.path);
+                    let size = state
+                        .textures
+                        .get(&image.path)
+                        .map(|tex| tex.resolution_vec2());
+                    let media_h = match size {
+                        Some(size) if size.x > 0.0 => {
+                            (media_w * size.y / size.x).clamp(80.0, 420.0)
+                        }
+                        _ => 160.0,
+                    };
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::new(media_w, media_h), Sense::click());
+                    if let Some(tex) = state.textures.get(&image.path) {
+                        ui.painter().image(
+                            tex.id(),
+                            rect,
+                            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        rounded_rect(
+                            ui.painter(),
+                            rect,
+                            8,
+                            theme.surface_alt(),
+                            Some(Stroke::new(1.0, theme.border())),
+                        );
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            "加载中…",
+                            fonts::regular(12.0),
+                            theme.muted(),
+                        );
+                    }
+                    if is_best {
+                        ui.painter().rect_stroke(
+                            rect,
+                            egui::CornerRadius::same(8),
+                            Stroke::new(2.0, theme.accent()),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if response.clicked() {
+                        *open_lightbox = Some(image.path.clone());
+                    }
+                    if review.overlay_on {
+                        if let Some(score) = cell_score {
+                            let badge = Rect::from_min_size(
+                                egui::pos2(rect.right() - 44.0, rect.top() + 8.0),
+                                Vec2::new(36.0, 22.0),
+                            );
+                            rounded_rect(
+                                ui.painter(),
+                                badge,
+                                6,
+                                if is_best {
+                                    theme.accent()
+                                } else {
+                                    theme.surface_alt()
+                                },
+                                Some(Stroke::new(1.0, theme.border())),
+                            );
+                            ui.painter().text(
+                                badge.center(),
+                                Align2::CENTER_CENTER,
+                                format!("{}", score.round() as i64),
+                                fonts::bold(12.0),
+                                if is_best { theme.white() } else { theme.text() },
+                            );
+                        }
+                    }
                 } else {
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::new(media_w, 140.0), Sense::hover());
                     rounded_rect(
                         ui.painter(),
                         rect,
@@ -1054,85 +1122,32 @@ fn result_card(
                         theme.surface_alt(),
                         Some(Stroke::new(1.0, theme.border())),
                     );
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        "加载中…",
-                        fonts::regular(12.0),
-                        theme.muted(),
+                }
+                if let Some(error) = &item.error {
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(error)
+                            .font(fonts::regular(11.0))
+                            .color(theme.danger()),
                     );
                 }
-                if is_best {
-                    ui.painter().rect_stroke(
-                        rect,
-                        egui::CornerRadius::same(8),
-                        Stroke::new(2.0, theme.accent()),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                if response.clicked() {
-                    *open_lightbox = Some(image.path.clone());
-                }
-                if review.overlay_on {
-                    if let Some(score) = cell_score {
-                        let badge = Rect::from_min_size(
-                            egui::pos2(rect.right() - 44.0, rect.top() + 8.0),
-                            Vec2::new(36.0, 22.0),
-                        );
-                        rounded_rect(
-                            ui.painter(),
-                            badge,
-                            6,
-                            if is_best {
-                                theme.accent()
-                            } else {
-                                theme.surface_alt()
-                            },
-                            Some(Stroke::new(1.0, theme.border())),
-                        );
-                        ui.painter().text(
-                            badge.center(),
-                            Align2::CENTER_CENTER,
-                            format!("{}", score.round() as i64),
-                            fonts::bold(12.0),
-                            if is_best { theme.white() } else { theme.text() },
-                        );
+                if item.status != XyzStatus::Running && item.status != XyzStatus::Queued {
+                    ui.add_space(6.0);
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        "重跑",
+                        Some("RefreshCw"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        *rerun_index = Some(index);
                     }
                 }
-            } else {
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(media_w, 140.0), Sense::hover());
-                rounded_rect(
-                    ui.painter(),
-                    rect,
-                    8,
-                    theme.surface_alt(),
-                    Some(Stroke::new(1.0, theme.border())),
-                );
-            }
-            if let Some(error) = &item.error {
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(error)
-                        .font(fonts::regular(11.0))
-                        .color(theme.danger()),
-                );
-            }
-            if item.status != XyzStatus::Running && item.status != XyzStatus::Queued {
-                ui.add_space(4.0);
-                if button_sized(
-                    ui,
-                    cx,
-                    ButtonKind::Secondary,
-                    ButtonSize::Sm,
-                    "重跑",
-                    Some("RefreshCw"),
-                    true,
-                )
-                .clicked()
-                {
-                    *rerun_index = Some(index);
-                }
-            }
+            });
         });
 }
 
