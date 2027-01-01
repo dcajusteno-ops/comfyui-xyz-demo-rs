@@ -1754,8 +1754,8 @@ fn compile_multi_layers<'a>(
     }
 }
 
-/// 分区阶段结束时间步（0.0–0.40 锁定各角色位置与服装色系，0.40–1.0 全提示词单通道精修）。
-pub const MULTI_REGION_STAGE_END: f64 = 0.40;
+/// 默认分区阶段结束时间步（0.0–0.50 锁定各角色位置与服饰，0.50–1.0 全提示词单通道精修）。
+pub const MULTI_REGION_STAGE_END: f64 = 0.50;
 
 /// 生成多人画框的当前编译预览文本（与 `build_multi_prompt` 实际下发逻辑一致）。
 pub fn compile_multi_prompt_preview(
@@ -1764,7 +1764,8 @@ pub fn compile_multi_prompt_preview(
     wildcards: &BTreeMap<String, Vec<String>>,
 ) -> String {
     let compiled = compile_multi_layers(params, resolved_seed, wildcards);
-    if compiled.regions.len() <= 1 {
+    let mode = crate::multi::normalize_fusion_mode(&params.fusion_mode);
+    if mode == crate::multi::FUSION_MODE_DIRECT || compiled.regions.len() <= 1 {
         let mut parts = compiled.global_parts;
         for (_, text) in compiled.regions {
             parts.push(text);
@@ -1773,12 +1774,39 @@ pub fn compile_multi_prompt_preview(
         if joined.trim().is_empty() {
             " ".to_owned()
         } else {
-            format!("[直连快速模式] {joined}")
+            format!("[直连融图] {joined}")
         }
+    } else if mode == crate::multi::FUSION_MODE_COUPLE {
+        let mut out = compiled.global_parts.join(", ");
+        for (layer, text) in &compiled.regions {
+            let m = crate::multi::clamp_mask_rect(&layer.mask);
+            let x1 = m.x.clamp(0.0, 1.0);
+            let x2 = (m.x + m.width).clamp(x1, 1.0);
+            let y1 = m.y.clamp(0.0, 1.0);
+            let y2 = (m.y + m.height).clamp(y1, 1.0);
+            let weight = if layer.weight.is_finite() {
+                layer.weight.clamp(0.0, 2.0)
+            } else {
+                1.0
+            };
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(&format!(
+                "COUPLE({x1:.2} {x2:.2}, {y1:.2} {y2:.2}, {weight:.2}) {text}"
+            ));
+        }
+        format!("[强分离 COUPLE] {out}")
     } else {
-        let mut lines = Vec::new();
+        let stage_end = params.region_stage_end.clamp(0.15, 0.80);
+        let g_str = params.region_global_strength.clamp(0.0, 1.0);
+        let mut lines = vec![format!(
+            "[快速融合 · 分离 {:.0}% · 全局底权 {:.2}]",
+            stage_end * 100.0,
+            g_str
+        )];
         if !compiled.global_parts.is_empty() {
-            lines.push(format!("[全局] {}", compiled.global_parts.join(", ")));
+            lines.push(format!("全局: {}", compiled.global_parts.join(", ")));
         }
         for (layer, text) in &compiled.regions {
             let m = crate::multi::clamp_mask_rect(&layer.mask);
@@ -1792,20 +1820,20 @@ pub fn compile_multi_prompt_preview(
                 1.0
             };
             lines.push(format!(
-                "[分区 x={x1:.2}..{x2:.2} y={y1:.2}..{y2:.2} w={weight:.2} 羽={}] {text}",
-                layer.feather
+                "{}({x1:.2}..{x2:.2},{y1:.2}..{y2:.2},w={weight:.2},羽={}): {text}",
+                layer.name, layer.feather
             ));
         }
         lines.join(" | ")
     }
 }
 
-/// 多人画框工作流（100% ComfyUI 内置节点）：
-/// - LoRA：内置 `LoraLoader` 链（与 `LoraManager` 像素一致，无 `PCLazyLoraLoader` `/` 静默失效问题，且更快）。
-/// - 单人 / 单区域 / 无区域：合并为单节点 `CLIPTextEncode`（跳过分区 Mask 与 `COUPLE`，避免 8GB 显存 2–2.8× 降速）。
-/// - 2+ 区域：`SolidMask` + `MaskComposite` + `FeatherMask` + `ConditioningSetMask(default)` +
-///   两阶段 `ConditioningSetTimestepRange`（`0.0–0.40` 分区锁位 + `0.40–1.0` 全提示词融合精修），
-///   实机挂真实 `zhe_style:0.4` 耗时 ~`19.6–22.3s`（相比 `PCLazyTextEncode COUPLE` 的 `47.7–50.1s` 快 2.2–2.5×）。
+/// 多人画框工作流（内置 `LoraLoader` + 三档可控融合引擎）：
+/// - `direct`（直连融图，或 `<= 1` 区域）：单节点 `CLIPTextEncode`，光影/LoRA 最纯，实测 ~`17.4–18.6s`。
+/// - `fast_mask`（默认，快速融合）：内置 `SolidMask + MaskComposite + FeatherMask + ConditioningSetMask(default)` +
+///   两阶段 `ConditioningSetTimestepRange`（`region_stage_end` 默认 `0.50`）+ 可调 `region_global_strength`（默认 `0.50`，
+///   防止 `1+1+1` 叠加冲淡画风与对比度），实测 ~`19.6–23.1s`。
+/// - `couple`（强分离防串色）：`PCLazyTextEncode` 跨注意力 `COUPLE(...)`，服饰分离最稳（挂 LoRA 时 ~`45–50s`）。
 pub fn build_multi_prompt(
     params: &MultiGenerationParams,
     wildcards: &BTreeMap<String, Vec<String>>,
@@ -1813,6 +1841,7 @@ pub fn build_multi_prompt(
     let base = &params.base;
     let resolved_seed = resolve_seed(base.seed, base.randomize_seed);
     let compiled = compile_multi_layers(params, resolved_seed, wildcards);
+    let mode = crate::multi::normalize_fusion_mode(&params.fusion_mode);
     let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, resolved_seed, wildcards);
     let negative_text = if negative_prompt.is_empty() {
         " ".to_owned()
@@ -1875,7 +1904,8 @@ pub fn build_multi_prompt(
         clip_ref = link(&node_id, 1);
     }
 
-    let final_positive = if compiled.regions.len() <= 1 {
+    let final_positive = if mode == crate::multi::FUSION_MODE_DIRECT || compiled.regions.len() <= 1
+    {
         let mut parts = compiled.global_parts;
         for (_, text) in compiled.regions {
             parts.push(text);
@@ -1900,10 +1930,49 @@ pub fn build_multi_prompt(
             ),
         );
         link("3", 0)
+    } else if mode == crate::multi::FUSION_MODE_COUPLE {
+        let mut out = compiled.global_parts.join(", ");
+        for (layer, text) in &compiled.regions {
+            let m = crate::multi::clamp_mask_rect(&layer.mask);
+            let x1 = m.x.clamp(0.0, 1.0);
+            let x2 = (m.x + m.width).clamp(x1, 1.0);
+            let y1 = m.y.clamp(0.0, 1.0);
+            let y2 = (m.y + m.height).clamp(y1, 1.0);
+            let weight = if layer.weight.is_finite() {
+                layer.weight.clamp(0.0, 2.0)
+            } else {
+                1.0
+            };
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(&format!(
+                "COUPLE({x1:.2} {x2:.2}, {y1:.2} {y2:.2}, {weight:.2}) {text}"
+            ));
+        }
+        let positive_text = if out.trim().is_empty() {
+            " ".to_owned()
+        } else {
+            out
+        };
+        prompt.insert(
+            "3".to_owned(),
+            node(
+                "PCLazyTextEncode",
+                "多人 COUPLE 正向编码",
+                json!({
+                    "clip": clip_ref.clone(),
+                    "text": positive_text,
+                }),
+            ),
+        );
+        link("3", 0)
     } else {
         let (canvas_w_i, canvas_h_i) = base.resolved_size();
         let canvas_w = canvas_w_i.max(16) as f64;
         let canvas_h = canvas_h_i.max(16) as f64;
+        let stage_end = params.region_stage_end.clamp(0.15, 0.80);
+        let global_strength = params.region_global_strength.clamp(0.0, 1.0);
         let global_text = {
             let joined = compiled.global_parts.join(", ");
             if joined.trim().is_empty() {
@@ -2065,17 +2134,57 @@ pub fn build_multi_prompt(
         }
 
         let reg_all_id = "comb_regions".to_owned();
-        prompt.insert(
-            reg_all_id.clone(),
-            node(
-                "ConditioningCombine",
-                "全局+分区",
-                json!({
-                    "conditioning_1": link("3", 0),
-                    "conditioning_2": region_cond.unwrap_or_else(|| link("3", 0)),
-                }),
-            ),
-        );
+        if global_strength <= 0.001 {
+            prompt.insert(
+                reg_all_id.clone(),
+                node(
+                    "ConditioningCombine",
+                    "分区条件",
+                    json!({
+                        "conditioning_1": region_cond.clone().unwrap_or_else(|| link("3", 0)),
+                        "conditioning_2": region_cond.unwrap_or_else(|| link("3", 0)),
+                    }),
+                ),
+            );
+        } else {
+            let global_stage_ref = if global_strength < 0.999 {
+                prompt.insert(
+                    "g_mask".to_owned(),
+                    node(
+                        "SolidMask",
+                        "全局底图 Mask",
+                        json!({ "value": 1.0, "width": canvas_w as i64, "height": canvas_h as i64 }),
+                    ),
+                );
+                prompt.insert(
+                    "g_sm".to_owned(),
+                    node(
+                        "ConditioningSetMask",
+                        "缩放全局底图权重",
+                        json!({
+                            "conditioning": link("3", 0),
+                            "mask": link("g_mask", 0),
+                            "strength": global_strength,
+                            "set_cond_area": "default",
+                        }),
+                    ),
+                );
+                link("g_sm", 0)
+            } else {
+                link("3", 0)
+            };
+            prompt.insert(
+                reg_all_id.clone(),
+                node(
+                    "ConditioningCombine",
+                    "全局+分区",
+                    json!({
+                        "conditioning_1": global_stage_ref,
+                        "conditioning_2": region_cond.unwrap_or_else(|| link("3", 0)),
+                    }),
+                ),
+            );
+        }
         prompt.insert(
             "ts_reg".to_owned(),
             node(
@@ -2084,7 +2193,7 @@ pub fn build_multi_prompt(
                 json!({
                     "conditioning": link(&reg_all_id, 0),
                     "start": 0.0,
-                    "end": MULTI_REGION_STAGE_END,
+                    "end": stage_end,
                 }),
             ),
         );
@@ -2095,7 +2204,7 @@ pub fn build_multi_prompt(
                 "全提示词融合精修",
                 json!({
                     "conditioning": link("3_full", 0),
-                    "start": MULTI_REGION_STAGE_END,
+                    "start": stage_end,
                     "end": 1.0,
                 }),
             ),
@@ -4150,6 +4259,8 @@ mod multi_tests {
         assert_eq!(prompt["r0_set"].inputs["strength"], 1.1);
         assert_eq!(prompt["r0_set"].inputs["set_cond_area"], "default");
         assert_eq!(prompt["r1_set"].class_type, "ConditioningSetMask");
+        assert_eq!(prompt["g_sm"].class_type, "ConditioningSetMask");
+        assert_eq!(prompt["g_sm"].inputs["strength"], 0.5);
         assert_eq!(prompt["ts_reg"].inputs["start"], 0.0);
         assert_eq!(prompt["ts_reg"].inputs["end"], MULTI_REGION_STAGE_END);
         assert_eq!(prompt["ts_glb"].inputs["start"], MULTI_REGION_STAGE_END);
@@ -4169,6 +4280,30 @@ mod multi_tests {
             .as_str()
             .unwrap()
             .starts_with("多人/"));
+    }
+
+    #[test]
+    fn multi_prompt_modes_direct_and_couple() {
+        let mut p = params();
+        p.global_prompt = "city, 2girls".to_owned();
+        p.characters[2].prompt = "1girl, black hair".to_owned();
+        p.characters[5].prompt = "1girl, silver hair".to_owned();
+        p.fusion_mode = crate::multi::FUSION_MODE_DIRECT.to_owned();
+        let direct = build_multi_prompt(&p, &BTreeMap::new());
+        assert_eq!(direct["3"].class_type, "CLIPTextEncode");
+        assert_eq!(
+            direct["3"].inputs["text"],
+            "city, 2girls, 1girl, black hair, 1girl, silver hair"
+        );
+        assert!(!direct.contains_key("r0_set"));
+
+        p.fusion_mode = crate::multi::FUSION_MODE_COUPLE.to_owned();
+        let couple = build_multi_prompt(&p, &BTreeMap::new());
+        assert_eq!(couple["3"].class_type, "PCLazyTextEncode");
+        assert!(couple["3"].inputs["text"]
+            .as_str()
+            .unwrap()
+            .contains("COUPLE("));
     }
 
     #[test]

@@ -80,6 +80,26 @@ fn default_global_tail_strength() -> f64 {
     0.25
 }
 
+pub const FUSION_MODE_FAST_MASK: &str = "fast_mask";
+pub const FUSION_MODE_COUPLE: &str = "couple";
+pub const FUSION_MODE_DIRECT: &str = "direct";
+
+fn default_region_stage_end() -> f64 {
+    0.50
+}
+
+fn default_region_global_strength() -> f64 {
+    0.50
+}
+
+pub fn normalize_fusion_mode(raw: &str) -> &'static str {
+    match raw.trim() {
+        FUSION_MODE_COUPLE => FUSION_MODE_COUPLE,
+        FUSION_MODE_DIRECT => FUSION_MODE_DIRECT,
+        _ => FUSION_MODE_FAST_MASK,
+    }
+}
+
 pub fn normalize_layer_kind(raw: &str) -> &'static str {
     match raw.trim() {
         LAYER_KIND_BACKGROUND => LAYER_KIND_BACKGROUND,
@@ -176,6 +196,12 @@ pub struct MultiGenerationParams {
     /// 后段分区阶段保留的全局背景权重（0.0–1.0）：压低到 0.2–0.3 可防止全局/背景压过角色框。
     #[serde(default = "default_global_tail_strength")]
     pub global_tail_strength: f64,
+    /// `fast_mask` 模式下分区锁位阶段占比（0.15–0.80）：越高越防串色，越低越自然融图。
+    #[serde(default = "default_region_stage_end")]
+    pub region_stage_end: f64,
+    /// `fast_mask` 模式下分区阶段内全局提示词的叠加权重（0.0–1.0）：避免 1.0+1.0+1.0 三重叠加冲淡画风与对比度。
+    #[serde(default = "default_region_global_strength")]
+    pub region_global_strength: f64,
     #[serde(default = "default_canvas_size")]
     pub canvas_width: i64,
     #[serde(default = "default_canvas_size")]
@@ -189,7 +215,7 @@ fn default_syntax_mode() -> String {
 }
 
 fn default_fusion_mode() -> String {
-    "mask_overlap".to_owned()
+    FUSION_MODE_FAST_MASK.to_owned()
 }
 
 fn default_canvas_size() -> i64 {
@@ -221,6 +247,8 @@ pub fn default_multi_params() -> MultiGenerationParams {
         region_area_mode: default_region_area_mode(),
         global_phase_end: default_global_phase_end(),
         global_tail_strength: default_global_tail_strength(),
+        region_stage_end: default_region_stage_end(),
+        region_global_strength: default_region_global_strength(),
         canvas_width: 1024,
         canvas_height: 1024,
         characters: template_characters(),
@@ -1016,7 +1044,7 @@ mod tests {
             "多人/%date:yyyy-MM-dd%/ComfyUI"
         );
         assert_eq!(params.syntax_mode, "attention_couple");
-        assert_eq!(params.fusion_mode, "mask_overlap");
+        assert_eq!(params.fusion_mode, FUSION_MODE_FAST_MASK);
         assert_eq!(params.canvas_width, 1024);
         assert_eq!(params.canvas_height, 1024);
         assert_eq!(params.characters.len(), 8);

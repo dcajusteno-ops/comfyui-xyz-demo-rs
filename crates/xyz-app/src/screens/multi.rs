@@ -881,11 +881,158 @@ fn multi_settings(
                 );
             }
             ui.add_space(6.0);
-            muted_label(
-                ui,
-                theme,
-                "引擎：内置 LoraLoader · 单人直连 CLIPTextEncode · 多人分区 Mask + 0.40 阶段融合（兼顾位置分离与速度）",
-            );
+            // 一键引擎模式切换（快速融合 / 强分离防串色 / 直连融图）
+            let cur_mode = core::normalize_fusion_mode(&state.multi_tab.params.fusion_mode);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                ui.label(
+                    egui::RichText::new("融合引擎")
+                        .font(fonts::bold(11.5))
+                        .color(theme.muted()),
+                );
+                for (mode_id, label, tip) in [
+                    (
+                        core::FUSION_MODE_FAST_MASK,
+                        "快速融合 (~22s)",
+                        "内置两阶段分区 Mask：兼顾位置控制、画风对比度与出图速度（推荐日常）",
+                    ),
+                    (
+                        core::FUSION_MODE_COUPLE,
+                        "强分离防串色 (~45s)",
+                        "PCLazyTextEncode 跨注意力 COUPLE：服饰分离最稳，但挂 LoRA 时耗时翻倍",
+                    ),
+                    (
+                        core::FUSION_MODE_DIRECT,
+                        "直连融图 (~18s)",
+                        "跳过分区 Mask 直接合并提示词：光影/LoRA 质感最纯，但不锁左右位置",
+                    ),
+                ] {
+                    let kind = if cur_mode == mode_id {
+                        ButtonKind::Primary
+                    } else {
+                        ButtonKind::Secondary
+                    };
+                    if button_sized(ui, cx, kind, ButtonSize::Sm, label, None, true)
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        state.multi_tab.params.fusion_mode = mode_id.to_owned();
+                        *changed = true;
+                    }
+                }
+            });
+            if cur_mode == core::FUSION_MODE_FAST_MASK {
+                ui.add_space(6.0);
+                let avail_w = ui.available_width();
+                let slider_gap = 12.0;
+                let col_w = ((avail_w - slider_gap) * 0.5).max(130.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = slider_gap;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(col_w, 0.0),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "分离强度（分区占比） {:.0}%",
+                                        state.multi_tab.params.region_stage_end * 100.0
+                                    ))
+                                    .font(fonts::regular(11.5))
+                                    .color(theme.text()),
+                                );
+                            });
+                            if f64_slider(
+                                ui,
+                                theme,
+                                &mut state.multi_tab.params.region_stage_end,
+                                0.15..=0.80,
+                                (col_w - 8.0).max(80.0),
+                            ) {
+                                *changed = true;
+                            }
+                        },
+                    );
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(col_w, 0.0),
+                        Layout::top_down(Align::LEFT),
+                        |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "全局底图权重 {:.2}",
+                                        state.multi_tab.params.region_global_strength
+                                    ))
+                                    .font(fonts::regular(11.5))
+                                    .color(theme.text()),
+                                );
+                            });
+                            if f64_slider(
+                                ui,
+                                theme,
+                                &mut state.multi_tab.params.region_global_strength,
+                                0.0..=1.0,
+                                (col_w - 8.0).max(80.0),
+                            ) {
+                                *changed = true;
+                            }
+                        },
+                    );
+                });
+                muted_label(
+                    ui,
+                    theme,
+                    "提示：全局底权压低到 0.40–0.60 可避免三重叠加冲淡画风与对比度；分离强度拉高更防串色。",
+                );
+            }
+            // 检测启用 LoRA 缺失的触发词，提供一键补齐按钮
+            let lower_global = state.multi_tab.params.global_prompt.to_ascii_lowercase();
+            let mut missing_triggers: Vec<String> = Vec::new();
+            for lora in state.multi_tab.params.base.loras.iter().filter(|l| l.active) {
+                for raw_tw in &lora.trigger_words {
+                    let tw = raw_tw.trim();
+                    if !tw.is_empty()
+                        && !lower_global.contains(&tw.to_ascii_lowercase())
+                        && !missing_triggers
+                            .iter()
+                            .any(|x| x.eq_ignore_ascii_case(tw))
+                    {
+                        missing_triggers.push(tw.to_owned());
+                    }
+                }
+            }
+            if !missing_triggers.is_empty() {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    let preview_tw = missing_triggers.join(", ");
+                    ui.label(
+                        egui::RichText::new(format!("检测到 LoRA 触发词未加入全局：{preview_tw}"))
+                            .font(fonts::regular(11.5))
+                            .color(theme.warning()),
+                    );
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        "一键插入触发词",
+                        Some("Plus"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        let cur = state.multi_tab.params.global_prompt.trim();
+                        state.multi_tab.params.global_prompt = if cur.is_empty() {
+                            preview_tw
+                        } else {
+                            format!("{preview_tw}, {cur}")
+                        };
+                        *changed = true;
+                    }
+                });
+            }
+            ui.add_space(6.0);
             let compiled = xyz_core::workflow::compile_multi_prompt_preview(
                 &state.multi_tab.params,
                 0,
@@ -1352,6 +1499,42 @@ fn canvas_panel(
                 *changed = true;
             }
         }
+        // 当前选中图层快捷排布
+        if !state.multi_tab.selected_id.is_empty() {
+            for (preset_label, rect_vals) in [
+                ("左半", (0.04, 0.08, 0.48, 0.84)),
+                ("右半", (0.48, 0.08, 0.48, 0.84)),
+                ("居中", (0.18, 0.08, 0.64, 0.84)),
+            ] {
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    preset_label,
+                    None,
+                    true,
+                )
+                .on_hover_text("将当前选中画框一键对齐到该位置")
+                .clicked()
+                {
+                    let sel = state.multi_tab.selected_id.clone();
+                    if let Some(c) = state
+                        .multi_tab
+                        .params
+                        .characters
+                        .iter_mut()
+                        .find(|c| c.id == sel)
+                    {
+                        c.mask.x = rect_vals.0;
+                        c.mask.y = rect_vals.1;
+                        c.mask.width = rect_vals.2;
+                        c.mask.height = rect_vals.3;
+                        *changed = true;
+                    }
+                }
+            }
+        }
     });
 }
 
@@ -1522,15 +1705,21 @@ fn character_panel(
                     });
                 }
                 1 => {
-                    field(ui, theme, "权重", |ui| {
-                        if f64_input(ui, &mut next.weight, 0.0..=2.0, 0.05, 2, w) {
+                    field(ui, theme, &format!("权重 {:.2}", next.weight), |ui| {
+                        if f64_slider(ui, theme, &mut next.weight, 0.0..=2.0, (w - 4.0).max(40.0)) {
                             local = true;
                         }
                     });
                 }
                 _ => {
-                    field(ui, theme, "羽化 px", |ui| {
-                        if f64_input(ui, &mut next.feather, 0.0..=128.0, 1.0, 0, w) {
+                    field(ui, theme, &format!("羽化 {:.0}px", next.feather), |ui| {
+                        if f64_slider(
+                            ui,
+                            theme,
+                            &mut next.feather,
+                            0.0..=80.0,
+                            (w - 4.0).max(40.0),
+                        ) {
                             local = true;
                         }
                     });

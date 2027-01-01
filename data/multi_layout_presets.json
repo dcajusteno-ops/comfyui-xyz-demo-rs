@@ -5,21 +5,31 @@
       "label": "女女侧脸亲吻",
       "category": "女女",
       "suggested_aspect": "4:3",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, (kiss:1.2), (lips touching:1.2), side view, profile, balanced heads, head-to-head, face-to-face, eyes closed, blushing, romantic, close-up, upper body, warm sunset light, soft bokeh background, glowing rim light, detailed hair",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, (kiss:1.2), (lips touching:1.2), side view, profile, balanced heads, head-to-head, face-to-face, eyes closed, blushing, romantic, close-up, upper body, warm sunset light, cinematic bokeh background, rich contrast, glowing rim light, detailed hair",
       "negative_prompt": "worst quality, low quality, normal quality, blurry, jpeg artifacts, bad anatomy, deformed face, misaligned lips, weird chin, extra eye, asymmetrical eyes, (bad hands:1.3), (extra hands:1.2), (extra fingers:1.2), missing fingers, fused fingers, long fingers, tangled hands, mutated hands, floating hand, watermark, signature, text, 1boy, male",
-      "bg_caption": "warm sunset window light, soft golden bokeh, shallow depth of field, cozy indoor atmosphere",
+      "bg_caption": "warm sunset window light, rich golden bokeh, shallow depth of field, cozy indoor atmosphere",
       "chars": [
         {
           "name": "左侧角色",
           "prompt": "1girl, black hair, long straight hair, blunt bangs, sidelocks, white blouse, (facing right:1.15), profile, eyes closed, long eyelashes, gentle expression, leaning forward",
-          "bbox": [0.05, 0.08, 0.50, 0.84],
+          "bbox": [
+            0.05,
+            0.08,
+            0.5,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 24
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, silver hair, wavy medium hair, blue ribbon hair ornament, navy sailor uniform, (facing left:1.15), profile, eyes closed, long eyelashes, slightly shy, leaning forward",
-          "bbox": [0.46, 0.08, 0.49, 0.84],
+          "bbox": [
+            0.46,
+            0.08,
+            0.49,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 24
         }
@@ -29,21 +39,31 @@
       "label": "女女托脸亲吻",
       "category": "女女",
       "suggested_aspect": "4:3",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, (kiss:1.2), (lips touching:1.2), side view, profile, balanced heads, face-to-face, eyes closed, blushing, tender, romantic, close-up, upper body, warm evening light, soft bokeh, glowing rim light",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, (kiss:1.2), (lips touching:1.2), side view, profile, balanced heads, face-to-face, eyes closed, blushing, tender, romantic, close-up, upper body, warm evening light, cinematic bokeh, glowing rim light",
       "negative_prompt": "worst quality, low quality, normal quality, blurry, jpeg artifacts, bad anatomy, deformed face, misaligned lips, extra eye, (bad hands:1.3), (extra hands:1.2), (extra fingers:1.2), missing fingers, fused fingers, tangled hands, floating hand, watermark, signature, text, 1boy, male",
-      "bg_caption": "soft golden evening interior, warm bokeh lights, dreamy backlit haze",
+      "bg_caption": "soft golden evening interior, warm bokeh lights, rich rim light, crisp shadows",
       "chars": [
         {
           "name": "左侧角色",
           "prompt": "1girl, black hair, long straight hair, blunt bangs, white shirt, (facing right:1.15), profile, eyes closed, long eyelashes, (one hand gently cupping partner's cheek:1.15), slender fingers, leaning forward",
-          "bbox": [0.04, 0.06, 0.52, 0.88],
+          "bbox": [
+            0.04,
+            0.06,
+            0.52,
+            0.88
+          ],
           "weight": 1.05,
           "feather": 22
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, blonde hair, wavy medium hair, cardigan, (facing left:1.15), profile, eyes closed, long eyelashes, blushing, shy expression, hand resting on partner's shoulder, leaning forward",
-          "bbox": [0.46, 0.06, 0.50, 0.88],
+          "bbox": [
+            0.46,
+            0.06,
+            0.5,
+            0.88
+          ],
           "weight": 1.0,
           "feather": 22
         }
@@ -53,20 +73,30 @@
       "label": "女女额头相抵",
       "category": "女女",
       "suggested_aspect": "4:3",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, forehead-to-forehead, nose-to-nose, face-to-face, side view, profile, eyes closed, soft smile, blushing, intimate, romantic, upper body, warm sunlight, shallow depth of field",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, forehead-to-forehead, nose-to-nose, face-to-face, side view, profile, eyes closed, gentle smile, blushing, intimate, romantic, upper body, warm sunlight, shallow depth of field",
       "bg_caption": "sunlit room by sheer white curtains, floating dust motes, gentle golden rays",
       "chars": [
         {
           "name": "左侧角色",
           "prompt": "1girl, dark brown hair, long hair, white dress, facing right, profile, eyes closed, gentle smile, warm blush",
-          "bbox": [0.06, 0.08, 0.48, 0.84],
+          "bbox": [
+            0.06,
+            0.08,
+            0.48,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 20
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, pink hair, short bob hair, hair clip, pastel blouse, facing left, profile, eyes closed, soft happy smile, warm blush",
-          "bbox": [0.46, 0.08, 0.48, 0.84],
+          "bbox": [
+            0.46,
+            0.08,
+            0.48,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 20
         }
@@ -76,20 +106,30 @@
       "label": "女女拥抱贴颊",
       "category": "女女",
       "suggested_aspect": "1:1",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, hug, cheek-to-cheek, close together, warm embrace, happy, blushing, romantic, upper body, cozy soft lighting, shallow depth of field",
-      "bg_caption": "cozy sunlit bedroom, soft linen curtains, warm pastel tones, dreamy bokeh",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, hug, cheek-to-cheek, close together, warm embrace, happy, blushing, romantic, upper body, warm cinematic lighting, detailed shadows, shallow depth of field",
+      "bg_caption": "cozy sunlit bedroom, soft linen curtains, rich warm tones, clear shadows, cinematic bokeh",
       "chars": [
         {
           "name": "左侧角色",
           "prompt": "1girl, black hair, ponytail, beige sweater, embracing partner, eyes closed, peaceful smile",
-          "bbox": [0.08, 0.10, 0.48, 0.82],
+          "bbox": [
+            0.08,
+            0.1,
+            0.48,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 24
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, silver hair, long wavy hair, cream cardigan, leaning into embrace, gentle blush, soft smile",
-          "bbox": [0.44, 0.10, 0.48, 0.82],
+          "bbox": [
+            0.44,
+            0.1,
+            0.48,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 24
         }
@@ -99,20 +139,30 @@
       "label": "女女并肩牵手",
       "category": "女女",
       "suggested_aspect": "3:4",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, holding hands, standing side by side, looking at each other, smiling, blushing, cowboy shot, soft afternoon sunlight, depth of field",
-      "bg_caption": "tree-lined park path, dappled sunlight, soft green foliage bokeh",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, holding hands, standing side by side, looking at each other, smiling, blushing, cowboy shot, golden afternoon sunlight, rich shadows, depth of field",
+      "bg_caption": "tree-lined park path, dappled sunlight, vivid green foliage bokeh",
       "chars": [
         {
           "name": "左侧角色",
           "prompt": "1girl, long dark hair, white sundress, straw hat, looking right, gentle smile, warm expression",
-          "bbox": [0.04, 0.10, 0.46, 0.82],
+          "bbox": [
+            0.04,
+            0.1,
+            0.46,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 18
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, short blonde hair, light blue summer blouse, pleated skirt, looking left, bright smile, slight blush",
-          "bbox": [0.50, 0.10, 0.46, 0.82],
+          "bbox": [
+            0.5,
+            0.1,
+            0.46,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 18
         }
@@ -123,19 +173,29 @@
       "category": "女女",
       "suggested_aspect": "16:9",
       "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, yuri, lap pillow, peaceful, tender, warm afternoon light, dappled sunlight, cozy relaxing atmosphere",
-      "bg_caption": "quiet wooden veranda overlooking a lush garden, soft warm breeze, sunlight through leaves",
+      "bg_caption": "quiet wooden veranda overlooking a lush garden, gentle warm breeze, sunlight through leaves",
       "chars": [
         {
           "name": "坐姿角色",
           "prompt": "1girl, long brown hair, cream knit cardigan, sitting upright, looking down affectionately, gentle smile, brushing partner's hair",
-          "bbox": [0.05, 0.06, 0.45, 0.88],
+          "bbox": [
+            0.05,
+            0.06,
+            0.45,
+            0.88
+          ],
           "weight": 1.0,
           "feather": 22
         },
         {
           "name": "躺卧角色",
           "prompt": "1girl, silver hair, white blouse, lying down resting head on lap, eyes closed, peaceful relaxed smile",
-          "bbox": [0.40, 0.36, 0.56, 0.56],
+          "bbox": [
+            0.4,
+            0.36,
+            0.56,
+            0.56
+          ],
           "weight": 1.0,
           "feather": 22
         }
@@ -145,20 +205,30 @@
       "label": "双人对视近景",
       "category": "双人",
       "suggested_aspect": "4:3",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, close-up, looking at each other, face-to-face, soft dramatic lighting, detailed eyes, delicate eyelashes, upper body",
-      "bg_caption": "softly blurred warm interior background, shallow depth of field, atmospheric rim light",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, close-up, looking at each other, face-to-face, dramatic cinematic lighting, rich contrast, detailed shadows, detailed eyes, delicate eyelashes, upper body",
+      "bg_caption": "rich warm interior background, shallow depth of field, atmospheric rim light",
       "chars": [
         {
           "name": "左侧角色",
           "prompt": "1girl, black hair, sharp amber eyes, dark uniform jacket, facing right, calm expression",
-          "bbox": [0.04, 0.08, 0.46, 0.84],
+          "bbox": [
+            0.04,
+            0.08,
+            0.46,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 16
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, silver hair, clear blue eyes, white school uniform, facing left, gentle curious expression",
-          "bbox": [0.50, 0.08, 0.46, 0.84],
+          "bbox": [
+            0.5,
+            0.08,
+            0.46,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 16
         }
@@ -174,14 +244,24 @@
         {
           "name": "左侧角色",
           "prompt": "1girl, crimson hair, ponytail, dark jacket, looking back over shoulder, cool smirk",
-          "bbox": [0.06, 0.08, 0.45, 0.86],
+          "bbox": [
+            0.06,
+            0.08,
+            0.45,
+            0.86
+          ],
           "weight": 1.0,
           "feather": 16
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, blue hair, long straight hair, white coat, looking forward, calm determined eyes",
-          "bbox": [0.49, 0.08, 0.45, 0.86],
+          "bbox": [
+            0.49,
+            0.08,
+            0.45,
+            0.86
+          ],
           "weight": 1.0,
           "feather": 16
         }
@@ -192,19 +272,29 @@
       "category": "双人",
       "suggested_aspect": "16:9",
       "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, walking side by side, looking at viewer, casual clothes, cheerful, full body, bright daylight",
-      "bg_caption": "wide Japanese shopping street, clear blue sky, soft lens flare, shallow depth of field",
+      "bg_caption": "wide Japanese shopping street, clear blue sky, crisp sunlight flare, shallow depth of field",
       "chars": [
         {
           "name": "左侧角色",
           "prompt": "1girl, chestnut hair, side braid, cream hoodie, denim skirt, smiling, waving slightly",
-          "bbox": [0.12, 0.12, 0.36, 0.80],
+          "bbox": [
+            0.12,
+            0.12,
+            0.36,
+            0.8
+          ],
           "weight": 1.0,
           "feather": 16
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, black hair, short bob, navy cardigan, pleated skirt, holding tote bag, happy smile",
-          "bbox": [0.52, 0.12, 0.36, 0.80],
+          "bbox": [
+            0.52,
+            0.12,
+            0.36,
+            0.8
+          ],
           "weight": 1.0,
           "feather": 16
         }
@@ -220,14 +310,24 @@
         {
           "name": "左侧角色",
           "prompt": "1girl, brown hair, wavy hair, beige dress, sitting, smiling, resting chin on hand, looking right",
-          "bbox": [0.06, 0.10, 0.38, 0.72],
+          "bbox": [
+            0.06,
+            0.1,
+            0.38,
+            0.72
+          ],
           "weight": 1.0,
           "feather": 18
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, blonde hair, ribbon, white blouse, sitting, holding teacup, cheerful smile, looking left",
-          "bbox": [0.56, 0.10, 0.38, 0.72],
+          "bbox": [
+            0.56,
+            0.1,
+            0.38,
+            0.72
+          ],
           "weight": 1.0,
           "feather": 18
         }
@@ -236,7 +336,12 @@
         {
           "name": "茶桌甜点",
           "prompt": "wooden cafe table, white porcelain teapot, teacups, strawberry shortcake on plate, flowers in small vase",
-          "bbox": [0.28, 0.58, 0.44, 0.38],
+          "bbox": [
+            0.28,
+            0.58,
+            0.44,
+            0.38
+          ],
           "weight": 0.9,
           "feather": 20
         }
@@ -246,20 +351,30 @@
       "label": "双人回眸互动",
       "category": "双人",
       "suggested_aspect": "3:4",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, foreground and midground, depth of field, cinematic framing, soft golden hour light",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, foreground and midground, depth of field, cinematic framing, rich golden hour light, long shadows",
       "bg_caption": "stone staircase lined with green trees, warm late afternoon shadows, glowing sky",
       "chars": [
         {
           "name": "前景角色",
           "prompt": "1girl, long dark hair, white shirt, closer to camera, looking back over shoulder, soft smile",
-          "bbox": [0.08, 0.18, 0.50, 0.78],
+          "bbox": [
+            0.08,
+            0.18,
+            0.5,
+            0.78
+          ],
           "weight": 1.05,
           "feather": 22
         },
         {
           "name": "后景角色",
           "prompt": "1girl, silver hair, light coat, standing slightly behind and right, gentle wave, warm expression",
-          "bbox": [0.48, 0.08, 0.46, 0.74],
+          "bbox": [
+            0.48,
+            0.08,
+            0.46,
+            0.74
+          ],
           "weight": 0.95,
           "feather": 22
         }
@@ -275,14 +390,24 @@
         {
           "name": "上方角色",
           "prompt": "1girl, blonde hair, twintails, sailor uniform, leaning over railing, cheerful smile, looking down",
-          "bbox": [0.08, 0.06, 0.48, 0.62],
+          "bbox": [
+            0.08,
+            0.06,
+            0.48,
+            0.62
+          ],
           "weight": 1.0,
           "feather": 20
         },
         {
           "name": "下方角色",
           "prompt": "1girl, black hair, short hair, dark blazer, sitting on steps, calm smile, looking up",
-          "bbox": [0.44, 0.34, 0.50, 0.60],
+          "bbox": [
+            0.44,
+            0.34,
+            0.5,
+            0.6
+          ],
           "weight": 1.0,
           "feather": 20
         }
@@ -292,13 +417,18 @@
       "label": "单人半身竖构图",
       "category": "单人",
       "suggested_aspect": "2:3",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1girl, solo, upper body, portrait, soft key light, detailed eyes, clean composition",
-      "bg_caption": "minimalist warm studio backdrop, subtle light gradient, clean negative space",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1girl, solo, upper body, portrait, crisp key light, rich contrast, detailed shadows, detailed eyes, clean composition",
+      "bg_caption": "minimalist warm studio backdrop, refined studio lighting gradient, rich contrast, clean negative space",
       "chars": [
         {
           "name": "主角色",
           "prompt": "1girl, black hair, long straight hair, red eyes, white blouse, gentle gaze, looking at viewer",
-          "bbox": [0.12, 0.08, 0.76, 0.88],
+          "bbox": [
+            0.12,
+            0.08,
+            0.76,
+            0.88
+          ],
           "weight": 1.0,
           "feather": 24
         }
@@ -309,12 +439,17 @@
       "category": "单人",
       "suggested_aspect": "16:9",
       "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1girl, solo, cinematic widescreen, rule of thirds, close-up, shallow depth of field, glowing rim light",
-      "bg_caption": "soft city night bokeh, cool blue and warm amber lights, dreamy atmosphere",
+      "bg_caption": "vibrant city night bokeh, high contrast, cool blue and warm amber lights, cinematic contrast",
       "chars": [
         {
           "name": "主角色",
           "prompt": "1girl, silver hair, wavy hair, blue eyes, dark coat, looking slightly left, serene expression",
-          "bbox": [0.12, 0.08, 0.46, 0.86],
+          "bbox": [
+            0.12,
+            0.08,
+            0.46,
+            0.86
+          ],
           "weight": 1.0,
           "feather": 26
         }
@@ -324,13 +459,18 @@
       "label": "单人全身留白",
       "category": "单人",
       "suggested_aspect": "3:4",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1girl, solo, full body, standing, graceful posture, airy negative space, soft natural light",
-      "bg_caption": "vast pale sky over quiet shallow beach water, soft horizon reflection, pastel clouds",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1girl, solo, full body, standing, graceful posture, clean negative space, crisp natural daylight, rich contrast",
+      "bg_caption": "vast pale sky over quiet shallow beach water, clear horizon reflection, vivid sky clouds, detailed shadows",
       "chars": [
         {
           "name": "主角色",
           "prompt": "1girl, chestnut hair, flowing white sundress, barefoot, gentle breeze, calm smile",
-          "bbox": [0.24, 0.16, 0.52, 0.78],
+          "bbox": [
+            0.24,
+            0.16,
+            0.52,
+            0.78
+          ],
           "weight": 1.0,
           "feather": 20
         }
@@ -340,13 +480,18 @@
       "label": "单人靠窗逆光",
       "category": "单人",
       "suggested_aspect": "2:3",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1girl, solo, backlit, window light, floating dust motes, ethereal atmosphere, detailed hair glow",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1girl, solo, backlit, window light, floating dust motes, crisp backlit contrast, detailed hair glow",
       "bg_caption": "tall sunlit window with sheer white curtains gently billowing, warm golden rays",
       "chars": [
         {
           "name": "主角色",
           "prompt": "1girl, dark blue hair, long hair, white knit sweater, looking out window, soft profile",
-          "bbox": [0.18, 0.10, 0.64, 0.84],
+          "bbox": [
+            0.18,
+            0.1,
+            0.64,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 24
         }
@@ -357,26 +502,41 @@
       "category": "多人",
       "suggested_aspect": "4:3",
       "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 3girls, group portrait, triangle composition, harmonious lighting, looking at viewer, cheerful",
-      "bg_caption": "bright sunlit rooftop terrace, clear blue sky, soft clouds, crisp daylight",
+      "bg_caption": "bright sunlit rooftop terrace, clear blue sky, crisp white clouds, crisp daylight",
       "chars": [
         {
           "name": "中间角色",
           "prompt": "1girl, blonde hair, long wavy hair, red ribbon, white blouse, bright smile, center front",
-          "bbox": [0.28, 0.08, 0.44, 0.86],
+          "bbox": [
+            0.28,
+            0.08,
+            0.44,
+            0.86
+          ],
           "weight": 1.05,
           "feather": 18
         },
         {
           "name": "左侧角色",
           "prompt": "1girl, black hair, short bob, navy uniform, gentle smile, standing left",
-          "bbox": [0.02, 0.22, 0.36, 0.72],
+          "bbox": [
+            0.02,
+            0.22,
+            0.36,
+            0.72
+          ],
           "weight": 1.0,
           "feather": 18
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, brown hair, ponytail, beige cardigan, wink, playful smile, standing right",
-          "bbox": [0.62, 0.22, 0.36, 0.72],
+          "bbox": [
+            0.62,
+            0.22,
+            0.36,
+            0.72
+          ],
           "weight": 1.0,
           "feather": 18
         }
@@ -392,21 +552,36 @@
         {
           "name": "左角色",
           "prompt": "1girl, pink hair, twin braids, white tee, denim shorts, cheerful peace sign",
-          "bbox": [0.03, 0.10, 0.31, 0.82],
+          "bbox": [
+            0.03,
+            0.1,
+            0.31,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 14
         },
         {
           "name": "中角色",
           "prompt": "1girl, black hair, long straight hair, light blue sundress, calm warm smile",
-          "bbox": [0.34, 0.08, 0.32, 0.84],
+          "bbox": [
+            0.34,
+            0.08,
+            0.32,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 14
         },
         {
           "name": "右角色",
           "prompt": "1girl, blonde hair, short hair, yellow cardigan, pleated skirt, happy grin",
-          "bbox": [0.66, 0.10, 0.31, 0.82],
+          "bbox": [
+            0.66,
+            0.1,
+            0.31,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 14
         }
@@ -416,27 +591,42 @@
       "label": "三人前中后景深",
       "category": "多人",
       "suggested_aspect": "16:9",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 3girls, layered depth, cinematic perspective, soft bokeh, golden hour sunlight",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 3girls, layered depth, cinematic perspective, cinematic bokeh, golden hour sunlight",
       "bg_caption": "quiet autumn park avenue covered in golden ginkgo leaves, warm sunbeams",
       "chars": [
         {
           "name": "前景左",
           "prompt": "1girl, dark brown hair, wool scarf, close-up, looking at viewer, soft smile",
-          "bbox": [0.04, 0.12, 0.38, 0.84],
+          "bbox": [
+            0.04,
+            0.12,
+            0.38,
+            0.84
+          ],
           "weight": 1.05,
           "feather": 22
         },
         {
           "name": "中景中",
           "prompt": "1girl, silver hair, trench coat, walking, turning head, gentle expression",
-          "bbox": [0.36, 0.16, 0.30, 0.72],
+          "bbox": [
+            0.36,
+            0.16,
+            0.3,
+            0.72
+          ],
           "weight": 1.0,
           "feather": 20
         },
         {
           "name": "后景右",
           "prompt": "1girl, auburn hair, knit sweater, waving happily, soft depth blur",
-          "bbox": [0.66, 0.22, 0.28, 0.62],
+          "bbox": [
+            0.66,
+            0.22,
+            0.28,
+            0.62
+          ],
           "weight": 0.9,
           "feather": 20
         }
@@ -447,33 +637,53 @@
       "category": "多人",
       "suggested_aspect": "16:9",
       "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 4girls, friends, group portrait, lively joyful atmosphere, warm lighting, upper body",
-      "bg_caption": "cozy sunlit room decorated with string lights and potted plants, soft pastel bokeh",
+      "bg_caption": "cozy sunlit room decorated with string lights and potted plants, warm crisp bokeh, rich contrast",
       "chars": [
         {
           "name": "角色 1",
           "prompt": "1girl, black hair, long straight hair, white blouse, gentle smile",
-          "bbox": [0.02, 0.12, 0.24, 0.80],
+          "bbox": [
+            0.02,
+            0.12,
+            0.24,
+            0.8
+          ],
           "weight": 1.0,
           "feather": 12
         },
         {
           "name": "角色 2",
           "prompt": "1girl, blonde hair, wavy hair, pink sweater, bright laugh",
-          "bbox": [0.26, 0.10, 0.24, 0.82],
+          "bbox": [
+            0.26,
+            0.1,
+            0.24,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 12
         },
         {
           "name": "角色 3",
           "prompt": "1girl, silver hair, bob cut, blue cardigan, shy smile",
-          "bbox": [0.50, 0.12, 0.24, 0.80],
+          "bbox": [
+            0.5,
+            0.12,
+            0.24,
+            0.8
+          ],
           "weight": 1.0,
           "feather": 12
         },
         {
           "name": "角色 4",
           "prompt": "1girl, brown hair, ponytail, green jacket, energetic peace sign",
-          "bbox": [0.74, 0.10, 0.24, 0.82],
+          "bbox": [
+            0.74,
+            0.1,
+            0.24,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 12
         }
@@ -483,21 +693,31 @@
       "label": "男女侧脸亲吻",
       "category": "男女",
       "suggested_aspect": "4:3",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1boy, 1girl, couple, (kiss:1.2), (lips touching:1.2), side view, profile, eyes closed, blushing, romantic, close-up, upper body, warm sunset light, soft bokeh",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1boy, 1girl, couple, (kiss:1.2), (lips touching:1.2), side view, profile, eyes closed, blushing, romantic, close-up, standing, upper body, fully clothed, warm sunset light, cinematic bokeh",
       "negative_prompt": "worst quality, low quality, normal quality, blurry, jpeg artifacts, bad anatomy, deformed face, misaligned lips, extra eye, (bad hands:1.3), (extra hands:1.2), (extra fingers:1.2), missing fingers, fused fingers, tangled hands, watermark, signature, text",
       "bg_caption": "golden sunset glow through tall window, soft cinematic bokeh lights",
       "chars": [
         {
           "name": "男性角色",
-          "prompt": "1boy, short black hair, dark shirt, collar slightly open, (facing right:1.15), profile, eyes closed, gentle leaning forward",
-          "bbox": [0.05, 0.06, 0.49, 0.88],
+          "prompt": "1boy, short black hair, dark shirt, buttoned collared shirt, (facing right:1.15), profile, eyes closed, gentle leaning forward",
+          "bbox": [
+            0.05,
+            0.06,
+            0.49,
+            0.88
+          ],
           "weight": 1.0,
           "feather": 24
         },
         {
           "name": "女性角色",
           "prompt": "1girl, long brown hair, cream blouse, (facing left:1.15), profile, eyes closed, long eyelashes, blushing, leaning slightly up",
-          "bbox": [0.46, 0.10, 0.49, 0.84],
+          "bbox": [
+            0.46,
+            0.1,
+            0.49,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 24
         }
@@ -507,21 +727,31 @@
       "label": "男女拥抱对视",
       "category": "男女",
       "suggested_aspect": "3:4",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1boy, 1girl, couple, hug, looking at each other, affectionate, romantic, upper body, warm soft light, shallow depth of field",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1boy, 1girl, couple, hug, looking at each other, affectionate, romantic, upper body, cinematic warm lighting, rich contrast, shallow depth of field",
       "negative_prompt": "worst quality, low quality, normal quality, blurry, jpeg artifacts, bad anatomy, deformed face, (bad hands:1.3), (extra hands:1.2), (extra fingers:1.2), missing fingers, fused fingers, tangled hands, watermark, signature, text",
-      "bg_caption": "evening street lamps, soft snowfall, warm bokeh glow, dreamy night atmosphere",
+      "bg_caption": "evening street lamps, clear snowfall, warm bokeh glow, vivid night atmosphere, rich contrast",
       "chars": [
         {
           "name": "男性角色",
           "prompt": "1boy, dark brown hair, long wool coat, scarf, embracing partner, gentle smile, looking down right",
-          "bbox": [0.08, 0.06, 0.48, 0.88],
+          "bbox": [
+            0.08,
+            0.06,
+            0.48,
+            0.88
+          ],
           "weight": 1.0,
           "feather": 22
         },
         {
           "name": "女性角色",
-          "prompt": "1girl, silver hair, beige knit coat, blushing, soft happy smile, looking up left",
-          "bbox": [0.44, 0.14, 0.48, 0.80],
+          "prompt": "1girl, silver hair, beige knit coat, blushing, soft happy smile, looking up left, looking at another",
+          "bbox": [
+            0.44,
+            0.14,
+            0.48,
+            0.8
+          ],
           "weight": 1.0,
           "feather": 22
         }
@@ -538,14 +768,24 @@
         {
           "name": "男性角色",
           "prompt": "1boy, short dark hair, casual white shirt, rolled sleeves, looking right affectionately, walking",
-          "bbox": [0.14, 0.10, 0.36, 0.82],
+          "bbox": [
+            0.14,
+            0.1,
+            0.36,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 18
         },
         {
           "name": "女性角色",
           "prompt": "1girl, long chestnut hair blowing in wind, white sundress, looking back smiling brightly",
-          "bbox": [0.50, 0.12, 0.36, 0.80],
+          "bbox": [
+            0.5,
+            0.12,
+            0.36,
+            0.8
+          ],
           "weight": 1.0,
           "feather": 18
         }
@@ -557,19 +797,29 @@
       "suggested_aspect": "16:9",
       "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 1boy, 1girl, from behind, standing close together, city skyline night view, serene romantic mood",
       "negative_prompt": "worst quality, low quality, normal quality, blurry, jpeg artifacts, bad anatomy, deformed face, (bad hands:1.3), (extra hands:1.2), (extra fingers:1.2), missing fingers, fused fingers, tangled hands, watermark, signature, text",
-      "bg_caption": "rooftop railing overlooking sparkling metropolis night lights, deep twilight blue sky, soft crescent moon",
+      "bg_caption": "rooftop railing overlooking sparkling metropolis night lights, deep twilight blue sky, bright crescent moon",
       "chars": [
         {
           "name": "男性角色",
           "prompt": "1boy, short black hair, dark coat, standing close, resting arm near railing",
-          "bbox": [0.24, 0.18, 0.28, 0.76],
+          "bbox": [
+            0.24,
+            0.18,
+            0.28,
+            0.76
+          ],
           "weight": 1.0,
           "feather": 20
         },
         {
           "name": "女性角色",
           "prompt": "1girl, long dark hair, light coat, leaning shoulder slightly against partner",
-          "bbox": [0.48, 0.22, 0.28, 0.72],
+          "bbox": [
+            0.48,
+            0.22,
+            0.28,
+            0.72
+          ],
           "weight": 1.0,
           "feather": 20
         }
@@ -580,19 +830,29 @@
       "category": "氛围",
       "suggested_aspect": "16:9",
       "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, rain, wet pavement reflections, neon cyan and magenta rim light, cinematic mood, shallow depth of field",
-      "bg_caption": "rainy Tokyo backstreet at night, glowing neon signs reflected on wet asphalt, soft falling rain streaks",
+      "bg_caption": "rainy Tokyo backstreet at night, glowing neon signs reflected on wet asphalt, crisp falling rain streaks",
       "chars": [
         {
           "name": "左侧角色",
           "prompt": "1girl, black hair, damp strands, dark trench coat, holding clear umbrella, looking right, calm eyes",
-          "bbox": [0.10, 0.10, 0.42, 0.84],
+          "bbox": [
+            0.1,
+            0.1,
+            0.42,
+            0.84
+          ],
           "weight": 1.0,
           "feather": 22
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, silver hair, burgundy scarf, navy coat, standing under umbrella, slight smile, looking left",
-          "bbox": [0.48, 0.12, 0.42, 0.82],
+          "bbox": [
+            0.48,
+            0.12,
+            0.42,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 22
         }
@@ -608,14 +868,24 @@
         {
           "name": "左侧角色",
           "prompt": "1girl, black hair, sailor uniform, windblown hair, leaning on fence, soft smile, looking right",
-          "bbox": [0.10, 0.12, 0.38, 0.80],
+          "bbox": [
+            0.1,
+            0.12,
+            0.38,
+            0.8
+          ],
           "weight": 1.0,
           "feather": 20
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, light brown hair, cardigan over uniform, holding drink can, warm smile, looking left",
-          "bbox": [0.52, 0.14, 0.38, 0.78],
+          "bbox": [
+            0.52,
+            0.14,
+            0.38,
+            0.78
+          ],
           "weight": 1.0,
           "feather": 20
         }
@@ -625,20 +895,30 @@
       "label": "樱花步道双人",
       "category": "氛围",
       "suggested_aspect": "4:3",
-      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, cherry blossoms, falling sakura petals, soft spring sunlight, dreamy pastel palette",
+      "global_prompt": "masterpiece, best quality, amazing quality, ultra detailed, 2girls, cherry blossoms, falling sakura petals, crisp spring daylight, vibrant colors, crisp daylight, vibrant colors, rich contrast, detailed shadows",
       "bg_caption": "blooming sakura tree canopy arching over a sunlit stone walkway, pink petals drifting in air",
       "chars": [
         {
           "name": "左侧角色",
-          "prompt": "1girl, long dark hair, cream spring coat, looking up happily, petal in hair",
-          "bbox": [0.06, 0.12, 0.44, 0.82],
+          "prompt": "1girl, long dark hair, cream trench coat, looking up happily, petal in hair",
+          "bbox": [
+            0.06,
+            0.12,
+            0.44,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 22
         },
         {
           "name": "右侧角色",
-          "prompt": "1girl, blonde hair, soft pink knit cardigan, smiling toward partner, warm eyes",
-          "bbox": [0.50, 0.12, 0.44, 0.82],
+          "prompt": "1girl, blonde hair, navy sailor uniform, smiling toward partner, warm eyes",
+          "bbox": [
+            0.5,
+            0.12,
+            0.44,
+            0.82
+          ],
           "weight": 1.0,
           "feather": 22
         }
@@ -654,14 +934,24 @@
         {
           "name": "左侧角色",
           "prompt": "1girl, black hair, updo, dark evening dress, graceful posture, soft affectionate smile, looking right",
-          "bbox": [0.06, 0.08, 0.38, 0.74],
+          "bbox": [
+            0.06,
+            0.08,
+            0.38,
+            0.74
+          ],
           "weight": 1.0,
           "feather": 20
         },
         {
           "name": "右侧角色",
           "prompt": "1girl, silver hair, wavy hair, ivory off-shoulder dress, slight blush, gentle smile, looking left",
-          "bbox": [0.56, 0.08, 0.38, 0.74],
+          "bbox": [
+            0.56,
+            0.08,
+            0.38,
+            0.74
+          ],
           "weight": 1.0,
           "feather": 20
         }
@@ -670,7 +960,12 @@
         {
           "name": "烛光餐桌",
           "prompt": "white tablecloth, glowing tapered candles in brass holder, two wine glasses, small bouquet of white roses",
-          "bbox": [0.30, 0.56, 0.40, 0.40],
+          "bbox": [
+            0.3,
+            0.56,
+            0.4,
+            0.4
+          ],
           "weight": 0.9,
           "feather": 20
         }
