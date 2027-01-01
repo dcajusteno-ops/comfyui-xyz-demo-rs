@@ -55,6 +55,55 @@ impl Default for MultiCharacterMask {
     }
 }
 
+pub const DEFAULT_MULTI_LAYOUT_PRESETS_JSON: &str =
+    include_str!("../../../data/multi_layout_presets.json");
+
+pub const LAYER_KIND_BACKGROUND: &str = "background";
+pub const LAYER_KIND_CHARACTER: &str = "character";
+pub const LAYER_KIND_OBJECT: &str = "object";
+pub const REGION_AREA_DEFAULT: &str = "default";
+pub const REGION_AREA_MASK_BOUNDS: &str = "mask bounds";
+
+fn default_layer_kind() -> String {
+    LAYER_KIND_CHARACTER.to_owned()
+}
+
+fn default_region_area_mode() -> String {
+    REGION_AREA_DEFAULT.to_owned()
+}
+
+pub fn normalize_layer_kind(raw: &str) -> &'static str {
+    match raw.trim() {
+        LAYER_KIND_BACKGROUND => LAYER_KIND_BACKGROUND,
+        LAYER_KIND_OBJECT => LAYER_KIND_OBJECT,
+        _ => LAYER_KIND_CHARACTER,
+    }
+}
+
+pub fn normalize_region_area_mode(raw: &str) -> &'static str {
+    match raw.trim() {
+        "mask_bounds" | REGION_AREA_MASK_BOUNDS => REGION_AREA_MASK_BOUNDS,
+        _ => REGION_AREA_DEFAULT,
+    }
+}
+
+pub fn layer_kind_label(kind: &str) -> &'static str {
+    match normalize_layer_kind(kind) {
+        LAYER_KIND_BACKGROUND => "背景",
+        LAYER_KIND_OBJECT => "道具",
+        _ => "角色",
+    }
+}
+
+pub fn layer_kind_order(kind: &str) -> u8 {
+    match normalize_layer_kind(kind) {
+        LAYER_KIND_BACKGROUND => 0,
+        LAYER_KIND_CHARACTER => 1,
+        LAYER_KIND_OBJECT => 2,
+        _ => 1,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MultiCharacter {
@@ -62,6 +111,8 @@ pub struct MultiCharacter {
     pub id: String,
     #[serde(default)]
     pub name: String,
+    #[serde(default = "default_layer_kind")]
+    pub kind: String,
     #[serde(default)]
     pub prompt: String,
     #[serde(default = "default_weight")]
@@ -109,6 +160,8 @@ pub struct MultiGenerationParams {
     pub fusion_mode: String,
     #[serde(default)]
     pub use_fill: bool,
+    #[serde(default = "default_region_area_mode")]
+    pub region_area_mode: String,
     #[serde(default = "default_canvas_size")]
     pub canvas_width: i64,
     #[serde(default = "default_canvas_size")]
@@ -151,6 +204,7 @@ pub fn default_multi_params() -> MultiGenerationParams {
         syntax_mode: default_syntax_mode(),
         fusion_mode: default_fusion_mode(),
         use_fill: false,
+        region_area_mode: default_region_area_mode(),
         canvas_width: 1024,
         canvas_height: 1024,
         characters: template_characters(),
@@ -267,6 +321,7 @@ pub fn template_characters() -> Vec<MultiCharacter> {
         .map(|entry| MultiCharacter {
             id: entry.id.to_owned(),
             name: entry.name.to_owned(),
+            kind: default_layer_kind(),
             prompt: String::new(),
             weight: 1.0,
             color: entry.color.to_owned(),
@@ -314,6 +369,7 @@ fn default_character(position: usize) -> MultiCharacter {
     MultiCharacter {
         id: id.clone(),
         name: format!("角色 {}", position + 1),
+        kind: default_layer_kind(),
         prompt: String::new(),
         weight: 1.0,
         color: palette_color(position).to_owned(),
@@ -377,9 +433,55 @@ pub fn normalize_characters(characters: Vec<MultiCharacter>) -> Vec<MultiCharact
 }
 
 pub fn add_character(characters: &[MultiCharacter]) -> Vec<MultiCharacter> {
+    add_layer(characters, LAYER_KIND_CHARACTER)
+}
+
+pub fn add_layer(characters: &[MultiCharacter], kind: &str) -> Vec<MultiCharacter> {
+    let kind = normalize_layer_kind(kind);
     let mut next = characters.to_vec();
-    next.push(create_character(characters.len(), None));
+    let mut item = create_character(characters.len(), None);
+    item.kind = kind.to_owned();
+    match kind {
+        LAYER_KIND_BACKGROUND => {
+            item.name = "背景".to_owned();
+            item.color = "#64748b".to_owned();
+            item.feather = 0.0;
+            item.mask.x = 0.0;
+            item.mask.y = 0.0;
+            item.mask.width = 1.0;
+            item.mask.height = 1.0;
+        }
+        LAYER_KIND_OBJECT => {
+            let count = characters
+                .iter()
+                .filter(|c| normalize_layer_kind(&c.kind) == LAYER_KIND_OBJECT)
+                .count();
+            item.name = format!("道具 {}", count + 1);
+            item.color = "#f59e0b".to_owned();
+            item.feather = 20.0;
+            item.mask.x = 0.30;
+            item.mask.y = 0.56;
+            item.mask.width = 0.40;
+            item.mask.height = 0.36;
+        }
+        _ => {
+            let count = characters
+                .iter()
+                .filter(|c| normalize_layer_kind(&c.kind) == LAYER_KIND_CHARACTER)
+                .count();
+            item.name = format!("角色 {}", count + 1);
+            item.feather = 20.0;
+        }
+    }
+    next.push(item);
     normalize_characters(next)
+}
+
+pub fn set_full_canvas(mask: &mut MultiCharacterMask) {
+    mask.x = 0.0;
+    mask.y = 0.0;
+    mask.width = 1.0;
+    mask.height = 1.0;
 }
 
 pub fn duplicate_character(characters: &[MultiCharacter], index: usize) -> Vec<MultiCharacter> {
@@ -570,7 +672,10 @@ pub struct OverlapRegion {
 }
 
 pub fn find_overlap_regions(characters: &[MultiCharacter]) -> Vec<OverlapRegion> {
-    let visible = enabled_canvas_characters(characters);
+    let visible: Vec<&MultiCharacter> = enabled_canvas_characters(characters)
+        .into_iter()
+        .filter(|c| normalize_layer_kind(&c.kind) == LAYER_KIND_CHARACTER)
+        .collect();
     let mut overlaps = Vec::new();
     for i in 0..visible.len() {
         for j in (i + 1)..visible.len() {
@@ -587,7 +692,10 @@ pub fn find_overlap_regions(characters: &[MultiCharacter]) -> Vec<OverlapRegion>
 }
 
 pub fn auto_balance_weights(characters: &[MultiCharacter]) -> Vec<MultiCharacter> {
-    let visible = enabled_canvas_characters(characters);
+    let visible: Vec<&MultiCharacter> = enabled_canvas_characters(characters)
+        .into_iter()
+        .filter(|c| normalize_layer_kind(&c.kind) == LAYER_KIND_CHARACTER)
+        .collect();
     if visible.len() < 2 {
         return characters.to_vec();
     }
@@ -664,6 +772,172 @@ impl MultiGenerationParams {
         let (width, height) = self.base.resolved_size();
         self.canvas_width = width;
         self.canvas_height = height;
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ * 多人画框构图模板（data/multi_layout_presets.json，热重载）
+ * ------------------------------------------------------------------ */
+
+fn default_preset_feather() -> f64 {
+    20.0
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MultiLayoutPresetFile {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub presets: Vec<MultiLayoutPreset>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MultiLayoutPreset {
+    pub label: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub nsfw: bool,
+    #[serde(default)]
+    pub suggested_aspect: String,
+    #[serde(default)]
+    pub global_prompt: String,
+    #[serde(default)]
+    pub negative_prompt: String,
+    #[serde(default)]
+    pub bg_caption: String,
+    #[serde(default)]
+    pub chars: Vec<MultiLayoutPresetBox>,
+    #[serde(default)]
+    pub objects: Vec<MultiLayoutPresetBox>,
+}
+
+impl MultiLayoutPreset {
+    pub fn effective_category(&self) -> &str {
+        let explicit = self.category.trim();
+        if !explicit.is_empty() {
+            return explicit;
+        }
+        match self.chars.len() {
+            0..=1 => "单人",
+            2 => "双人",
+            _ => "多人",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MultiLayoutPresetBox {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub prompt: String,
+    pub bbox: [f64; 4], // [x, y, width, height] 归一化 0..1
+    #[serde(default = "default_weight")]
+    pub weight: f64,
+    #[serde(default = "default_preset_feather")]
+    pub feather: f64,
+}
+
+pub fn parse_multi_layout_presets(text: &str) -> Vec<MultiLayoutPreset> {
+    serde_json::from_str::<MultiLayoutPresetFile>(text)
+        .map(|file| {
+            file.presets
+                .into_iter()
+                .filter(|p| !p.label.trim().is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn load_multi_layout_presets(path: &std::path::Path) -> Vec<MultiLayoutPreset> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let parsed = parse_multi_layout_presets(&text);
+        if !parsed.is_empty() {
+            return parsed;
+        }
+    }
+    parse_multi_layout_presets(DEFAULT_MULTI_LAYOUT_PRESETS_JSON)
+}
+
+/// 将构图模板应用到 `MultiGenerationParams`：替换分层画框、更新全局/反向提示词（若模板提供），
+/// 并自动同步推荐画幅比例。返回是否同步了画幅比例。
+pub fn apply_multi_layout_preset(
+    params: &mut MultiGenerationParams,
+    preset: &MultiLayoutPreset,
+) -> bool {
+    let mut layers: Vec<MultiCharacter> = Vec::new();
+    if !preset.bg_caption.trim().is_empty() {
+        let mut bg = create_character(layers.len(), None);
+        bg.kind = LAYER_KIND_BACKGROUND.to_owned();
+        bg.name = "背景".to_owned();
+        bg.color = "#64748b".to_owned();
+        bg.prompt = preset.bg_caption.trim().to_owned();
+        bg.weight = 1.0;
+        bg.feather = 0.0;
+        set_full_canvas(&mut bg.mask);
+        layers.push(bg);
+    }
+    for (idx, item) in preset.chars.iter().enumerate() {
+        let mut ch = create_character(layers.len(), None);
+        ch.kind = LAYER_KIND_CHARACTER.to_owned();
+        ch.name = if item.name.trim().is_empty() {
+            format!("角色 {}", idx + 1)
+        } else {
+            item.name.trim().to_owned()
+        };
+        ch.color = palette_color(idx).to_owned();
+        ch.prompt = item.prompt.trim().to_owned();
+        ch.weight = clamp(item.weight, 0.0, 2.0);
+        ch.feather = clamp(item.feather, 0.0, 128.0);
+        ch.mask.x = item.bbox[0];
+        ch.mask.y = item.bbox[1];
+        ch.mask.width = item.bbox[2];
+        ch.mask.height = item.bbox[3];
+        ch.mask = round_canvas_mask(&clamp_mask_rect(&ch.mask));
+        layers.push(ch);
+    }
+    for (idx, item) in preset.objects.iter().enumerate() {
+        let mut obj = create_character(layers.len(), None);
+        obj.kind = LAYER_KIND_OBJECT.to_owned();
+        obj.name = if item.name.trim().is_empty() {
+            format!("道具 {}", idx + 1)
+        } else {
+            item.name.trim().to_owned()
+        };
+        obj.color = "#f59e0b".to_owned();
+        obj.prompt = item.prompt.trim().to_owned();
+        obj.weight = clamp(item.weight, 0.0, 2.0);
+        obj.feather = clamp(item.feather, 0.0, 128.0);
+        obj.mask.x = item.bbox[0];
+        obj.mask.y = item.bbox[1];
+        obj.mask.width = item.bbox[2];
+        obj.mask.height = item.bbox[3];
+        obj.mask = round_canvas_mask(&clamp_mask_rect(&obj.mask));
+        layers.push(obj);
+    }
+    params.characters = normalize_characters(layers);
+    params.global_prompt = preset.global_prompt.trim().to_owned();
+    if !preset.negative_prompt.trim().is_empty() {
+        params.base.negative_prompt = preset.negative_prompt.trim().to_owned();
+    }
+    let aspect_raw = preset.suggested_aspect.trim();
+    if !aspect_raw.is_empty() {
+        let canonical = crate::resolution::canonical_aspect_ratio(aspect_raw);
+        let res = params.base.resolution.get_or_insert_with(|| {
+            crate::resolution::ResolutionParams::from_legacy_size(
+                params.base.width,
+                params.base.height,
+            )
+        });
+        let changed = res.aspect_ratio != canonical;
+        res.aspect_ratio = canonical;
+        res.normalize();
+        params.sync_resolution_canvas();
+        changed
+    } else {
+        params.sync_resolution_canvas();
+        false
     }
 }
 
@@ -744,6 +1018,24 @@ mod tests {
         assert_eq!(added[8].mask.z_index, 8.0);
         assert_eq!(added[8].color, palette_color(8));
         assert!(added[8].enabled);
+        assert_eq!(added[8].kind, LAYER_KIND_CHARACTER);
+
+        let with_bg = add_layer(&added, LAYER_KIND_BACKGROUND);
+        assert_eq!(with_bg[9].kind, LAYER_KIND_BACKGROUND);
+        assert_eq!(
+            (
+                with_bg[9].mask.x,
+                with_bg[9].mask.y,
+                with_bg[9].mask.width,
+                with_bg[9].mask.height
+            ),
+            (0.0, 0.0, 1.0, 1.0)
+        );
+        // 背景框覆盖全画幅，但不会增加角色重叠告警。
+        assert_eq!(
+            find_overlap_regions(&with_bg).len(),
+            find_overlap_regions(&added).len()
+        );
 
         let dup = duplicate_character(&added, 2);
         assert_eq!(dup.len(), 10);
@@ -831,5 +1123,31 @@ mod tests {
         assert_eq!(rounded.y, 0.9877);
         assert_eq!(rounded.width, 0.3333);
         assert_eq!(rounded.height, 0.6667);
+    }
+
+    #[test]
+    fn embedded_multi_layout_presets_parse_and_apply() {
+        let presets = parse_multi_layout_presets(DEFAULT_MULTI_LAYOUT_PRESETS_JSON);
+        assert!(
+            presets.len() >= 20,
+            "expected >= 20 presets, got {}",
+            presets.len()
+        );
+        let kiss = presets
+            .iter()
+            .find(|p| p.label == "女女侧脸亲吻")
+            .expect("missing yuri kiss preset");
+        let mut params = default_multi_params();
+        let synced = apply_multi_layout_preset(&mut params, kiss);
+        assert!(synced);
+        assert_eq!(
+            params.base.resolution.as_ref().unwrap().aspect_ratio,
+            "4:3 (Standard)"
+        );
+        assert_eq!(params.characters.len(), 3); // 1 background + 2 characters
+        assert_eq!(params.characters[0].kind, LAYER_KIND_BACKGROUND);
+        assert_eq!(params.characters[1].kind, LAYER_KIND_CHARACTER);
+        assert_eq!(params.characters[2].kind, LAYER_KIND_CHARACTER);
+        assert!(params.global_prompt.contains("kiss"));
     }
 }

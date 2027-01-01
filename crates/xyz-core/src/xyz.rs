@@ -1989,13 +1989,9 @@ mod tests {
             &AnimaGenerationParams::default(),
             AnimaCaps::default(),
         );
-        let mce = multi_prompt
-            .values()
-            .find(|node| node.class_type == "MultiCharacterEditorNode")
-            .expect("mce node");
-        let config: Value =
-            serde_json::from_str(mce.inputs["mce_config"].as_str().unwrap()).unwrap();
-        assert_eq!(config["global_prompt"], json!("global\nextra"));
+        let global_node = multi_prompt.get("3").expect("global CLIPTextEncode node");
+        assert_eq!(global_node.class_type, "CLIPTextEncode");
+        assert_eq!(global_node.inputs["text"], json!("global\nextra"));
     }
 
     #[test]

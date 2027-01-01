@@ -2,12 +2,16 @@
 //!
 //! 参数存 `comfyui_multi_params`（与前端 `MultiGenerationParams` 同 JSON）；预设复用 `comfyui_presets`（target=multi）。
 
+use std::path::Path;
+use std::time::SystemTime;
+
 use egui::{
     Align, Align2, Color32, Context, Id, Layout, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 use serde_json::Value;
 use xyz_core::multi::{
     self as core, MaskHandle, MultiCharacter, MultiCharacterMask, MultiGenerationParams,
+    MultiLayoutPreset,
 };
 use xyz_core::workflow::resolve_seed;
 use xyz_ui::fonts;
@@ -51,6 +55,9 @@ pub struct MultiTabState {
     pub drag: Option<CanvasDrag>,
     pub status: String,
     pub status_until: f64,
+    pub layout_presets: Vec<MultiLayoutPreset>,
+    pub layout_preset_sig: Option<(u64, Option<SystemTime>)>,
+    pub layout_category: String,
 }
 
 impl Default for MultiTabState {
@@ -71,6 +78,9 @@ impl Default for MultiTabState {
             drag: None,
             status: String::new(),
             status_until: 0.0,
+            layout_presets: Vec::new(),
+            layout_preset_sig: None,
+            layout_category: "全部".to_owned(),
         }
     }
 }
@@ -79,6 +89,19 @@ impl MultiTabState {
     pub fn flash(&mut self, text: impl Into<String>, now: f64) {
         self.status = text.into();
         self.status_until = now + 3.2;
+    }
+
+    /// 从 `data/multi_layout_presets.json` 热加载构图模板（文件不存在或无效时回退内置默认）。
+    pub fn refresh_layout_presets(&mut self, data_dir: &Path) {
+        let path = data_dir.join("multi_layout_presets.json");
+        let sig = std::fs::metadata(&path)
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()));
+        if !self.layout_presets.is_empty() && sig == self.layout_preset_sig {
+            return;
+        }
+        self.layout_preset_sig = sig;
+        self.layout_presets = core::load_multi_layout_presets(&path);
     }
 }
 
@@ -120,7 +143,10 @@ pub fn hit_test(
     characters: &[MultiCharacter],
     pos: Pos2,
 ) -> Option<(String, DragMode)> {
-    for character in characters.iter().filter(|c| c.enabled).rev() {
+    // 命中检测按图层顺序逆序：道具 > 角色 > 背景（避免全画幅背景框挡住前景角色拖拽）。
+    let mut visible: Vec<&MultiCharacter> = characters.iter().filter(|c| c.enabled).collect();
+    visible.sort_by_key(|c| core::layer_kind_order(&c.kind));
+    for character in visible.into_iter().rev() {
         let rect = mask_rect(canvas, &character.mask);
         for handle in [
             MaskHandle::Nw,
@@ -616,6 +642,9 @@ pub fn show_body(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
     multi_settings(ui, cx, &theme, state, &mut changed);
 
     ui.add_space(8.0);
+    layout_presets_card(ui, cx, &theme, state, &mut changed);
+
+    ui.add_space(8.0);
     workspace(ui, cx, &theme, state, &mut changed);
 
     if changed {
@@ -854,37 +883,29 @@ fn multi_settings(
             ui.add_space(6.0);
             let gap = 14.0;
             let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(140.0);
-            let mut syntax = state.multi_tab.params.syntax_mode.clone();
-            let mut fusion = state.multi_tab.params.fusion_mode.clone();
-            let mut use_fill = state.multi_tab.params.use_fill;
+            let mut area_mode =
+                core::normalize_region_area_mode(&state.multi_tab.params.region_area_mode)
+                    .to_owned();
             let mut local = false;
             grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
                 0 => {
-                    field(ui, theme, "语法模式", |ui| {
+                    field(ui, theme, "区域模式", |ui| {
                         let opts = [
-                            ("attention_couple".to_owned(), "attention_couple"),
-                            ("regional_prompts".to_owned(), "regional_prompts"),
+                            (
+                                core::REGION_AREA_DEFAULT.to_owned(),
+                                "自然融合（推荐·互动）",
+                            ),
+                            (
+                                core::REGION_AREA_MASK_BOUNDS.to_owned(),
+                                "严格限定（独立站位）",
+                            ),
                         ];
-                        if select(ui, theme, "multi-syntax", &mut syntax, &opts, w) {
+                        if select(ui, theme, "multi-area-mode", &mut area_mode, &opts, w) {
                             local = true;
                         }
                     });
                 }
                 1 => {
-                    field(ui, theme, "融合算法", |ui| {
-                        let opts = [
-                            ("mask_overlap".to_owned(), "Mask 叠加"),
-                            ("latent_fusion".to_owned(), "Latent 融合"),
-                        ];
-                        if select(ui, theme, "multi-fusion", &mut fusion, &opts, w) {
-                            local = true;
-                        }
-                    });
-                }
-                _ => {}
-            });
-            grid_row(ui, gap, col_w, 62.0, |ui, col, _w| match col {
-                0 => {
                     field(ui, theme, "多人画布", |ui| {
                         let (w, h) = state.multi_tab.params.base.resolved_size();
                         ui.label(
@@ -894,27 +915,185 @@ fn multi_settings(
                         );
                     });
                 }
-                1 => {
-                    field(ui, theme, "画布来源", |ui| {
-                        muted_label(ui, theme, "由 ResolutionSelector 自动派生");
-                    });
-                }
                 _ => {
-                    field(ui, theme, "填充", |ui| {
-                        if checkbox(ui, theme, &mut use_fill, "use_fill").changed() {
-                            local = true;
-                        }
+                    field(ui, theme, "渲染引擎", |ui| {
+                        muted_label(ui, theme, "内置分区条件（背景/角色/道具）");
                     });
                 }
             });
             if local {
-                let params = &mut state.multi_tab.params;
-                params.syntax_mode = syntax;
-                params.fusion_mode = fusion;
-                params.use_fill = use_fill;
+                state.multi_tab.params.region_area_mode = area_mode;
                 *changed = true;
             }
         });
+}
+
+fn layout_presets_card(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    theme: &Theme,
+    state: &mut AppState,
+    changed: &mut bool,
+) {
+    let data_dir = state.data_dir.clone();
+    state.multi_tab.refresh_layout_presets(&data_dir);
+    let presets = state.multi_tab.layout_presets.clone();
+    if presets.is_empty() {
+        return;
+    }
+    let now = ui.input(|i| i.time);
+    let mut categories: Vec<String> = vec!["全部".to_owned()];
+    for preset in &presets {
+        let cat = preset.effective_category();
+        if !categories.iter().any(|c| c == cat) {
+            categories.push(cat.to_owned());
+        }
+    }
+    if !categories
+        .iter()
+        .any(|c| c == &state.multi_tab.layout_category)
+    {
+        state.multi_tab.layout_category = "全部".to_owned();
+    }
+
+    let mut selected_preset: Option<MultiLayoutPreset> = None;
+    let mut reload = false;
+    egui::Frame::new()
+        .fill(theme.surface_alt())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("构图模板")
+                        .font(fonts::bold(13.0))
+                        .color(theme.text()),
+                );
+                muted_label(ui, theme, "（英文标签 · 自动同步推荐比例）");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Ghost,
+                        ButtonSize::Sm,
+                        "刷新模板",
+                        Some("RefreshCw"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        reload = true;
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for cat in &categories {
+                    let count = if cat == "全部" {
+                        presets.len()
+                    } else {
+                        presets
+                            .iter()
+                            .filter(|p| p.effective_category() == cat)
+                            .count()
+                    };
+                    let active = &state.multi_tab.layout_category == cat;
+                    let label = format!("{cat} ({count})");
+                    if button_sized(
+                        ui,
+                        cx,
+                        if active {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Secondary
+                        },
+                        ButtonSize::Sm,
+                        &label,
+                        None,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        state.multi_tab.layout_category = cat.clone();
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            divider(ui, theme);
+            ui.add_space(6.0);
+            let active_cat = state.multi_tab.layout_category.clone();
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for preset in presets
+                    .iter()
+                    .filter(|p| active_cat == "全部" || p.effective_category() == active_cat)
+                {
+                    let tip = format!(
+                        "画幅推荐：{}\n全局：{}\n图层：{} 个角色 / {} 个道具{}",
+                        if preset.suggested_aspect.is_empty() {
+                            "保持当前"
+                        } else {
+                            preset.suggested_aspect.as_str()
+                        },
+                        preset.global_prompt,
+                        preset.chars.len(),
+                        preset.objects.len(),
+                        if preset.bg_caption.trim().is_empty() {
+                            ""
+                        } else {
+                            " / 含背景"
+                        },
+                    );
+                    if button_sized(
+                        ui,
+                        cx,
+                        ButtonKind::Secondary,
+                        ButtonSize::Sm,
+                        &preset.label,
+                        None,
+                        true,
+                    )
+                    .on_hover_text(tip)
+                    .clicked()
+                    {
+                        selected_preset = Some(preset.clone());
+                    }
+                }
+            });
+        });
+
+    if reload {
+        state.multi_tab.layout_preset_sig = None;
+        state.multi_tab.refresh_layout_presets(&data_dir);
+        state.multi_tab.flash("已重新加载构图模板", now);
+    }
+    if let Some(preset) = selected_preset {
+        let synced = core::apply_multi_layout_preset(&mut state.multi_tab.params, &preset);
+        state.multi_tab.selected_id = state
+            .multi_tab
+            .params
+            .characters
+            .iter()
+            .find(|c| core::normalize_layer_kind(&c.kind) == core::LAYER_KIND_CHARACTER)
+            .or_else(|| state.multi_tab.params.characters.first())
+            .map(|c| c.id.clone())
+            .unwrap_or_default();
+        let msg = if synced {
+            format!(
+                "已套用「{}」（已同步比例 {}×{}）",
+                preset.label,
+                state.multi_tab.params.canvas_width,
+                state.multi_tab.params.canvas_height
+            )
+        } else {
+            format!("已套用「{}」", preset.label)
+        };
+        state.multi_tab.flash(msg, now);
+        *changed = true;
+    }
 }
 
 fn workspace(ui: &mut Ui, cx: &mut UiCtx, theme: &Theme, state: &mut AppState, changed: &mut bool) {
@@ -929,7 +1108,7 @@ fn workspace(ui: &mut Ui, cx: &mut UiCtx, theme: &Theme, state: &mut AppState, c
             Layout::top_down(Align::LEFT),
             |ui| {
                 ui.set_width(canvas_panel_w);
-                canvas_panel(ui, theme, state, changed);
+                canvas_panel(ui, cx, theme, state, changed);
             },
         );
         ui.allocate_ui_with_layout(
@@ -943,30 +1122,36 @@ fn workspace(ui: &mut Ui, cx: &mut UiCtx, theme: &Theme, state: &mut AppState, c
     });
 }
 
-fn canvas_panel(ui: &mut Ui, theme: &Theme, state: &mut AppState, changed: &mut bool) {
+fn canvas_panel(
+    ui: &mut Ui,
+    cx: &mut UiCtx,
+    theme: &Theme,
+    state: &mut AppState,
+    changed: &mut bool,
+) {
     let canvas_w = state.multi_tab.params.canvas_width.max(1) as f32;
     let canvas_h = state.multi_tab.params.canvas_height.max(1) as f32;
     let overlaps = core::find_overlap_regions(&state.multi_tab.params.characters);
 
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new("角色画布")
+            egui::RichText::new("分层画框画布")
                 .font(fonts::bold(13.0))
                 .color(theme.text()),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if !overlaps.is_empty() {
                 ui.label(
-                    egui::RichText::new(format!("重叠区域: {}", overlaps.len()))
+                    egui::RichText::new(format!("角色重叠: {}", overlaps.len()))
                         .font(fonts::bold(11.0))
-                        .color(theme.danger()),
+                        .color(theme.warning()),
                 );
             }
             muted_label(
                 ui,
                 theme,
                 &format!(
-                    "{}x{}",
+                    "{}×{}",
                     state.multi_tab.params.canvas_width, state.multi_tab.params.canvas_height
                 ),
             );
@@ -988,7 +1173,7 @@ fn canvas_panel(ui: &mut Ui, theme: &Theme, state: &mut AppState, changed: &mut 
         StrokeKind::Inside,
     );
 
-    let visible: Vec<MultiCharacter> = state
+    let mut visible: Vec<MultiCharacter> = state
         .multi_tab
         .params
         .characters
@@ -996,45 +1181,88 @@ fn canvas_panel(ui: &mut Ui, theme: &Theme, state: &mut AppState, changed: &mut 
         .filter(|c| c.enabled)
         .cloned()
         .collect();
+    visible.sort_by_key(|c| core::layer_kind_order(&c.kind));
     for character in &visible {
+        let kind = core::normalize_layer_kind(&character.kind);
         let region = mask_rect(rect, &character.mask);
         let color = parse_hex_color(&character.color).unwrap_or(theme.accent());
         let selected = character.id == state.multi_tab.selected_id;
-        painter.rect_filled(region, 4.0, with_alpha(color, 0.28));
+        let fill_alpha = match kind {
+            core::LAYER_KIND_BACKGROUND => {
+                if selected {
+                    0.16
+                } else {
+                    0.07
+                }
+            }
+            core::LAYER_KIND_OBJECT => {
+                if selected {
+                    0.30
+                } else {
+                    0.20
+                }
+            }
+            _ => {
+                if selected {
+                    0.34
+                } else {
+                    0.24
+                }
+            }
+        };
+        painter.rect_filled(region, 4.0, with_alpha(color, fill_alpha));
         let stroke = if selected {
             Stroke::new(2.0, theme.accent())
         } else {
-            Stroke::new(1.0, color)
+            Stroke::new(1.2, color)
         };
-        painter.rect_stroke(region, 4.0, stroke, StrokeKind::Inside);
+        if kind == core::LAYER_KIND_CHARACTER {
+            painter.rect_stroke(region, 4.0, stroke, StrokeKind::Inside);
+        } else {
+            dashed_rect(&painter, region, stroke);
+        }
+        let caption = format!(
+            "[{}] {} · ×{:.1} · 羽{:.0}",
+            core::layer_kind_label(kind),
+            character.name,
+            character.weight,
+            character.feather
+        );
         let label = xyz_ui::widgets::ellipsize(
             ui,
-            &character.name,
-            fonts::bold(12.0),
+            &caption,
+            fonts::bold(11.5),
             (region.width() - 12.0).max(20.0),
         );
+        let label_y = if kind == core::LAYER_KIND_BACKGROUND {
+            region.top() + 6.0
+        } else {
+            region.top() + 4.0
+        };
         painter.text(
-            Pos2::new(region.left() + 6.0, region.top() + 4.0),
+            Pos2::new(region.left() + 6.0, label_y),
             Align2::LEFT_TOP,
             label,
-            fonts::bold(12.0),
+            fonts::bold(11.5),
             Color32::from_rgb(245, 245, 244),
         );
-        for handle in [
-            MaskHandle::Nw,
-            MaskHandle::Ne,
-            MaskHandle::Sw,
-            MaskHandle::Se,
-        ] {
-            let pos = handle_pos(region, handle);
-            let handle_rect = Rect::from_center_size(pos, Vec2::splat(8.0));
-            painter.rect_filled(handle_rect, 2.0, Color32::WHITE);
-            painter.rect_stroke(
-                handle_rect,
-                2.0,
-                Stroke::new(1.0, color),
-                StrokeKind::Inside,
-            );
+        if kind != core::LAYER_KIND_BACKGROUND || selected {
+            for handle in [
+                MaskHandle::Nw,
+                MaskHandle::Ne,
+                MaskHandle::Sw,
+                MaskHandle::Se,
+            ] {
+                let pos = handle_pos(region, handle);
+                let handle_rect = Rect::from_center_size(pos, Vec2::splat(8.0));
+                painter.rect_filled(handle_rect, 2.0, Color32::WHITE);
+                painter.rect_stroke(
+                    handle_rect,
+                    2.0,
+                    Stroke::new(1.0, color),
+                    StrokeKind::Inside,
+                );
+            }
         }
     }
     for overlap in &overlaps {
@@ -1048,28 +1276,18 @@ fn canvas_panel(ui: &mut Ui, theme: &Theme, state: &mut AppState, changed: &mut 
                 ..Default::default()
             },
         );
-        painter.rect_filled(region, 0.0, with_alpha(theme.danger(), 0.18));
-        dashed_rect(&painter, region, Stroke::new(1.0, theme.danger()));
+        painter.rect_filled(region, 0.0, with_alpha(theme.warning(), 0.14));
+        dashed_rect(&painter, region, Stroke::new(1.0, theme.warning()));
     }
     if visible.is_empty() {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "启用角色后会显示 mask 区域",
+            "套用构图模板或添加图层框即可开始",
             fonts::regular(13.0),
             theme.muted(),
         );
     }
-    painter.text(
-        Pos2::new(rect.right() - 8.0, rect.bottom() - 8.0),
-        Align2::RIGHT_BOTTOM,
-        format!(
-            "{}x{}\n缩放: 100%",
-            state.multi_tab.params.canvas_width, state.multi_tab.params.canvas_height
-        ),
-        fonts::regular(10.0),
-        theme.muted(),
-    );
 
     let response = ui
         .interact(
@@ -1128,18 +1346,55 @@ fn canvas_panel(ui: &mut Ui, theme: &Theme, state: &mut AppState, changed: &mut 
             state.multi_tab.drag = None;
         }
     }
+
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+        for (kind, label) in [
+            (core::LAYER_KIND_CHARACTER, "角色框"),
+            (core::LAYER_KIND_OBJECT, "道具框"),
+            (core::LAYER_KIND_BACKGROUND, "背景框"),
+        ] {
+            if button_sized(
+                ui,
+                cx,
+                ButtonKind::Secondary,
+                ButtonSize::Sm,
+                label,
+                Some("Plus"),
+                true,
+            )
+            .clicked()
+            {
+                state.multi_tab.params.characters =
+                    core::add_layer(&state.multi_tab.params.characters, kind);
+                if let Some(last) = state.multi_tab.params.characters.last() {
+                    state.multi_tab.selected_id = last.id.clone();
+                }
+                *changed = true;
+            }
+        }
+    });
 }
 
 fn character_tab(
     ui: &mut Ui,
     theme: &Theme,
-    index: usize,
+    character: &MultiCharacter,
     color: Color32,
     active: bool,
 ) -> egui::Response {
-    let label = format!("角色 {}", index + 1);
+    let label = format!(
+        "{} · {}",
+        core::layer_kind_label(&character.kind),
+        if character.name.trim().is_empty() {
+            "未命名"
+        } else {
+            character.name.trim()
+        }
+    );
     let font = fonts::regular(12.0);
-    let text_w = xyz_ui::widgets::text_width(ui, &label, font.clone());
+    let text_w = xyz_ui::widgets::text_width(ui, &label, font.clone()).min(130.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(text_w + 36.0, 28.0), Sense::click());
     let painter = ui.painter().clone();
     let fill = if active {
@@ -1153,11 +1408,21 @@ fn character_tab(
         Stroke::new(1.0, theme.border())
     };
     rounded_rect(&painter, rect, 8, fill, Some(stroke));
-    painter.circle_filled(Pos2::new(rect.left() + 13.0, rect.center().y), 4.0, color);
+    let dot_color = if character.enabled {
+        color
+    } else {
+        theme.muted()
+    };
+    painter.circle_filled(
+        Pos2::new(rect.left() + 13.0, rect.center().y),
+        4.0,
+        dot_color,
+    );
+    let shown = xyz_ui::widgets::ellipsize(ui, &label, font.clone(), text_w + 4.0);
     painter.text(
         Pos2::new(rect.left() + 23.0, rect.center().y),
         Align2::LEFT_CENTER,
-        label,
+        shown,
         font,
         if active { theme.text() } else { theme.muted() },
     );
@@ -1173,7 +1438,7 @@ fn character_panel(
 ) {
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new("角色控制")
+            egui::RichText::new("图层框控制")
                 .font(fonts::bold(13.0))
                 .color(theme.text()),
         );
@@ -1183,12 +1448,12 @@ fn character_panel(
     let characters = state.multi_tab.params.characters.clone();
     let mut select_id: Option<String> = None;
     ui.horizontal_wrapped(|ui| {
-        for (index, character) in characters.iter().enumerate() {
+        for character in &characters {
             let color = parse_hex_color(&character.color).unwrap_or(theme.accent());
             if character_tab(
                 ui,
                 theme,
-                index,
+                character,
                 color,
                 character.id == state.multi_tab.selected_id,
             )
@@ -1204,7 +1469,7 @@ fn character_panel(
     ui.add_space(6.0);
 
     if characters.is_empty() {
-        muted_label(ui, theme, "暂无角色，点击“新增角色”开始");
+        muted_label(ui, theme, "暂无图层框，套用构图模板或点击画布下方按钮新增");
         return;
     }
     let active_index = characters
@@ -1214,6 +1479,7 @@ fn character_panel(
     let active = characters[active_index].clone();
     let mut next = active.clone();
     let mut local = false;
+    let mut full_canvas = false;
     let mut balance = false;
     let mut duplicate = false;
     let mut remove = false;
@@ -1230,7 +1496,7 @@ fn character_panel(
                     local = true;
                 }
                 let name_w = (ui.available_width() - 60.0).max(80.0);
-                if text_input(ui, theme, &mut next.name, "角色名称", name_w).changed() {
+                if text_input(ui, theme, &mut next.name, "图层名称", name_w).changed() {
                     local = true;
                 }
                 let mut color = parse_hex_color(&next.color).unwrap_or(Color32::WHITE);
@@ -1253,7 +1519,7 @@ fn character_panel(
                 state,
                 crate::screens::prompt::PromptFieldKey::MultiCharacter(active_index),
                 &mut next.prompt,
-                "输入角色提示词",
+                "输入该图层英文标签（Danbooru Tags）",
                 3,
                 prompt_w,
             ) {
@@ -1262,36 +1528,31 @@ fn character_panel(
             ui.add_space(4.0);
             let gap = 10.0;
             let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(80.0);
+            let mut kind = core::normalize_layer_kind(&next.kind).to_owned();
             grid_row(ui, gap, col_w, 62.0, |ui, col, w| match col {
                 0 => {
-                    field(ui, theme, "权重", |ui| {
-                        if f64_input(ui, &mut next.weight, 0.0..=2.0, 0.1, 2, w) {
+                    field(ui, theme, "图层类型", |ui| {
+                        let opts = [
+                            (core::LAYER_KIND_CHARACTER.to_owned(), "角色"),
+                            (core::LAYER_KIND_BACKGROUND.to_owned(), "背景"),
+                            (core::LAYER_KIND_OBJECT.to_owned(), "道具"),
+                        ];
+                        if select(ui, theme, "multi-layer-kind", &mut kind, &opts, w) {
+                            next.kind = kind.clone();
                             local = true;
                         }
                     });
                 }
                 1 => {
-                    field(ui, theme, "feather", |ui| {
-                        if f64_input(ui, &mut next.feather, 0.0..=100.0, 1.0, 0, w) {
+                    field(ui, theme, "权重", |ui| {
+                        if f64_input(ui, &mut next.weight, 0.0..=2.0, 0.05, 2, w) {
                             local = true;
                         }
                     });
                 }
                 _ => {
-                    field(ui, theme, "融合模式", |ui| {
-                        let opts = [
-                            ("normal".to_owned(), "正常"),
-                            ("additive".to_owned(), "叠加"),
-                            ("multiply".to_owned(), "乘法"),
-                        ];
-                        if select(
-                            ui,
-                            theme,
-                            "multi-blend",
-                            &mut next.mask.blend_mode,
-                            &opts,
-                            w,
-                        ) {
+                    field(ui, theme, "羽化 px", |ui| {
+                        if f64_input(ui, &mut next.feather, 0.0..=128.0, 1.0, 0, w) {
                             local = true;
                         }
                     });
@@ -1330,7 +1591,21 @@ fn character_panel(
                 }
             });
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                if button_sized(
+                    ui,
+                    cx,
+                    ButtonKind::Secondary,
+                    ButtonSize::Sm,
+                    "铺满画布",
+                    Some("Maximize2"),
+                    true,
+                )
+                .clicked()
+                {
+                    full_canvas = true;
+                }
                 if button_sized(
                     ui,
                     cx,
@@ -1349,7 +1624,7 @@ fn character_panel(
                     cx,
                     ButtonKind::Secondary,
                     ButtonSize::Sm,
-                    "复制角色",
+                    "复制",
                     Some("Copy"),
                     true,
                 )
@@ -1373,7 +1648,12 @@ fn character_panel(
             });
         });
 
-    if balance {
+    if full_canvas {
+        if let Some(character) = state.multi_tab.params.characters.get_mut(active_index) {
+            core::set_full_canvas(&mut character.mask);
+        }
+        *changed = true;
+    } else if balance {
         state.multi_tab.params.characters =
             core::auto_balance_weights(&state.multi_tab.params.characters);
         *changed = true;
@@ -1547,5 +1827,24 @@ mod tests {
 
         let clamped = apply_drag(&mask, &DragMode::Move, Vec2::new(400.0, 400.0), size);
         assert_eq!((clamped.x, clamped.y), (0.5, 0.5));
+    }
+
+    #[test]
+    fn hit_test_prefers_character_over_background() {
+        let canvas = canvas();
+        let mut layers = Vec::new();
+        layers = core::add_layer(&layers, core::LAYER_KIND_CHARACTER);
+        layers[0].mask.x = 0.2;
+        layers[0].mask.y = 0.2;
+        layers[0].mask.width = 0.4;
+        layers[0].mask.height = 0.4;
+        // 背景框后添加（位于 vec 末尾），但命中检测必须优先选中角色框。
+        layers = core::add_layer(&layers, core::LAYER_KIND_BACKGROUND);
+        let char_center = mask_rect(canvas, &layers[0].mask).center();
+        let hit = hit_test(canvas, &layers, char_center).unwrap();
+        assert_eq!(hit.0, layers[0].id);
+        let corner = Pos2::new(canvas.left() + 10.0, canvas.top() + 10.0);
+        let bg_hit = hit_test(canvas, &layers, corner).unwrap();
+        assert_eq!(bg_hit.0, layers[1].id);
     }
 }

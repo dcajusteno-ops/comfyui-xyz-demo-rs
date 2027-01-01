@@ -2,6 +2,7 @@
 /.scratch/
 /data/*
 !/data/moss_layout_presets.json
+!/data/multi_layout_presets.json
 /.webview2/
 *.log
 test-results/

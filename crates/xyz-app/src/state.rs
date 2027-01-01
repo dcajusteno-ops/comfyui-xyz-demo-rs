@@ -5234,6 +5234,7 @@ mod xyz_tests {
             .push(xyz_core::multi::MultiCharacter {
                 id: "c1".to_owned(),
                 name: String::new(),
+                kind: xyz_core::multi::LAYER_KIND_CHARACTER.to_owned(),
                 prompt: String::new(),
                 weight: 1.0,
                 color: "#ffffff".to_owned(),
