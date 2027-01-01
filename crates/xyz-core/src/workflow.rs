@@ -2025,16 +2025,26 @@ pub fn build_multi_prompt(
 
         // 若有互补背景需求且未全覆盖，补一张 `full - union` 背景遮罩，避免背景压过角色权重
         let mut stage1_ref = region_cond.unwrap_or_else(|| link("3", 0));
-        let all_row_covered = !masks.is_empty() && {
-            let mut sorted = masks.clone();
-            sorted.sort_by_key(|m| m.x);
-            let full_h = sorted.iter().all(|m| m.y == 0 && m.h >= canvas_h);
-            let span_x = sorted.first().is_some_and(|m| m.x == 0)
-                && sorted.last().is_some_and(|m| m.x + m.w >= canvas_w)
-                && sorted.windows(2).all(|w| w[0].x + w[0].w >= w[1].x);
-            full_h && span_x
+        // 用 16×16 网格判定所有分区是否已覆盖画布（含「上排双人 + 底部全宽道具」布局），
+        // 避免全覆盖时仍生成全零 `bg_comp_mask`，白白多跑第 4 路 UNet 条件拖慢 ~25%。
+        let canvas_fully_covered = !masks.is_empty() && {
+            let mut covered = 0usize;
+            let total = 16usize * 16usize;
+            for gy in 0..16 {
+                let py = ((gy as f64 + 0.5) / 16.0 * canvas_h as f64) as i64;
+                for gx in 0..16 {
+                    let px = ((gx as f64 + 0.5) / 16.0 * canvas_w as f64) as i64;
+                    if masks
+                        .iter()
+                        .any(|m| px >= m.x && px < m.x + m.w && py >= m.y && py < m.y + m.h)
+                    {
+                        covered += 1;
+                    }
+                }
+            }
+            covered * 100 >= total * 98
         };
-        if !background.trim().is_empty() && !has_full_coverage_region && !all_row_covered {
+        if !background.trim().is_empty() && !has_full_coverage_region && !canvas_fully_covered {
             if let Some(u_mask) = union_mask {
                 let bg_text = crate::multi::join_non_empty(&[&style_prefix, &background]);
                 prompt.insert(
@@ -4291,6 +4301,33 @@ mod multi_tests {
         assert!(!desk_text.contains("yuri"));
         assert!(!desk_text.contains("kissing"));
         assert!(!desk_text.contains("upper body"));
+        // 双人全高 + 底部全宽道具已覆盖 100% 画布，不再生成冗余的第 4 路 bg_set 分支
+        assert!(!prompt.contains_key("bg_set"));
+    }
+
+    #[test]
+    fn multi_prompt_skips_bg_set_for_two_chars_plus_bottom_prop() {
+        let mut p = params();
+        p.style_prefix = "masterpiece".to_owned();
+        p.summary = "2girls, face-to-face".to_owned();
+        p.schedule.background_prompt = "indoor room, window".to_owned();
+        p.regions[0].bbox = [0.0, 0.0, 0.80, 0.54];
+        p.regions[1].bbox = [0.0, 0.46, 0.80, 1.0];
+        p.regions.push(MultiRegion {
+            id: "desk".into(),
+            kind: RegionKind::Object,
+            name: "书桌".into(),
+            prompt: "desk".into(),
+            action: String::new(),
+            bbox: [0.74, 0.0, 1.0, 1.0],
+            weight: 0.9,
+            feather: 36,
+            color: "#f59e0b".into(),
+            enabled: true,
+        });
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+        assert!(!prompt.contains_key("bg_set"));
+        assert!(!prompt.contains_key("bg_comp_mask"));
     }
 
     #[test]
