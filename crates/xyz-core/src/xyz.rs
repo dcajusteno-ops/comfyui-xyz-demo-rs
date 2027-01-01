@@ -1989,8 +1989,8 @@ mod tests {
             &AnimaGenerationParams::default(),
             AnimaCaps::default(),
         );
-        let global_node = multi_prompt.get("3").expect("PCLazyTextEncode node");
-        assert_eq!(global_node.class_type, "PCLazyTextEncode");
+        let global_node = multi_prompt.get("3").expect("CLIPTextEncode node");
+        assert_eq!(global_node.class_type, "CLIPTextEncode");
         assert_eq!(global_node.inputs["text"], json!("global\nextra"));
     }
 

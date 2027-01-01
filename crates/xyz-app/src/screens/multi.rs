@@ -884,9 +884,9 @@ fn multi_settings(
             muted_label(
                 ui,
                 theme,
-                "引擎：PCLazyTextEncode 跨注意力 COUPLE(x1 x2, y1 y2, 权重) · 全画幅背景并入全局前置 · 权重建议 0.90–1.05",
+                "引擎：内置 LoraLoader · 单人直连 CLIPTextEncode · 多人分区 Mask + 0.40 阶段融合（兼顾位置分离与速度）",
             );
-            let compiled = xyz_core::workflow::compile_multi_couple_prompt(
+            let compiled = xyz_core::workflow::compile_multi_prompt_preview(
                 &state.multi_tab.params,
                 0,
                 &state.wildcards,

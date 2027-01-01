@@ -1708,20 +1708,23 @@ pub fn build_moss_prompt(
  * 多人画框工作流（纯 ComfyUI 内置分区条件，替代旧 MultiCharacterEditorNode）
  * ------------------------------------------------------------------ */
 
-/// 编译多人画框为 `PCLazyTextEncode` 跨注意力 `COUPLE(x1 x2, y1 y2, weight)` 提示词。
-/// 全画幅 `background` 图层并入全局前置文本，其余启用图层（角色 / 道具 / 局部背景）按
-/// `背景 → 角色 → 道具` 顺序生成 `COUPLE(x1 x2, y1 y2, w) <prompt>`。
-pub fn compile_multi_couple_prompt(
-    params: &MultiGenerationParams,
+/// 多人画框分层结果（全画幅 `background` 并入 `global_text`，其余启用图层按 `背景 → 角色 → 道具` 排序）。
+struct CompiledMultiLayers<'a> {
+    global_parts: Vec<String>,
+    regions: Vec<(&'a crate::multi::MultiCharacter, String)>,
+}
+
+fn compile_multi_layers<'a>(
+    params: &'a MultiGenerationParams,
     resolved_seed: i64,
     wildcards: &BTreeMap<String, Vec<String>>,
-) -> String {
+) -> CompiledMultiLayers<'a> {
     let global_prompt = resolve_dynamic_prompt(&params.global_prompt, resolved_seed, wildcards);
     let mut global_parts: Vec<String> = Vec::new();
     if !global_prompt.trim().is_empty() {
         global_parts.push(global_prompt.trim().to_owned());
     }
-    let mut regions: Vec<&crate::multi::MultiCharacter> = Vec::new();
+    let mut regions: Vec<(&crate::multi::MultiCharacter, String)> = Vec::new();
     for layer in params
         .characters
         .iter()
@@ -1733,65 +1736,83 @@ pub fn compile_multi_couple_prompt(
             && layer.mask.y <= 0.001
             && layer.mask.width >= 0.999
             && layer.mask.height >= 0.999;
-        if is_full_bg {
-            let resolved_bg = resolve_dynamic_prompt(&layer.prompt, resolved_seed, wildcards);
-            if !resolved_bg.trim().is_empty() {
-                global_parts.push(resolved_bg.trim().to_owned());
-            }
-        } else {
-            regions.push(layer);
-        }
-    }
-    regions.sort_by_key(|c| crate::multi::layer_kind_order(&c.kind));
-
-    let mut out = global_parts.join(", ");
-    for layer in regions {
-        let text = resolve_dynamic_prompt(&layer.prompt, resolved_seed, wildcards);
-        let text = text.trim();
-        if text.is_empty() {
+        let resolved = resolve_dynamic_prompt(&layer.prompt, resolved_seed, wildcards);
+        let resolved = resolved.trim();
+        if resolved.is_empty() {
             continue;
         }
-        let m = crate::multi::clamp_mask_rect(&layer.mask);
-        let x1 = m.x.clamp(0.0, 1.0);
-        let x2 = (m.x + m.width).clamp(x1, 1.0);
-        let y1 = m.y.clamp(0.0, 1.0);
-        let y2 = (m.y + m.height).clamp(y1, 1.0);
-        let weight = if layer.weight.is_finite() {
-            layer.weight.clamp(0.0, 2.0)
+        if is_full_bg {
+            global_parts.push(resolved.to_owned());
         } else {
-            1.0
-        };
-        if !out.is_empty() {
-            out.push(' ');
+            regions.push((layer, resolved.to_owned()));
         }
-        out.push_str(&format!(
-            "COUPLE({x1:.2} {x2:.2}, {y1:.2} {y2:.2}, {weight:.2}) {text}"
-        ));
     }
-    if out.trim().is_empty() {
-        " ".to_owned()
-    } else {
-        out
+    regions.sort_by_key(|(c, _)| crate::multi::layer_kind_order(&c.kind));
+    CompiledMultiLayers {
+        global_parts,
+        regions,
     }
 }
 
-/// 多人画框工作流（`PCLazyLoraLoader` + `PCLazyTextEncode` 跨注意力 `COUPLE(...)`）：
-/// 经实机同种子对比，`PCLazyLoraLoader` + `zhe_style` (228.5 MB) 耗时 `18.53s`，
-/// 远快于内置 `LoraLoader` (`34.34s`) 与 `Lora Loader (LoraManager)` (`47.74s`)；
-/// 负向 `PCLazyTextEncode` 直连 Checkpoint CLIP（对齐原快速版 `19–22s`），无 LoRA 时直连 Checkpoint。
+/// 分区阶段结束时间步（0.0–0.40 锁定各角色位置与服装色系，0.40–1.0 全提示词单通道精修）。
+pub const MULTI_REGION_STAGE_END: f64 = 0.40;
+
+/// 生成多人画框的当前编译预览文本（与 `build_multi_prompt` 实际下发逻辑一致）。
+pub fn compile_multi_prompt_preview(
+    params: &MultiGenerationParams,
+    resolved_seed: i64,
+    wildcards: &BTreeMap<String, Vec<String>>,
+) -> String {
+    let compiled = compile_multi_layers(params, resolved_seed, wildcards);
+    if compiled.regions.len() <= 1 {
+        let mut parts = compiled.global_parts;
+        for (_, text) in compiled.regions {
+            parts.push(text);
+        }
+        let joined = parts.join(", ");
+        if joined.trim().is_empty() {
+            " ".to_owned()
+        } else {
+            format!("[直连快速模式] {joined}")
+        }
+    } else {
+        let mut lines = Vec::new();
+        if !compiled.global_parts.is_empty() {
+            lines.push(format!("[全局] {}", compiled.global_parts.join(", ")));
+        }
+        for (layer, text) in &compiled.regions {
+            let m = crate::multi::clamp_mask_rect(&layer.mask);
+            let x1 = m.x.clamp(0.0, 1.0);
+            let x2 = (m.x + m.width).clamp(x1, 1.0);
+            let y1 = m.y.clamp(0.0, 1.0);
+            let y2 = (m.y + m.height).clamp(y1, 1.0);
+            let weight = if layer.weight.is_finite() {
+                layer.weight.clamp(0.0, 2.0)
+            } else {
+                1.0
+            };
+            lines.push(format!(
+                "[分区 x={x1:.2}..{x2:.2} y={y1:.2}..{y2:.2} w={weight:.2} 羽={}] {text}",
+                layer.feather
+            ));
+        }
+        lines.join(" | ")
+    }
+}
+
+/// 多人画框工作流（100% ComfyUI 内置节点）：
+/// - LoRA：内置 `LoraLoader` 链（与 `LoraManager` 像素一致，无 `PCLazyLoraLoader` `/` 静默失效问题，且更快）。
+/// - 单人 / 单区域 / 无区域：合并为单节点 `CLIPTextEncode`（跳过分区 Mask 与 `COUPLE`，避免 8GB 显存 2–2.8× 降速）。
+/// - 2+ 区域：`SolidMask` + `MaskComposite` + `FeatherMask` + `ConditioningSetMask(default)` +
+///   两阶段 `ConditioningSetTimestepRange`（`0.0–0.40` 分区锁位 + `0.40–1.0` 全提示词融合精修），
+///   实机挂真实 `zhe_style:0.4` 耗时 ~`19.6–22.3s`（相比 `PCLazyTextEncode COUPLE` 的 `47.7–50.1s` 快 2.2–2.5×）。
 pub fn build_multi_prompt(
     params: &MultiGenerationParams,
     wildcards: &BTreeMap<String, Vec<String>>,
 ) -> ComfyPrompt {
     let base = &params.base;
     let resolved_seed = resolve_seed(base.seed, base.randomize_seed);
-    let positive_text = compile_multi_couple_prompt(params, resolved_seed, wildcards);
-    let lora_syntax = build_lora_syntax(&base.loras, true);
-    let lora_loader_text = if lora_syntax.is_empty() {
-        String::new()
-    } else {
-        format!("{lora_syntax}\n{positive_text}")
-    };
+    let compiled = compile_multi_layers(params, resolved_seed, wildcards);
     let negative_prompt = resolve_dynamic_prompt(&base.negative_prompt, resolved_seed, wildcards);
     let negative_text = if negative_prompt.is_empty() {
         " ".to_owned()
@@ -1812,46 +1833,298 @@ pub fn build_multi_prompt(
             json!({ "ckpt_name": base.checkpoint }),
         ),
     );
-    let (model_ref, pos_clip_ref) = if lora_loader_text.is_empty() {
-        (link("1", 0), link("1", 1))
-    } else {
+
+    let mut model_ref = link("1", 0);
+    let mut clip_ref = link("1", 1);
+    let active_loras: Vec<&LoraSelection> = base
+        .loras
+        .iter()
+        .filter(|l| l.active && !l.name.trim().is_empty())
+        .collect();
+    for (idx, lora) in active_loras.iter().enumerate() {
+        let node_id = if idx == 0 {
+            "25".to_owned()
+        } else {
+            format!("25_{idx}")
+        };
+        let strength_model = if lora.strength.is_finite() {
+            lora.strength
+        } else {
+            1.0
+        };
+        let strength_clip = if lora.clip_strength.is_finite() {
+            lora.clip_strength
+        } else {
+            strength_model
+        };
         prompt.insert(
-            "25".to_owned(),
+            node_id.clone(),
             node(
-                "PCLazyLoraLoader",
-                "PC: Schedule LoRAs",
+                "LoraLoader",
+                "Load LoRA",
                 json!({
-                    "model": link("1", 0),
-                    "clip": link("1", 1),
-                    "text": lora_loader_text,
+                    "model": model_ref,
+                    "clip": clip_ref,
+                    "lora_name": format_lora_name(&lora.name, true),
+                    "strength_model": strength_model,
+                    "strength_clip": strength_clip,
                 }),
             ),
         );
-        (link("25", 0), link("25", 1))
+        model_ref = link(&node_id, 0);
+        clip_ref = link(&node_id, 1);
+    }
+
+    let final_positive = if compiled.regions.len() <= 1 {
+        let mut parts = compiled.global_parts;
+        for (_, text) in compiled.regions {
+            parts.push(text);
+        }
+        let positive_text = {
+            let joined = parts.join(", ");
+            if joined.trim().is_empty() {
+                " ".to_owned()
+            } else {
+                joined
+            }
+        };
+        prompt.insert(
+            "3".to_owned(),
+            node(
+                "CLIPTextEncode",
+                "全局/单人正向编码",
+                json!({
+                    "clip": clip_ref.clone(),
+                    "text": positive_text,
+                }),
+            ),
+        );
+        link("3", 0)
+    } else {
+        let (canvas_w_i, canvas_h_i) = base.resolved_size();
+        let canvas_w = canvas_w_i.max(16) as f64;
+        let canvas_h = canvas_h_i.max(16) as f64;
+        let global_text = {
+            let joined = compiled.global_parts.join(", ");
+            if joined.trim().is_empty() {
+                " ".to_owned()
+            } else {
+                joined
+            }
+        };
+        let mut full_parts = compiled.global_parts.clone();
+        for (_, text) in &compiled.regions {
+            full_parts.push(text.clone());
+        }
+        let full_text = {
+            let joined = full_parts.join(", ");
+            if joined.trim().is_empty() {
+                " ".to_owned()
+            } else {
+                joined
+            }
+        };
+
+        prompt.insert(
+            "3".to_owned(),
+            node(
+                "CLIPTextEncode",
+                "全局构图正向编码",
+                json!({
+                    "clip": clip_ref.clone(),
+                    "text": global_text,
+                }),
+            ),
+        );
+        prompt.insert(
+            "3_full".to_owned(),
+            node(
+                "CLIPTextEncode",
+                "融合阶段正向编码",
+                json!({
+                    "clip": clip_ref.clone(),
+                    "text": full_text,
+                }),
+            ),
+        );
+
+        let mut region_cond: Option<Value> = None;
+        for (idx, (layer, text)) in compiled.regions.iter().enumerate() {
+            let prefix = format!("r{idx}");
+            let m = crate::multi::clamp_mask_rect(&layer.mask);
+            let x = (m.x * canvas_w).round().clamp(0.0, canvas_w - 1.0) as i64;
+            let y = (m.y * canvas_h).round().clamp(0.0, canvas_h - 1.0) as i64;
+            let max_w = (canvas_w as i64 - x).max(1);
+            let max_h = (canvas_h as i64 - y).max(1);
+            let w = (m.width * canvas_w).round().clamp(1.0, max_w as f64) as i64;
+            let h = (m.height * canvas_h).round().clamp(1.0, max_h as f64) as i64;
+            let weight = if layer.weight.is_finite() {
+                layer.weight.clamp(0.0, 2.0)
+            } else {
+                1.0
+            };
+            let feather = if layer.feather.is_finite() {
+                (layer.feather.round() as i64).clamp(0, (w.min(h) / 2).max(0))
+            } else {
+                0
+            };
+
+            let cond_id = format!("{prefix}_cond");
+            let box_id = format!("{prefix}_box");
+            let base_id = format!("{prefix}_base");
+            let mask_id = format!("{prefix}_mask");
+            let set_id = format!("{prefix}_set");
+
+            prompt.insert(
+                cond_id.clone(),
+                node(
+                    "CLIPTextEncode",
+                    &format!("分区: {}", layer.name),
+                    json!({ "clip": clip_ref.clone(), "text": text }),
+                ),
+            );
+            prompt.insert(
+                box_id.clone(),
+                node(
+                    "SolidMask",
+                    "分区区域",
+                    json!({ "value": 1.0, "width": w, "height": h }),
+                ),
+            );
+            prompt.insert(
+                base_id.clone(),
+                node(
+                    "SolidMask",
+                    "画布底 Mask",
+                    json!({ "value": 0.0, "width": canvas_w as i64, "height": canvas_h as i64 }),
+                ),
+            );
+            prompt.insert(
+                mask_id.clone(),
+                node(
+                    "MaskComposite",
+                    "合成区域 Mask",
+                    json!({
+                        "destination": link(&base_id, 0),
+                        "source": link(&box_id, 0),
+                        "x": x,
+                        "y": y,
+                        "operation": "add",
+                    }),
+                ),
+            );
+            let mask_ref = if feather > 0 {
+                let feather_id = format!("{prefix}_feather");
+                prompt.insert(
+                    feather_id.clone(),
+                    node(
+                        "FeatherMask",
+                        "羽化边缘",
+                        json!({
+                            "mask": link(&mask_id, 0),
+                            "left": feather,
+                            "top": feather,
+                            "right": feather,
+                            "bottom": feather,
+                        }),
+                    ),
+                );
+                link(&feather_id, 0)
+            } else {
+                link(&mask_id, 0)
+            };
+            prompt.insert(
+                set_id.clone(),
+                node(
+                    "ConditioningSetMask",
+                    "应用分区条件",
+                    json!({
+                        "conditioning": link(&cond_id, 0),
+                        "mask": mask_ref,
+                        "strength": weight,
+                        "set_cond_area": "default",
+                    }),
+                ),
+            );
+
+            region_cond = Some(match region_cond {
+                None => link(&set_id, 0),
+                Some(prev) => {
+                    let comb_id = format!("{prefix}_combine");
+                    prompt.insert(
+                        comb_id.clone(),
+                        node(
+                            "ConditioningCombine",
+                            "合并分区条件",
+                            json!({ "conditioning_1": prev, "conditioning_2": link(&set_id, 0) }),
+                        ),
+                    );
+                    link(&comb_id, 0)
+                }
+            });
+        }
+
+        let reg_all_id = "comb_regions".to_owned();
+        prompt.insert(
+            reg_all_id.clone(),
+            node(
+                "ConditioningCombine",
+                "全局+分区",
+                json!({
+                    "conditioning_1": link("3", 0),
+                    "conditioning_2": region_cond.unwrap_or_else(|| link("3", 0)),
+                }),
+            ),
+        );
+        prompt.insert(
+            "ts_reg".to_owned(),
+            node(
+                "ConditioningSetTimestepRange",
+                "分区锁位阶段",
+                json!({
+                    "conditioning": link(&reg_all_id, 0),
+                    "start": 0.0,
+                    "end": MULTI_REGION_STAGE_END,
+                }),
+            ),
+        );
+        prompt.insert(
+            "ts_glb".to_owned(),
+            node(
+                "ConditioningSetTimestepRange",
+                "全提示词融合精修",
+                json!({
+                    "conditioning": link("3_full", 0),
+                    "start": MULTI_REGION_STAGE_END,
+                    "end": 1.0,
+                }),
+            ),
+        );
+        prompt.insert(
+            "final_pos".to_owned(),
+            node(
+                "ConditioningCombine",
+                "合并两阶段条件",
+                json!({
+                    "conditioning_1": link("ts_reg", 0),
+                    "conditioning_2": link("ts_glb", 0),
+                }),
+            ),
+        );
+        link("final_pos", 0)
     };
-    prompt.insert(
-        "3".to_owned(),
-        node(
-            "PCLazyTextEncode",
-            "多人 COUPLE 正向编码",
-            json!({
-                "clip": pos_clip_ref,
-                "text": positive_text,
-            }),
-        ),
-    );
+
     prompt.insert(
         "7".to_owned(),
         node(
-            "PCLazyTextEncode",
+            "CLIPTextEncode",
             "多人负向编码",
             json!({
-                "clip": link("1", 1),
+                "clip": clip_ref,
                 "text": negative_text,
             }),
         ),
     );
-    let final_positive = link("3", 0);
 
     prompt.insert(
         "22".to_owned(),
@@ -3849,7 +4122,7 @@ mod multi_tests {
     }
 
     #[test]
-    fn multi_prompt_builds_couple_chain() {
+    fn multi_prompt_builds_fast_masked_chain() {
         let mut p = params();
         p.global_prompt = "city, 2girls".to_owned();
         p.characters[2].prompt = "1girl, black hair".to_owned();
@@ -3861,24 +4134,32 @@ mod multi_tests {
         assert_eq!(prompt["1"].class_type, "CheckpointLoaderSimple");
         assert_eq!(prompt["1"].inputs["ckpt_name"], "model.safetensors");
         assert!(!prompt.contains_key("27"));
-        assert_eq!(prompt["25"].class_type, "PCLazyLoraLoader");
-        assert!(prompt["25"].inputs["text"]
-            .as_str()
-            .unwrap()
-            .starts_with("<lora:style.safetensors:0.8>\n"));
-        assert_eq!(prompt["3"].class_type, "PCLazyTextEncode");
+        assert_eq!(prompt["25"].class_type, "LoraLoader");
+        assert_eq!(prompt["25"].inputs["lora_name"], "style.safetensors");
+        assert_eq!(prompt["25"].inputs["strength_model"], 0.8);
+        assert_eq!(prompt["25"].inputs["strength_clip"], 0.8);
+        assert_eq!(prompt["3"].class_type, "CLIPTextEncode");
         assert_eq!(prompt["3"].inputs["clip"], json!(["25", 1]));
-        assert_eq!(prompt["7"].class_type, "PCLazyTextEncode");
-        assert_eq!(prompt["7"].inputs["clip"], json!(["1", 1]));
-        assert_eq!(prompt["7"].inputs["text"], "lowres");
-        let text = prompt["3"].inputs["text"].as_str().unwrap();
+        assert_eq!(prompt["3"].inputs["text"], "city, 2girls");
+        assert_eq!(prompt["3_full"].class_type, "CLIPTextEncode");
         assert_eq!(
-            text,
-            "city, 2girls COUPLE(0.00 0.47, 0.12 0.81, 1.10) 1girl, black hair COUPLE(0.53 1.00, 0.12 0.81, 1.00) 1girl, silver hair"
+            prompt["3_full"].inputs["text"],
+            "city, 2girls, 1girl, black hair, 1girl, silver hair"
         );
+        assert_eq!(prompt["r0_set"].class_type, "ConditioningSetMask");
+        assert_eq!(prompt["r0_set"].inputs["strength"], 1.1);
+        assert_eq!(prompt["r0_set"].inputs["set_cond_area"], "default");
+        assert_eq!(prompt["r1_set"].class_type, "ConditioningSetMask");
+        assert_eq!(prompt["ts_reg"].inputs["start"], 0.0);
+        assert_eq!(prompt["ts_reg"].inputs["end"], MULTI_REGION_STAGE_END);
+        assert_eq!(prompt["ts_glb"].inputs["start"], MULTI_REGION_STAGE_END);
+        assert_eq!(prompt["ts_glb"].inputs["end"], 1.0);
+        assert_eq!(prompt["7"].class_type, "CLIPTextEncode");
+        assert_eq!(prompt["7"].inputs["clip"], json!(["25", 1]));
+        assert_eq!(prompt["7"].inputs["text"], "lowres");
         assert_eq!(prompt["4"].class_type, "KSampler");
         assert_eq!(prompt["4"].inputs["model"], json!(["25", 0]));
-        assert_eq!(prompt["4"].inputs["positive"], json!(["3", 0]));
+        assert_eq!(prompt["4"].inputs["positive"], json!(["final_pos", 0]));
         assert_eq!(prompt["4"].inputs["negative"], json!(["7", 0]));
         assert_eq!(prompt["4"].inputs["seed"], 123);
         assert_eq!(prompt["4"].inputs["steps"], 25);
@@ -3888,6 +4169,25 @@ mod multi_tests {
             .as_str()
             .unwrap()
             .starts_with("多人/"));
+    }
+
+    #[test]
+    fn multi_prompt_single_region_uses_plain_clip_encode() {
+        let mut p = params();
+        p.global_prompt = "portrait".to_owned();
+        p.characters[2].prompt = "1girl, black hair".to_owned();
+        p.base.loras = vec![LoraSelection::new("SDXL/cs/zhe_style", 0.4)];
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["25"].class_type, "LoraLoader");
+        assert_eq!(
+            prompt["25"].inputs["lora_name"],
+            "SDXL\\cs\\zhe_style.safetensors"
+        );
+        assert_eq!(prompt["3"].class_type, "CLIPTextEncode");
+        assert_eq!(prompt["3"].inputs["text"], "portrait, 1girl, black hair");
+        assert!(!prompt.contains_key("r0_mask"));
+        assert!(!prompt.contains_key("ts_reg"));
+        assert_eq!(prompt["4"].inputs["positive"], json!(["3", 0]));
     }
 
     #[test]
@@ -3959,9 +4259,9 @@ mod multi_tests {
         registry.insert("color".to_owned(), vec!["red".to_owned()]);
         let prompt = build_multi_prompt(&p, &registry);
         let text = prompt["3"].inputs["text"].as_str().unwrap();
-        assert!(text.starts_with("a red b COUPLE("), "{text:?}");
+        assert!(text.starts_with("a red b, "), "{text:?}");
         assert!(text.ends_with(" red"), "{text:?}");
-        assert!(text.contains(") x red") || text.contains(") y red"));
+        assert!(text.contains(", x red") || text.contains(", y red"));
     }
 
     #[test]
@@ -4814,7 +5114,7 @@ mod resolution_workflow_tests {
         assert_eq!(prompt["resolution"].class_type, "ResolutionSelector");
         assert_eq!(prompt["22"].inputs["width"], json!(["resolution", 0]));
         assert_eq!(prompt["22"].inputs["height"], json!(["resolution", 1]));
-        assert_eq!(prompt["3"].class_type, "PCLazyTextEncode");
+        assert_eq!(prompt["3"].class_type, "CLIPTextEncode");
 
         let mut anima = AnimaGenerationParams::default();
         anima.base.ensure_resolution();
