@@ -259,8 +259,12 @@ pub struct MultiRegion {
     pub kind: RegionKind,
     #[serde(default)]
     pub name: String,
+    /// 角色外貌/服装特征（道具/背景时为描述文本）。
     #[serde(default)]
     pub prompt: String,
+    /// 角色独立行为/姿态/朝向/表情（仅 `Character` 使用，编译时自动拼接在 `prompt` 后）。
+    #[serde(default)]
+    pub action: String,
     /// 归一化 `[y1, x1, y2, x2]`（0.0..=1.0）。
     pub bbox: [f64; 4],
     #[serde(default = "default_weight")]
@@ -304,11 +308,21 @@ impl MultiRegion {
             kind,
             name,
             prompt: String::new(),
+            action: String::new(),
             bbox,
             weight,
             feather,
             color,
             enabled: true,
+        }
+    }
+
+    /// 合并特征与行为为实际下发给 SDXL 分区节点的文本。
+    pub fn compiled_prompt(&self) -> String {
+        if self.kind == RegionKind::Character {
+            join_non_empty(&[&self.prompt, &self.action])
+        } else {
+            self.prompt.trim().to_owned()
         }
     }
 
@@ -435,7 +449,8 @@ pub fn default_multi_params() -> MultiGenerationParams {
                 id: "reg-1".to_owned(),
                 kind: RegionKind::Character,
                 name: "左侧角色".to_owned(),
-                prompt: "1girl, crimson red hair, long wavy hair, amber eyes, white ruffled blouse, black ribbon, smiling, looking at viewer".to_owned(),
+                prompt: "1girl, crimson red hair, long wavy hair, amber eyes, white ruffled blouse, black ribbon".to_owned(),
+                action: "smiling, looking at viewer".to_owned(),
                 bbox: [0.0, 0.0, 1.0, 0.52],
                 weight: 1.0,
                 feather: DEFAULT_INNER_FEATHER,
@@ -446,7 +461,8 @@ pub fn default_multi_params() -> MultiGenerationParams {
                 id: "reg-2".to_owned(),
                 kind: RegionKind::Character,
                 name: "右侧角色".to_owned(),
-                prompt: "1girl, ice blue hair, short bob hair, emerald green eyes, navy sailor uniform, yellow scarf, shy blush, looking at viewer".to_owned(),
+                prompt: "1girl, ice blue hair, short bob hair, emerald green eyes, navy sailor uniform, yellow scarf".to_owned(),
+                action: "shy blush, looking at viewer".to_owned(),
                 bbox: [0.0, 0.48, 1.0, 1.0],
                 weight: 1.0,
                 feather: DEFAULT_INNER_FEATHER,
@@ -859,17 +875,18 @@ pub fn compile_multi_preview(params: &MultiGenerationParams) -> CompiledMultiPre
     let mut active: Vec<&MultiRegion> = params
         .regions
         .iter()
-        .filter(|r| r.enabled && !r.prompt.trim().is_empty())
+        .filter(|r| r.enabled && !r.compiled_prompt().is_empty())
         .collect();
     active.sort_by_key(|r| r.kind.order());
 
     let regions = active
         .into_iter()
         .map(|r| {
+            let body = r.compiled_prompt();
             let compiled = if base_for_region.is_empty() {
-                r.prompt.trim().to_owned()
+                body
             } else {
-                format!("{base_for_region}, {}", r.prompt.trim())
+                format!("{base_for_region}, {body}")
             };
             (r.name.clone(), r.kind, compiled)
         })
@@ -912,6 +929,8 @@ pub struct MultiLayoutPresetItem {
     pub name: String,
     #[serde(default)]
     pub prompt: String,
+    #[serde(default)]
+    pub action: String,
     /// 归一化 `[y1, x1, y2, x2]`。
     pub bbox: [f64; 4],
     #[serde(default = "default_weight")]
@@ -1019,6 +1038,7 @@ pub fn apply_multi_layout_preset(
                 item.name.trim().to_owned()
             },
             prompt: item.prompt.trim().to_owned(),
+            action: item.action.trim().to_owned(),
             bbox: clamp_bbox(item.bbox),
             weight: item.weight.clamp(0.0, 2.0),
             feather: item.feather.clamp(0, 128),
@@ -1103,6 +1123,7 @@ mod tests {
             kind: RegionKind::Character,
             name: "L".into(),
             prompt: "red hair".into(),
+            action: "smiling".into(),
             bbox: [0.04, 0.05, 0.94, 0.50],
             weight: 1.0,
             feather: 48,
@@ -1114,12 +1135,15 @@ mod tests {
             kind: RegionKind::Character,
             name: "R".into(),
             prompt: "blue hair".into(),
+            action: String::new(),
             bbox: [0.04, 0.50, 0.94, 0.95],
             weight: 1.0,
             feather: 48,
             color: "#60a5fa".into(),
             enabled: true,
         };
+        assert_eq!(a.compiled_prompt(), "red hair, smiling");
+        assert_eq!(b.compiled_prompt(), "blue hair");
         let rects = compute_region_mask_rects(&[&a, &b], 1152, 864, true);
         assert_eq!(rects.len(), 2);
         // 左侧贴画布左/上/下边，羽化强制为 0
@@ -1180,6 +1204,7 @@ mod tests {
                     kind: RegionKind::Character,
                     name: "女".to_owned(),
                     prompt: "1girl".to_owned(),
+                    action: "smiling".to_owned(),
                     bbox: [0.0, 0.0, 1.0, 0.52],
                     weight: 1.0,
                     feather: 48,
@@ -1188,6 +1213,7 @@ mod tests {
                     kind: RegionKind::Character,
                     name: "男".to_owned(),
                     prompt: "1boy".to_owned(),
+                    action: "holding hand".to_owned(),
                     bbox: [0.0, 0.48, 1.0, 1.0],
                     weight: 1.0,
                     feather: 48,

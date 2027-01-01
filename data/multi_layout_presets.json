@@ -12,7 +12,8 @@
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, crimson red hair, long wavy hair, amber eyes, white ruffled blouse, black ribbon, smiling, looking at viewer",
+          "prompt": "1girl, crimson red hair, long wavy hair, amber eyes, white ruffled blouse, black ribbon",
+          "action": "smiling, looking at viewer",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 48
@@ -20,7 +21,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, ice blue hair, short bob hair, emerald green eyes, navy sailor uniform, yellow scarf, shy blush, looking at viewer",
+          "prompt": "1girl, ice blue hair, short bob hair, emerald green eyes, navy sailor uniform, yellow scarf",
+          "action": "shy blush, looking at viewer",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 48
@@ -31,14 +33,15 @@
       "label": "女女侧脸亲吻",
       "category": "女女",
       "suggested_aspect": "4:3",
-      "summary": "2girls, yuri, kiss, lips touching, side view, profile, face-to-face, eyes closed, blushing, romantic, close-up, upper body",
+      "summary": "2girls, yuri, kiss, lips touching, side view, profile, face-to-face, romantic, close-up, upper body",
       "background": "warm sunset window light, golden bokeh, shallow depth of field, cozy indoor atmosphere",
       "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed face, misaligned lips, bad hands, extra fingers, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male",
       "items": [
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, black hair, long straight hair, blunt bangs, white blouse, facing right, profile, eyes closed, long eyelashes, gentle expression, leaning forward",
+          "prompt": "1girl, black hair, long straight hair, blunt bangs, white blouse",
+          "action": "facing right, profile, eyes closed, long eyelashes, gentle expression, leaning forward",
           "bbox": [0.0, 0.0, 1.0, 0.54],
           "weight": 1.0,
           "feather": 56
@@ -46,7 +49,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, silver hair, wavy medium hair, blue ribbon hair ornament, navy sailor uniform, facing left, profile, eyes closed, slightly shy, leaning forward",
+          "prompt": "1girl, silver hair, wavy medium hair, blue ribbon hair ornament, navy sailor uniform",
+          "action": "facing left, profile, eyes closed, slightly shy, leaning forward",
           "bbox": [0.0, 0.46, 1.0, 1.0],
           "weight": 1.0,
           "feather": 56
@@ -57,14 +61,15 @@
       "label": "女女额头相抵",
       "category": "女女",
       "suggested_aspect": "4:3",
-      "summary": "2girls, yuri, forehead-to-forehead, face-to-face, side view, profile, eyes closed, gentle smile, blushing, intimate, romantic, upper body",
+      "summary": "2girls, yuri, forehead-to-forehead, face-to-face, side view, profile, intimate, romantic, upper body",
       "background": "sunlit room by sheer white curtains, floating dust motes, gentle golden rays",
       "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, extra fingers, extra person, 3girls, split screen, comic panel, frame, border, text, watermark, 1boy, male",
       "items": [
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, dark brown hair, long hair, white dress, facing right, profile, eyes closed, gentle smile, warm blush",
+          "prompt": "1girl, dark brown hair, long hair, white dress",
+          "action": "facing right, profile, eyes closed, gentle smile, warm blush",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 52
@@ -72,7 +77,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, pink hair, short bob hair, hair clip, pastel blouse, facing left, profile, eyes closed, soft happy smile, warm blush",
+          "prompt": "1girl, pink hair, short bob hair, hair clip, pastel blouse",
+          "action": "facing left, profile, eyes closed, soft happy smile, warm blush",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 52
@@ -83,14 +89,15 @@
       "label": "女女拥抱贴颊",
       "category": "女女",
       "suggested_aspect": "1:1",
-      "summary": "2girls, yuri, hug, cheek-to-cheek, close together, warm embrace, happy, blushing, romantic, upper body",
+      "summary": "2girls, yuri, hug, cheek-to-cheek, close together, warm embrace, romantic, upper body",
       "background": "cozy sunlit bedroom, soft linen curtains, warm cinematic lighting, clear shadows, bokeh",
       "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, extra fingers, extra person, 3girls, split screen, comic panel, frame, border, text, watermark, 1boy, male",
       "items": [
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, black hair, ponytail, beige knit sweater, embracing partner, eyes closed, peaceful smile",
+          "prompt": "1girl, black hair, ponytail, beige knit sweater",
+          "action": "embracing partner, eyes closed, peaceful smile",
           "bbox": [0.0, 0.0, 1.0, 0.55],
           "weight": 1.0,
           "feather": 56
@@ -98,7 +105,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, blonde hair, shoulder length wavy hair, light blue cardigan, smiling brightly, leaning in",
+          "prompt": "1girl, blonde hair, shoulder length wavy hair, light blue cardigan",
+          "action": "smiling brightly, leaning in",
           "bbox": [0.0, 0.45, 1.0, 1.0],
           "weight": 1.0,
           "feather": 56
@@ -116,7 +124,8 @@
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, chestnut brown hair, long straight hair, trench coat, scarf, holding clear umbrella, soft smile, looking at partner",
+          "prompt": "1girl, chestnut brown hair, long straight hair, trench coat, scarf",
+          "action": "holding clear umbrella, soft smile, looking at partner",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 48
@@ -124,7 +133,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, lavender hair, braided hair, navy wool coat, plaid skirt, smiling shyly, walking close",
+          "prompt": "1girl, lavender hair, braided hair, navy wool coat, plaid skirt",
+          "action": "smiling shyly, walking close",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 48
@@ -135,14 +145,15 @@
       "label": "海边夕阳双人",
       "category": "女女",
       "suggested_aspect": "16:9",
-      "summary": "2girls, beach, golden hour sunset, ocean breeze, windswept hair, smiling, upper body",
+      "summary": "2girls, beach, golden hour sunset, ocean breeze, windswept hair, upper body",
       "background": "sunny ocean beach at sunset, sparkling sea waves, orange and pink sky, distant clouds",
       "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, extra fingers, extra person, 3girls, split screen, comic panel, frame, border, text, watermark, 1boy, male",
       "items": [
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, golden blonde hair, sundress, straw hat, windblown hair, looking at viewer, bright smile",
+          "prompt": "1girl, golden blonde hair, sundress, straw hat",
+          "action": "windblown hair, looking at viewer, bright smile",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 48
@@ -150,7 +161,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, dark navy hair, short ponytail, white sailor shirt, blue pleated skirt, laughing, hand shading eyes",
+          "prompt": "1girl, dark navy hair, short ponytail, white sailor shirt, blue pleated skirt",
+          "action": "laughing, hand shading eyes",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 48
@@ -168,7 +180,8 @@
         {
           "kind": "character",
           "name": "红色角色",
-          "prompt": "1girl, crimson red hair, long flowing hair, gold eyes, black gothic dress, red ribbon, confident smirk",
+          "prompt": "1girl, crimson red hair, long flowing hair, gold eyes, black gothic dress, red ribbon",
+          "action": "confident smirk, standing tall",
           "bbox": [0.0, 0.0, 1.0, 0.51],
           "weight": 1.0,
           "feather": 40
@@ -176,7 +189,8 @@
         {
           "kind": "character",
           "name": "蓝色角色",
-          "prompt": "1girl, sapphire blue hair, sleek bob hair, silver eyes, white ceremonial coat, blue cape, calm cool expression",
+          "prompt": "1girl, sapphire blue hair, sleek bob hair, silver eyes, white ceremonial coat, blue cape",
+          "action": "calm cool expression, looking at viewer",
           "bbox": [0.0, 0.49, 1.0, 1.0],
           "weight": 1.0,
           "feather": 40
@@ -194,7 +208,8 @@
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, orange hair, high ponytail, white school shirt, red bow tie, laughing energetically, hand waving",
+          "prompt": "1girl, orange hair, high ponytail, white school shirt, red bow tie",
+          "action": "laughing energetically, hand waving",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 48
@@ -202,7 +217,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, black hair, long straight hair, glasses, navy blazer, holding notebook, gentle amused smile",
+          "prompt": "1girl, black hair, long straight hair, glasses, navy blazer",
+          "action": "holding notebook, gentle amused smile",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 48
@@ -220,7 +236,8 @@
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, brown hair, half updo, cream knit vest, white shirt, resting chin on hand, focused reading",
+          "prompt": "1girl, brown hair, half updo, cream knit vest, white shirt",
+          "action": "resting chin on hand, focused reading",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 48
@@ -228,7 +245,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, mint green hair, braided side ponytail, dark green cardigan, smiling quietly, turning book page",
+          "prompt": "1girl, mint green hair, braided side ponytail, dark green cardigan",
+          "action": "smiling quietly, turning book page",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 48
@@ -239,14 +257,15 @@
       "label": "双人茶话会（含道具）",
       "category": "氛围道具",
       "suggested_aspect": "16:9",
-      "summary": "2girls, afternoon tea party, garden terrace, smiling, sunlight through leaves",
+      "summary": "2girls, afternoon tea party, garden terrace, sunlight through leaves",
       "background": "sunlit garden terrace, climbing roses, wrought iron railing, soft bokeh greenery",
       "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, extra fingers, extra person, 3girls, split screen, comic panel, frame, border, text, watermark",
       "items": [
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, peach pink hair, curled twin tails, white lace dress, holding teacup, cheerful smile",
+          "prompt": "1girl, peach pink hair, curled twin tails, white lace dress",
+          "action": "holding teacup, cheerful smile",
           "bbox": [0.0, 0.0, 0.85, 0.48],
           "weight": 1.0,
           "feather": 48
@@ -254,7 +273,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, silver white hair, long straight hair, sky blue sundress, blue ribbon, serene smile",
+          "prompt": "1girl, silver white hair, long straight hair, sky blue sundress, blue ribbon",
+          "action": "serene smile, sitting gracefully",
           "bbox": [0.0, 0.52, 0.85, 1.0],
           "weight": 1.0,
           "feather": 48
@@ -280,7 +300,8 @@
         {
           "kind": "character",
           "name": "男主角",
-          "prompt": "1boy, dark navy short hair, crisp white dress shirt, rolled sleeves, gentle smile, looking right at partner",
+          "prompt": "1boy, dark navy short hair, crisp white dress shirt, rolled sleeves",
+          "action": "gentle smile, looking right at partner",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 52
@@ -288,7 +309,8 @@
         {
           "kind": "character",
           "name": "女主角",
-          "prompt": "1girl, warm honey blonde hair, long wavy hair, cream knit sweater, blushing softly, smiling up at partner",
+          "prompt": "1girl, warm honey blonde hair, long wavy hair, cream knit sweater",
+          "action": "blushing softly, smiling up at partner",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 52
@@ -306,7 +328,8 @@
         {
           "kind": "character",
           "name": "男主角",
-          "prompt": "1boy, short black hair, camel wool coat, dark scarf, gentle smile, walking beside partner",
+          "prompt": "1boy, short black hair, camel wool coat, dark scarf",
+          "action": "gentle smile, walking beside partner",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 48
@@ -314,7 +337,8 @@
         {
           "kind": "character",
           "name": "女主角",
-          "prompt": "1girl, chestnut hair, beret hat, burgundy coat, plaid scarf, looking back smiling warmly",
+          "prompt": "1girl, chestnut hair, beret hat, burgundy coat, plaid scarf",
+          "action": "looking back, smiling warmly",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 48
@@ -332,7 +356,8 @@
         {
           "kind": "character",
           "name": "男主角",
-          "prompt": "1boy, short dark hair, charcoal jacket, hands in pockets, standing tall, looking out over city",
+          "prompt": "1boy, short dark hair, charcoal jacket",
+          "action": "hands in pockets, standing tall, looking out over city",
           "bbox": [0.0, 0.0, 1.0, 0.52],
           "weight": 1.0,
           "feather": 48
@@ -340,7 +365,8 @@
         {
           "kind": "character",
           "name": "女主角",
-          "prompt": "1girl, long black hair fluttering in wind, ivory coat, head leaning slightly toward partner",
+          "prompt": "1girl, long black hair, ivory coat",
+          "action": "hair fluttering in wind, head leaning slightly toward partner",
           "bbox": [0.0, 0.48, 1.0, 1.0],
           "weight": 1.0,
           "feather": 48
@@ -358,7 +384,8 @@
         {
           "kind": "character",
           "name": "左侧角色",
-          "prompt": "1girl, sakura pink hair, short bob, cream cardigan, bright smile, waving hand",
+          "prompt": "1girl, sakura pink hair, short bob, cream cardigan",
+          "action": "bright smile, waving hand",
           "bbox": [0.0, 0.0, 1.0, 0.36],
           "weight": 1.0,
           "feather": 40
@@ -366,7 +393,8 @@
         {
           "kind": "character",
           "name": "中间角色",
-          "prompt": "1girl, jet black hair, long straight hair, navy sailor uniform, red tie, cheerful peace sign",
+          "prompt": "1girl, jet black hair, long straight hair, navy sailor uniform, red tie",
+          "action": "cheerful peace sign, smiling",
           "bbox": [0.0, 0.32, 1.0, 0.68],
           "weight": 1.0,
           "feather": 40
@@ -374,7 +402,8 @@
         {
           "kind": "character",
           "name": "右侧角色",
-          "prompt": "1girl, honey blonde hair, side ponytail, light blue blazer, gentle smiling expression",
+          "prompt": "1girl, honey blonde hair, side ponytail, light blue blazer",
+          "action": "gentle smiling expression",
           "bbox": [0.0, 0.64, 1.0, 1.0],
           "weight": 1.0,
           "feather": 40
@@ -392,7 +421,8 @@
         {
           "kind": "character",
           "name": "剑士",
-          "prompt": "1girl, silver hair, ponytail, steel armor pauldron, crimson cloak, determined gaze",
+          "prompt": "1girl, silver hair, ponytail, steel armor pauldron, crimson cloak",
+          "action": "determined gaze, hand on sword hilt",
           "bbox": [0.0, 0.0, 1.0, 0.36],
           "weight": 1.0,
           "feather": 40
@@ -400,7 +430,8 @@
         {
           "kind": "character",
           "name": "法师",
-          "prompt": "1girl, violet hair, long wavy hair, dark blue witch hat, gold trimmed robe, glowing eyes",
+          "prompt": "1girl, violet hair, long wavy hair, dark blue witch hat, gold trimmed robe",
+          "action": "glowing eyes, casting spell",
           "bbox": [0.0, 0.32, 1.0, 0.68],
           "weight": 1.0,
           "feather": 40
@@ -408,7 +439,8 @@
         {
           "kind": "character",
           "name": "弓手",
-          "prompt": "1girl, emerald green hair, short hair, forest green hooded cape, leather tunic, confident smile",
+          "prompt": "1girl, emerald green hair, short hair, forest green hooded cape, leather tunic",
+          "action": "confident smile, looking ahead",
           "bbox": [0.0, 0.64, 1.0, 1.0],
           "weight": 1.0,
           "feather": 40
@@ -419,14 +451,15 @@
       "label": "四人乐队合影",
       "category": "三人+",
       "suggested_aspect": "21:9",
-      "summary": "4girls, band members, standing together on stage, spotlight beams, energetic smiling, upper body",
+      "summary": "4girls, band members, standing together on stage, spotlight beams, upper body",
       "background": "concert livehouse stage, colorful rim lights, subtle smoke haze, starry bokeh lights",
       "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, extra fingers, extra person, split screen, comic panel, frame, border, text, watermark",
       "items": [
         {
           "kind": "character",
           "name": "主唱",
-          "prompt": "1girl, crimson red hair, twintails, red plaid jacket, holding microphone, big smile",
+          "prompt": "1girl, crimson red hair, twintails, red plaid jacket",
+          "action": "holding microphone, big smile",
           "bbox": [0.0, 0.0, 1.0, 0.28],
           "weight": 1.0,
           "feather": 32
@@ -434,7 +467,8 @@
         {
           "kind": "character",
           "name": "吉他手",
-          "prompt": "1girl, blonde hair, wolf cut, black denim vest, white tee, cool wink",
+          "prompt": "1girl, blonde hair, wolf cut, black denim vest, white tee",
+          "action": "cool wink, leaning slightly",
           "bbox": [0.0, 0.24, 1.0, 0.52],
           "weight": 1.0,
           "feather": 32
@@ -442,7 +476,8 @@
         {
           "kind": "character",
           "name": "贝斯手",
-          "prompt": "1girl, sapphire blue hair, straight medium hair, navy cardigan, calm smile",
+          "prompt": "1girl, sapphire blue hair, straight medium hair, navy cardigan",
+          "action": "calm smile, looking at viewer",
           "bbox": [0.0, 0.48, 1.0, 0.76],
           "weight": 1.0,
           "feather": 32
@@ -450,7 +485,8 @@
         {
           "kind": "character",
           "name": "鼓手",
-          "prompt": "1girl, amber orange hair, short spiky hair, yellow hoodie, grinning happily",
+          "prompt": "1girl, amber orange hair, short spiky hair, yellow hoodie",
+          "action": "grinning happily, raising drumsticks",
           "bbox": [0.0, 0.72, 1.0, 1.0],
           "weight": 1.0,
           "feather": 32
@@ -468,7 +504,8 @@
         {
           "kind": "character",
           "name": "主角",
-          "prompt": "1girl, solo, long black hair, blue eyes, white linen dress, looking back gently, soft smile",
+          "prompt": "1girl, solo, long black hair, blue eyes, white linen dress",
+          "action": "looking back gently, soft smile",
           "bbox": [0.0, 0.0, 1.0, 1.0],
           "weight": 1.0,
           "feather": 0
@@ -486,7 +523,8 @@
         {
           "kind": "character",
           "name": "主角",
-          "prompt": "1girl, solo, silver bob hair, glowing amber eyes, oversized dark techwear jacket, looking at viewer, calm expression",
+          "prompt": "1girl, solo, silver bob hair, glowing amber eyes, oversized dark techwear jacket",
+          "action": "looking at viewer, calm expression",
           "bbox": [0.0, 0.0, 1.0, 1.0],
           "weight": 1.0,
           "feather": 0

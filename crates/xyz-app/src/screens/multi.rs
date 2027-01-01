@@ -23,8 +23,8 @@ use xyz_ui::fonts;
 use xyz_ui::tokens::Theme;
 use xyz_ui::widgets::{
     button, button_sized, button_sized_w, checkbox, checkbox_field, divider, ellipsize, field,
-    modal, modal_actions, muted_label, number_input, rounded_rect, select, slider_f32, text_input,
-    text_width, ButtonKind, ButtonSize, UiCtx,
+    modal, modal_actions, muted_label, number_input, rounded_rect, select, slider_f32, text_area,
+    text_input, text_width, ButtonKind, ButtonSize, UiCtx,
 };
 
 use crate::generation::JobMeta;
@@ -1150,7 +1150,7 @@ fn inspector_panel(
             if checkbox(ui, theme, &mut next.enabled, "启用").changed() {
                 local = true;
             }
-            let name_w = (ui.available_width() - 42.0).max(80.0);
+            let name_w = (ui.available_width() - 66.0).max(80.0);
             if text_input(ui, theme, &mut next.name, "图层名称", name_w).changed() {
                 local = true;
             }
@@ -1169,6 +1169,7 @@ fn inspector_panel(
 
         ui.add_space(8.0);
         let prompt_w = (ui.available_width() - 4.0).max(120.0);
+        let area_w = (ui.available_width() - 24.0).max(120.0);
         if crate::screens::prompt::prompt_field(
             ui,
             cx,
@@ -1176,17 +1177,47 @@ fn inspector_panel(
             crate::screens::prompt::PromptFieldKey::MultiCharacter(active_idx),
             &mut next.prompt,
             match next.kind {
-                RegionKind::Character => "角色外貌、服装、神态与朝向（英文 Danbooru 标签）",
+                RegionKind::Character => {
+                    "例如：1girl, crimson red hair, long wavy hair, amber eyes, white blouse"
+                }
                 RegionKind::Object => "道具或前景物体描述（英文标签）",
                 RegionKind::Background => "局部背景描述（英文标签）",
             },
-            5,
+            if next.kind == RegionKind::Character {
+                2
+            } else {
+                4
+            },
             prompt_w,
         ) {
             local = true;
         }
+        if next.kind == RegionKind::Character {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("角色行为（朝向 / 姿态 / 表情）")
+                        .font(fonts::bold(12.0))
+                        .color(theme.text()),
+                );
+                muted_label(ui, theme, "编译时自动拼在特征后");
+            });
+            ui.add_space(2.0);
+            if text_area(
+                ui,
+                theme,
+                &mut next.action,
+                "例如：facing right, smiling, eyes closed, leaning forward, holding teacup",
+                2,
+                area_w,
+            )
+            .changed()
+            {
+                local = true;
+            }
+        }
 
-        ui.add_space(8.0);
+        ui.add_space(6.0);
         let gap = 10.0;
         let half = ((ui.available_width() - gap) * 0.5).max(90.0);
         ui.allocate_ui_with_layout(
@@ -1395,55 +1426,48 @@ fn scene_and_style_card(
         }
 
         ui.add_space(6.0);
-        let gap = 12.0;
-        let half = ((ui.available_width() - gap) * 0.5).max(160.0);
+        let input_w = (ui.available_width() - 24.0).max(160.0);
         let mut bg = state.multi_tab.params.schedule.background_prompt.clone();
         let mut style = state.multi_tab.params.style_prefix.clone();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(Vec2::new(half, 0.0), Layout::top_down(Align::LEFT), |ui| {
-                field(
+        field(
+            ui,
+            theme,
+            "背景环境（互补填充，不压角色）",
+            |ui| {
+                if text_input(
                     ui,
                     theme,
-                    "背景环境（互补填充，不压角色）",
-                    |ui| {
-                        if text_input(
-                            ui,
-                            theme,
-                            &mut bg,
-                            "例如：cozy cafe interior, warm golden bokeh",
-                            half,
-                        )
-                        .changed()
-                        {
-                            state.multi_tab.params.schedule.background_prompt = bg.clone();
-                            *changed = true;
-                        }
-                    },
-                );
-            });
-            ui.allocate_ui_with_layout(Vec2::new(half, 0.0), Layout::top_down(Align::LEFT), |ui| {
-                field(
+                    &mut bg,
+                    "例如：cozy cafe interior, sunlit window, warm golden bokeh",
+                    input_w,
+                )
+                .changed()
+                {
+                    state.multi_tab.params.schedule.background_prompt = bg.clone();
+                    *changed = true;
+                }
+            },
+        );
+        ui.add_space(6.0);
+        field(
+            ui,
+            theme,
+            "画风与触发词（切模板不覆盖，自动置于最前）",
+            |ui| {
+                if text_input(
                     ui,
                     theme,
-                    "画风与触发词（切模板不覆盖）",
-                    |ui| {
-                        if text_input(
-                            ui,
-                            theme,
-                            &mut style,
-                            "例如：masterpiece, best quality, artist:ze_style",
-                            half,
-                        )
-                        .changed()
-                        {
-                            state.multi_tab.params.style_prefix = style.clone();
-                            *changed = true;
-                        }
-                    },
-                );
-            });
-        });
+                    &mut style,
+                    "例如：masterpiece, best quality, artist:ze_style",
+                    input_w,
+                )
+                .changed()
+                {
+                    state.multi_tab.params.style_prefix = style.clone();
+                    *changed = true;
+                }
+            },
+        );
 
         // 缺失 LoRA 触发词提醒 + 一键插入
         let lower_all = format!(
@@ -1911,46 +1935,66 @@ fn lora_and_engine_drawer(
         divider(ui, theme);
         ui.add_space(8.0);
         let gap = 14.0;
-        let half = ((ui.available_width() - gap) * 0.5).max(150.0);
+        let avail = ui.available_width();
+        let half = ((avail - gap) * 0.5).max(150.0);
         let mut next_sch = sch;
         let mut local = false;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(Vec2::new(half, 0.0), Layout::top_down(Align::LEFT), |ui| {
-                field(
-                    ui,
-                    theme,
-                    &format!("分区锁位比例 {:.2}（越高越不串味）", next_sch.region_end),
+        ui.allocate_ui_with_layout(
+            Vec2::new(avail, 62.0),
+            Layout::left_to_right(Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(half, 62.0),
+                    Layout::top_down(Align::LEFT),
                     |ui| {
-                        if f64_slider(ui, theme, &mut next_sch.region_end, 0.20..=0.90, half - 4.0)
-                        {
-                            local = true;
-                        }
-                    },
-                );
-            });
-            ui.allocate_ui_with_layout(Vec2::new(half, 0.0), Layout::top_down(Align::LEFT), |ui| {
-                field(
-                    ui,
-                    theme,
-                    &format!(
-                        "全局桥接强度 {:.2}（0=最纯净最快；拥抱/亲吻可设 0.20）",
-                        next_sch.bridge_strength
-                    ),
-                    |ui| {
-                        if f64_slider(
+                        ui.set_width(half);
+                        field(
                             ui,
                             theme,
-                            &mut next_sch.bridge_strength,
-                            0.0..=0.60,
-                            half - 4.0,
-                        ) {
-                            local = true;
-                        }
+                            &format!("分区锁位比例 {:.2}（越高越不串味）", next_sch.region_end),
+                            |ui| {
+                                if f64_slider(
+                                    ui,
+                                    theme,
+                                    &mut next_sch.region_end,
+                                    0.20..=0.90,
+                                    (half - 4.0).max(40.0),
+                                ) {
+                                    local = true;
+                                }
+                            },
+                        );
                     },
                 );
-            });
-        });
+                ui.allocate_ui_with_layout(
+                    Vec2::new(half, 62.0),
+                    Layout::top_down(Align::LEFT),
+                    |ui| {
+                        ui.set_width(half);
+                        field(
+                            ui,
+                            theme,
+                            &format!(
+                                "全局桥接强度 {:.2}（0=最纯净最快；拥抱/亲吻可设 0.20）",
+                                next_sch.bridge_strength
+                            ),
+                            |ui| {
+                                if f64_slider(
+                                    ui,
+                                    theme,
+                                    &mut next_sch.bridge_strength,
+                                    0.0..=0.60,
+                                    (half - 4.0).max(40.0),
+                                ) {
+                                    local = true;
+                                }
+                            },
+                        );
+                    },
+                );
+            },
+        );
         ui.add_space(6.0);
         if checkbox(
             ui,
@@ -2218,6 +2262,7 @@ mod tests {
                 kind: RegionKind::Background,
                 name: "BG".into(),
                 prompt: String::new(),
+                action: String::new(),
                 bbox: [0.0, 0.0, 1.0, 1.0],
                 weight: 1.0,
                 feather: 0,
@@ -2229,6 +2274,7 @@ mod tests {
                 kind: RegionKind::Character,
                 name: "C1".into(),
                 prompt: String::new(),
+                action: String::new(),
                 bbox: [0.1, 0.1, 0.9, 0.5],
                 weight: 1.0,
                 feather: 48,

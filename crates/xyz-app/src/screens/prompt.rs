@@ -188,9 +188,9 @@ impl PromptFieldKey {
             | Self::HighresNegative
             | Self::AnimaNegative
             | Self::MossNegative => "反向提示词",
-            Self::MultiGlobal => "全局 prompt",
+            Self::MultiGlobal => "共享场景与互动（人数 / 共同动作 / 景别）",
             Self::HighresDetailer(_) | Self::AnimaDetailer(_) => "独立正向提示词",
-            Self::MultiCharacter(_) => "角色 prompt",
+            Self::MultiCharacter(_) => "角色特征（外貌 / 服装）",
             Self::DefaultBlock(kind)
             | Self::HighresBlock(kind)
             | Self::AnimaBlock(kind)
@@ -214,7 +214,12 @@ impl PromptFieldKey {
             Self::MultiCharacter(_) => "multi-workspace".to_owned(),
             Self::MossNegative | Self::MossBlock(_) => "moss".to_owned(),
         };
-        format!("comfyui_prompt_collapsed:{scope}:{}", self.label())
+        let key_label = match self {
+            Self::MultiGlobal => "全局 prompt",
+            Self::MultiCharacter(_) => "角色 prompt",
+            _ => self.label(),
+        };
+        format!("comfyui_prompt_collapsed:{scope}:{key_label}")
     }
 
     /// TS：反向提示词默认折叠，其余默认展开。

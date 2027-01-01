@@ -1747,7 +1747,8 @@ pub fn build_multi_prompt(
         .iter()
         .filter(|r| r.enabled)
         .filter_map(|r| {
-            let text = resolve_dynamic_prompt(&r.prompt, resolved_seed, wildcards);
+            let combined = r.compiled_prompt();
+            let text = resolve_dynamic_prompt(&combined, resolved_seed, wildcards);
             let trimmed = text.trim();
             if trimmed.is_empty() {
                 None
@@ -4162,8 +4163,10 @@ mod multi_tests {
         let mut p = params();
         p.summary = "city, 2girls".to_owned();
         p.regions[0].prompt = "1girl, red hair, white blouse".to_owned();
+        p.regions[0].action.clear();
         p.regions[0].weight = 1.1;
         p.regions[1].prompt = "1girl, blue hair, sailor uniform".to_owned();
+        p.regions[1].action.clear();
         p.base.loras = vec![LoraSelection::new("style", 0.8)];
         let prompt = build_multi_prompt(&p, &BTreeMap::new());
 
@@ -4217,6 +4220,7 @@ mod multi_tests {
                 kind: RegionKind::Character,
                 name: "A".into(),
                 prompt: "1girl, red hair".into(),
+                action: String::new(),
                 bbox: [0.2, 0.1, 0.8, 0.45],
                 weight: 1.0,
                 feather: 24,
@@ -4228,6 +4232,7 @@ mod multi_tests {
                 kind: RegionKind::Character,
                 name: "B".into(),
                 prompt: "1girl, blue hair".into(),
+                action: String::new(),
                 bbox: [0.2, 0.55, 0.8, 0.9],
                 weight: 1.0,
                 feather: 24,
@@ -4265,6 +4270,7 @@ mod multi_tests {
         p.summary = "portrait".to_owned();
         p.regions.truncate(1);
         p.regions[0].prompt = "1girl, black hair".to_owned();
+        p.regions[0].action = "smiling".to_owned();
         p.base.loras = vec![LoraSelection::new("SDXL/cs/zhe_style", 0.4)];
         let prompt = build_multi_prompt(&p, &BTreeMap::new());
         assert_eq!(prompt["25"].class_type, "LoraLoader");
@@ -4272,7 +4278,10 @@ mod multi_tests {
             prompt["25"].inputs["lora_name"],
             "SDXL\\cs\\zhe_style.safetensors"
         );
-        assert_eq!(prompt["3"].inputs["text"], "portrait, 1girl, black hair");
+        assert_eq!(
+            prompt["3"].inputs["text"],
+            "portrait, 1girl, black hair, smiling"
+        );
         assert!(!prompt.contains_key("r0_mask"));
         assert!(!prompt.contains_key("ts_reg"));
         assert_eq!(prompt["4"].inputs["positive"], json!(["3", 0]));
@@ -4344,6 +4353,7 @@ mod multi_tests {
         p.summary = "a __color__ b".to_owned();
         p.regions.truncate(1);
         p.regions[0].prompt = "{x|y} __color__".to_owned();
+        p.regions[0].action.clear();
         let mut registry = BTreeMap::new();
         registry.insert("color".to_owned(), vec!["red".to_owned()]);
         let prompt = build_multi_prompt(&p, &registry);

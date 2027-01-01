@@ -5234,6 +5234,7 @@ mod xyz_tests {
             kind: xyz_core::multi::RegionKind::Character,
             name: String::new(),
             prompt: String::new(),
+            action: String::new(),
             bbox: [0.0, 0.0, 1.0, 0.5],
             weight: 1.0,
             feather: 48,
