@@ -4783,6 +4783,39 @@ mod multi_tests {
     }
 
     #[test]
+    fn multi_prompt_builds_from_adapted_nsfw_presets() {
+        let presets = crate::multi::load_multi_layout_presets(std::path::Path::new(
+            "nonexistent-presets-file.json",
+        ));
+        let mf = presets
+            .iter()
+            .find(|p| p.label == "男女传教士（NSFW）")
+            .expect("missing NSFW·男女 preset");
+        let ff = presets
+            .iter()
+            .find(|p| p.label == "女女假阳具传教士（NSFW）")
+            .expect("missing NSFW·女女 preset");
+        for (preset, expect_neg_boy, expect_global) in [(mf, false, "hetero"), (ff, true, "yuri")] {
+            let mut p = params();
+            p.style_prefix = "artist:ze_style".to_owned();
+            assert!(crate::multi::apply_multi_layout_preset(&mut p, preset));
+            let prompt = build_multi_prompt(&p, &BTreeMap::new());
+            assert!(prompt.contains_key("r0_cond"));
+            assert!(prompt.contains_key("r1_cond"));
+            assert!(prompt.contains_key("r0_neg_cond"));
+            assert!(prompt.contains_key("r1_neg_cond"));
+            let neg_text = prompt["7"].inputs["text"].as_str().unwrap_or_default();
+            assert_eq!(neg_text.contains("1boy"), expect_neg_boy);
+            let pos0 = prompt["r0_cond"].inputs["text"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(pos0.starts_with("artist:ze_style, "));
+            assert!(pos0.contains(expect_global));
+            assert!(!pos0.contains("1girl, 1boy") && !pos0.contains("2girls"));
+        }
+    }
+
+    #[test]
     fn multi_prompt_single_region_uses_plain_clip_encode() {
         let mut p = params();
         p.summary = "portrait".to_owned();

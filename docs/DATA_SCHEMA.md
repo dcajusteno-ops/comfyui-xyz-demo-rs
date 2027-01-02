@@ -213,6 +213,44 @@ MOSS 画框布局编辑器的「构图模板」数据文件（S3.46 数据化，
 
 ---
 
+## 8.2 `data/multi_layout_presets.json`
+
+多人工作流 v2 的「构图模板」数据文件（S3.59 引入，S3.68 重写为 v2 schema，S3.86 加入从 MOSS 复制的 135 套 NSFW 模板；运行时可编辑并热重载）。
+
+```json
+{
+  "version": 2,
+  "presets": [
+    {
+      "label": "男女传教士（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, on bed, ..., cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, ..., soft bokeh",
+      "negative_prompt": "worst quality, ..., extra person, 2girls, ..., 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short messy hair, shirtless, muscular",
+          "action": "on top, missionary, leaning forward, hands on bed, looking at partner, dominant",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    }
+  ]
+}
+```
+
+- 字段：`label` 模板名；`category` 分类（缺省时按角色数自动归为 `单人` / `双人` / `多人`）；`suggested_aspect` 推荐画幅（套用时自动同步画布比例）；`summary` 共享场景/互动英文 Danbooru 标签（全局生效，分区下发时自动剥离人数词）；`background` 背景环境标签；`negative_prompt` 负向词（非空时覆盖当前负向）；`items[]` 图层（`kind` 为 `character` / `object` / `background`，`prompt` 外貌服饰、`action` 姿态表情，`bbox` 为归一化 `[y1, x1, y2, x2]`，`weight` 0–2，`feather` 0–128 像素）。
+- 当前内置 153 套：18 套常规（`女女` 6 / `双人` 3 / `男女` 3 / `多人+` 3 / `单人` 2 / `氛围道具` 1）+ 135 套从 `data/moss_layout_presets.json` **复制适配**的 NSFW 模板（`NSFW·男女` 66 套 / `NSFW·女女` 69 套；标签沿用 MOSS 的 `（NSFW）` 后缀，文案与画框为独立副本，不读取 MOSS 文件）。
+- NSFW 适配规则（S3.86）：MOSS 中文描述改写为多人工作流可用的英文 Danbooru 标签（`summary` / `background` / 角色 `prompt` / `action`），`bbox` 从 MOSS 重叠主体框适配为多人分区引擎的左右整高列（`[0,0,1,0.52]` / `[0,0.48,1,1]`，按 MOSS 水平中心决定左右顺序，`feather=52`）；`NSFW·男女` 负向不含 `1boy`/`male`，`NSFW·女女` 负向保留 `1boy, male` 并补 `3girls`；角色 `prompt` 不保留 `{CHAR_A}`/`{CHAR_B}` 占位符。
+- 加载：`load_multi_layout_presets` 优先读 `data/multi_layout_presets.json`，文件缺失或解析失败回退编译期内置默认（`include_str!` 同一份文件）；桌面端按 `mtime + 文件大小` 热重载。
+
+---
+
 ## 9. NoobAI 持久化（`data/noobai-*.json`）
 
 ### 9.1 `noobai-state.json`（`internal/noobai/state.go`）

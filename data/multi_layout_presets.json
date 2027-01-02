@@ -530,6 +530,3786 @@
           "feather": 0
         }
       ]
+    },
+    {
+      "label": "男女传教士（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, on bed, lying on back, spread legs, face-to-face, looking at partner, dim lighting, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, night window, dim lighting, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short messy hair, shirtless, muscular",
+          "action": "on top, missionary, leaning forward, hands on bed, looking at partner, dominant",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread on pillow, nude",
+          "action": "lying on back, spread legs, arms around partner's shoulders, head back, blush, parted lips, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女骑乘位（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "1:1",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, girl on top, on bed, looking at partner, dim lighting, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, warm bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular, abs",
+          "action": "lying on back, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "straddling, cowgirl position, hands on partner's chest, looking down at partner, blush, parted lips, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女背面骑乘（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "1:1",
+      "summary": "1girl, 1boy, hetero, couple, reverse cowgirl position, vaginal, girl on top, from behind, on bed, looking back, dim lighting, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, warm rim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular, abs",
+          "action": "lying on back, hands on partner's hips, looking up at partner's back, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "reverse cowgirl position, straddling, back to viewer, hands on partner's knees, looking back, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女侧卧交合（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, spooning, vaginal, from behind, lying on side, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, wrinkled white sheets, fluffy pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "lying on side behind partner, spooning, leg up, arm around partner's waist, kissing partner's neck, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread on pillow, nude",
+          "action": "lying on side, leg up, looking back at partner, blush, parted lips, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女站立抵墙（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, standing sex, against wall, leg up, vaginal, face-to-face, looking at partner, warm light, sweat, cowboy shot",
+      "background": "indoor corridor, wall, wall lamp, warm light, doorway, blurred background, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, pants down, muscular",
+          "action": "standing, facing left, holding partner's thigh, hand on wall, looking at partner, intense gaze",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, messy hair, off shoulder, jacket slipping, camisole, blush",
+          "action": "facing right, back against wall, arms around partner's neck, leg up, head back, parted lips, trembling",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女扶桌后入（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, doggystyle, bent over, from behind, vaginal, on desk, looking back, warm light, sweat, cowboy shot",
+      "background": "study room, wooden desk, desk lamp, warm light, books, sheer curtain, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, muscular",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, open shirt, shirt slipping, blush",
+          "action": "bent over desk, hands on desk, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女口交·女为男（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, fellatio, oral, kneeling, between legs, on bed, looking up, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "sitting, leaning against headboard, legs apart, hand on partner's head, eyes closed, head back, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "kneeling, between partner's legs, fellatio, looking up at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女口交·男为女（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cunnilingus, oral, on bed, lying on back, spread legs, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short messy hair, shirtless, muscular",
+          "action": "leaning over, between partner's legs, cunnilingus, hands on partner's thighs, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, hand on partner's head, head back, trembling, blush, parted lips, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女69式（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "1:1",
+      "summary": "1girl, 1boy, hetero, couple, sixty-nine, oral, on top, on bed, lying on back, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "lying on back, hands on partner's hips, head between partner's legs, cunnilingus",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "on top, straddling partner's face, leaning forward, fellatio, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女胸交（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, paizuri, breast press, on bed, lying on back, on top, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular, abs",
+          "action": "kneeling over partner's chest, hips forward, hands on headboard, looking down at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude, breasts",
+          "action": "lying on back, breasts together, paizuri, looking up at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女足交（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, footjob, feet, on bed, sitting, lying, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "sitting against headboard, facing right, looking at partner's feet, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, facing left, legs raised, footjob, curled toes, looking at partner, blush, shy smile",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女浴缸交合（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, in bathtub, water, foam, wet hair, steam, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, white bathtub, foam, flower petals, water reflections, steam, candlelight, warm lighting, tiled wall, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, nude, muscular",
+          "action": "sitting in bathtub, leaning back, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, nude",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女和室交合（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, on futon, japanese room, yukata, open clothes, looking at partner, warm light, cowboy shot",
+      "background": "japanese room, tatami, futon, shoji, paper sliding door, warm lantern light, night garden, wooden beams, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, yukata, open clothes, bare chest, abs",
+          "action": "lying on futon, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, yukata, open clothes, off shoulder, blush",
+          "action": "straddling, cowgirl position, hands on partner's chest, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女沙发交合（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, on sofa, living room, open shirt, looking at partner, warm light, cowboy shot",
+      "background": "living room, fabric sofa, scattered pillows, floor lamp, warm lighting, coffee table, curtains, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, bare chest, muscular",
+          "action": "half-reclining on sofa, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, loose shirt, shirt slipping, blush",
+          "action": "straddling, cowgirl position, hands on partner's chest, leaning down, nose-to-nose, looking at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女床边缠绵（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, intimate, on bed, leaning over, on top, kissing, groping, looking at partner, dim lighting, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short messy hair, shirtless, open shirt, muscular",
+          "action": "leaning over partner, hand on pillow, hand on partner's cheek, kissing partner's neck, intense gaze, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, black lace lingerie, lingerie slipping, blush",
+          "action": "lying on back, arms around partner's neck, arched back, looking at partner, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女骑坐缠绵（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "1:1",
+      "summary": "1girl, 1boy, hetero, couple, sitting on lap, face-to-face, nose-to-nose, embracing, kissing, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, strong bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "sitting against headboard, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, camisole, strap slipping, blush",
+          "action": "sitting on partner's lap, arms around partner's neck, forehead-to-forehead, nose-to-nose, looking at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女侧卧相拥（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, spooning, embracing, on bed, lying on side, from behind, looking at partner, morning light, soft light, sweat, cowboy shot",
+      "background": "bedroom, bed, wrinkled white sheets, fluffy pillows, sheer curtains, soft golden morning light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "lying on side behind partner, arm around partner's waist, kissing partner's neck, eyes closed",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, blush",
+          "action": "lying on side in partner's arms, looking back at partner, hand on partner's hand, gentle expression",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女浴室湿身（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, standing, embracing, shower, wet, wet hair, water droplets, steam, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, shower, glass partition, steam, water droplets, shower head, running water, warm wall lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, shirtless, muscular",
+          "action": "standing under shower, facing right, hand on wall, hand on partner's waist, looking at partner, intense gaze",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, nude",
+          "action": "facing left, back against wall, hands on partner's chest, looking up at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女沙发缠绵（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, sitting on lap, face-to-face, nose-to-nose, embracing, on sofa, living room, looking at partner, warm light, cowboy shot",
+      "background": "living room, fabric sofa, scattered pillows, floor lamp, warm lighting, coffee table, curtains, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, bare chest, abs",
+          "action": "half-reclining on sofa, hands on partner's hips, looking up at partner, intense gaze",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, loose shirt, shirt slipping, blush",
+          "action": "straddling partner's lap, leaning down, hands on partner's chest, nose-to-nose, looking at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女后入跪姿（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, doggystyle, from behind, kneeling, on bed, on all fours, looking back, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, warm rim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1girl, long hair, camisole, strap slipping",
+          "action": "on all fours, kneeling on bed, looking back at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "kneeling behind partner, hands on partner's hips, leaning forward, looking at partner's back, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女抵墙热吻（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, against wall, standing, french kiss, leg up, embracing, warm light, cowboy shot",
+      "background": "indoor corridor, wall, wall lamp, warm light, doorway, blurred background, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open collar, messy shirt, muscular",
+          "action": "standing, facing left, leaning in, hand on wall, hand on partner's waist, french kiss, intense gaze",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, messy hair, off shoulder, jacket slipping, camisole, blush",
+          "action": "facing right, back against wall, arms around partner's neck, leg up, eyes half-closed, french kiss",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女浴缸共浴（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, embracing, sitting, in bathtub, water, foam, wet hair, steam, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, white bathtub, foam, flower petals, water reflections, steam, candlelight, warm lighting, tiled wall, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, nude, muscular",
+          "action": "sitting in bathtub, arms around partner's waist, chin on partner's shoulder, kissing partner's neck, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, nude, blush",
+          "action": "sitting in partner's lap, leaning back against partner, hand on partner's arm, head tilted, looking at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女和室缠绵（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, intimate, on futon, japanese room, yukata, open clothes, leaning over, kissing, looking at partner, warm light, cowboy shot",
+      "background": "japanese room, tatami, futon, shoji, paper sliding door, warm lantern light, night garden, wooden beams, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short messy hair, yukata, open clothes, bare chest, muscular",
+          "action": "leaning over partner, hand on futon, hand on partner's cheek, kissing partner's lips, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, yukata, open clothes, obi loose, off shoulder, blush",
+          "action": "lying on futon, arms around partner's neck, looking at partner, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女俯卧压身（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "1:1",
+      "summary": "1girl, 1boy, hetero, couple, missionary, on top, face-to-face, nose-to-nose, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, messy bed, white sheets, pillows, warm bedside lamp, soft shadows, bokeh, from above",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short messy hair, shirtless, muscular",
+          "action": "on top, missionary, hands on bed beside partner's head, looking at partner, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, camisole, strap slipping, blush",
+          "action": "lying on back, arms around partner's shoulders, looking at partner, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女站立后入（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, standing sex, doggystyle, bent over, from behind, against wall, looking back, warm light, cowboy shot",
+      "background": "indoor room, wall, floor lamp, warm lighting, blurred furniture, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, bare chest, muscular",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, top slipping, blush",
+          "action": "bent over, hands on wall, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女素股腿交（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, thigh sex, intercrural sex, spooning, from behind, lying on side, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "lying on side behind partner, thigh sex, hand on partner's hip, kissing partner's shoulder, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on side, thighs together, looking back at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女颜射（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, facial, cum on face, standing, kneeling, on bed, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular, abs",
+          "action": "standing, facing right, holding penis, looking down at partner, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "kneeling, head back, eyes closed, parted lips, cum on face, cum on chest, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女中出（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, creampie, cum inside, on top, on bed, embracing, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "on top, missionary, deep, arms around partner's shoulders, forehead against partner's neck, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, legs around partner's waist, arms around partner's back, arched back, eyes closed, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女车震（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, car interior, back seat, night, window, looking at partner, warm light, sweat, cowboy shot",
+      "background": "car interior, back seat, car window, foggy window, rain droplets, city lights bokeh, night, warm interior light",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, bare chest",
+          "action": "sitting in back seat, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, jacket slipping, camisole, blush",
+          "action": "straddling, cowgirl position, hands on partner's chest and seat, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女厨房料理台（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, doggystyle, bent over, from behind, vaginal, kitchen, on counter, looking back, warm light, cowboy shot",
+      "background": "kitchen, marble countertop, wooden cabinets, pendant lamp, warm light, dishes, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, muscular",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, apron, apron strings loose, clothes slipping, blush",
+          "action": "bent over counter, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女露天温泉（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, in hot spring, outdoor, rocks, steam, snow, night, looking at partner, warm light, cowboy shot",
+      "background": "outdoor hot spring, rocks, steam, snow, night, lantern light, bamboo fence, water reflections, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, nude, muscular",
+          "action": "sitting by rocks, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, hair up, nude, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女泳池边（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, poolside, lounge chair, night, swimsuit, wet, looking at partner, warm light, cowboy shot",
+      "background": "outdoor pool at night, lounge chair, parasol, pool water reflections, blue light, warm garden lights, plants, night sky, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, swim trunks down, muscular",
+          "action": "reclining on lounge chair, hands on partner's hips, looking up at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, wet long hair, bikini top pushed up, blush",
+          "action": "straddling, cowgirl position, hands on partner's chest, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女帐篷露营（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, on sleeping bag, in tent, camping, night, looking at partner, warm light, sweat, cowboy shot",
+      "background": "tent interior, sleeping bag, camping lantern, warm light, night, campfire glow, tent flap, soft shadows",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "on top, missionary, hands on sleeping bag, looking at partner, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back on sleeping bag, spread legs, arms around partner's shoulders, head back, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女书房桌下口交（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, fellatio, under desk, kneeling, sitting, study room, looking at partner, warm light, cowboy shot",
+      "background": "study room, wooden desk, desk lamp, warm light, books, computer, dark under desk, soft bokeh, night",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, pants down, muscular",
+          "action": "sitting at desk, hand on desk, looking down at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude, blush",
+          "action": "kneeling under desk, between partner's legs, fellatio, hands on partner's hips, looking up at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女女仆角色扮演（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, maid, cosplay, doggystyle, bent over, from behind, vaginal, bedroom, looking back, warm light, cowboy shot",
+      "background": "european vintage bedroom, wooden furniture, warm wall lamp, carpet, curtains, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, dress shirt, rolled sleeves, open collar",
+          "action": "standing behind partner, lifting skirt, hand on partner's hip, looking down at partner, intense gaze",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, maid, maid headdress, black dress, white apron, garter straps, thighhighs, skirt lift, blush",
+          "action": "bent over, hands on bed, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女OL办公桌（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, office lady, cosplay, doggystyle, bent over, from behind, vaginal, office, on desk, looking back, warm light, cowboy shot",
+      "background": "office at night, desk, computer screen glow, floor-to-ceiling window, city night lights bokeh, desk lamp, warm light",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, dress shirt, loose tie, sleeves rolled up",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, white shirt, unbuttoned, pencil skirt pushed up, black lace underwear, thighhighs, blush",
+          "action": "bent over desk, hands on desk, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女护士检查（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, nurse, cosplay, cowgirl position, vaginal, clinic, examination bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "clinic, examination bed, white curtain, warm light, medical equipment, cabinets, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, bare chest",
+          "action": "reclining on examination bed, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nurse, nurse cap, white dress, white thighhighs, open clothes, blush",
+          "action": "straddling, cowgirl position, hands on partner's chest, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女兔女郎（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, bunny girl, cosplay, doggystyle, bent over, from behind, vaginal, hotel room, on bed, looking back, warm light, cowboy shot",
+      "background": "hotel room, large bed, warm bedside lamp, floor-to-ceiling window, sheer curtains, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, muscular",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face, intense gaze",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, bunny girl, bunny ears, black leotard, highleg, fishnets, blush",
+          "action": "bent over bed, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女蒙眼束缚（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, blindfold, bondage, bound wrists, missionary, vaginal, on bed, on top, looking at partner, warm light, cowboy shot",
+      "background": "bedroom, large bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "on top, missionary, hand on pillow, hand on partner's neck, kissing partner's collarbone, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, black blindfold, bound wrists, arms up, nude, blush",
+          "action": "lying on back, arms bound above head, head back, trembling, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女后庭交合（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, anal, doggystyle, from behind, kneeling, on bed, on all fours, looking back, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, warm rim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "on all fours, kneeling on bed, looking back at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "kneeling behind partner, hands on partner's hips, anal, leaning over, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女抱立交合（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, suspended congress, standing sex, against wall, leg up, vaginal, embracing, looking at partner, warm light, sweat, cowboy shot",
+      "background": "indoor corridor, wall, wall lamp, warm light, doorway, blurred background, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, pants down, muscular",
+          "action": "standing, holding partner up, hands under partner's hips, looking up at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, top slipping, blush",
+          "action": "held up, legs around partner's waist, arms around partner's neck, looking down at partner, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女浴室洗手台（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, doggystyle, bent over, from behind, vaginal, bathroom, on sink, mirror, looking back, warm light, cowboy shot",
+      "background": "bathroom, sink, large mirror, toiletries, misty mirror, warm wall lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "standing behind partner, hands on partner's hips, leaning over, mirror reflection",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude, blush",
+          "action": "bent over sink, hands on sink, arched back, mirror reflection, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女浴室镜子前（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, standing sex, against mirror, leg up, vaginal, bathroom, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, large mirror, sink, misty mirror, water droplets, warm wall lamp, steam, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "standing, facing left, holding partner's thigh, hand on mirror, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, nude, blush",
+          "action": "facing right, back against mirror, arms around partner's neck, leg up, head back, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女桑拿房（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, sauna, on bench, bath towel, steam, sweat, looking at partner, warm light, cowboy shot",
+      "background": "wooden sauna room, wooden bench, sauna heater, steam, warm light, wood wall",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, bath towel around waist, shirtless, muscular",
+          "action": "sitting on bench, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, bath towel, towel slipping, blush",
+          "action": "straddling, cowgirl position, hands on partner's chest, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女阳台夜景（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, doggystyle, bent over, from behind, vaginal, balcony, railing, night, city lights, looking back, warm light, cowboy shot",
+      "background": "apartment balcony at night, railing, potted plants, city night lights bokeh, floor-to-ceiling window, warm interior light",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, muscular",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face, intense gaze",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nightgown, nightgown slipping, blush",
+          "action": "bent over railing, hair blown by wind, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女图书馆书架（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, standing sex, against bookshelf, leg up, vaginal, library, looking at partner, warm light, cowboy shot",
+      "background": "library, tall bookshelves, books, aisle, warm ceiling light, bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, half-open shirt, muscular",
+          "action": "standing, facing left, holding partner's thigh, hand on bookshelf, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, messy hair, unbuttoned shirt, short skirt pushed up, thighhighs, blush",
+          "action": "facing right, back against bookshelf, arms around partner's neck, leg up, head back, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女画室模特（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, on model stand, art studio, nude, on top, looking at partner, natural light, sweat, cowboy shot",
+      "background": "art studio, easel, sketch paper, skylight, natural light, plaster statue, paint shelf, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "on top, missionary, hands on model stand, looking at partner, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back on white cloth, spread legs, arms around partner's shoulders, head back, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女洗衣房（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, doggystyle, bent over, from behind, vaginal, laundry room, on washing machine, looking back, warm light, cowboy shot",
+      "background": "laundry room, washing machine, shelves, laundry basket, clothes, warm ceiling light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, dress shirt, rolled sleeves, muscular",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, loungewear, loungewear slipping, blush",
+          "action": "bent over washing machine, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女试衣间（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, standing sex, against partition, leg up, vaginal, fitting room, looking at partner, warm light, cowboy shot",
+      "background": "fitting room, wooden partition, full-length mirror, hanging clothes, warm spotlight, curtain, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, half-open shirt, muscular",
+          "action": "standing, facing left, holding partner's thigh, hand on partition, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, dress slipping, off shoulder, blush",
+          "action": "facing right, back against partition, dress slipping down arms, arms around partner's neck, leg up, head back, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女直播桌前（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, livestream room, gaming chair, night, looking at partner, warm light, sweat, cowboy shot",
+      "background": "livestream room, gaming chair, desk, ring light, microphone, purple ambient light, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, hoodie lifted, bare chest",
+          "action": "sitting in gaming chair, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, loose top, top slipping, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女火车卧铺（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, on bunk, train, night, looking at partner, warm light, sweat, cowboy shot",
+      "background": "train sleeper compartment, narrow bunk, white sheets, reading lamp, night window, passing lights, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "on top, missionary, hands on bunk, looking at partner, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back on bunk, spread legs, arms around partner's shoulders, head back, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女按摩油推拿（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, massage, oil, doggystyle, prone, from behind, vaginal, massage table, looking at partner, warm light, cowboy shot",
+      "background": "massage room, massage table, towel, scented candles, essential oil bottles, warm dim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "leaning over partner from behind, hands on partner's hips, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude, oiled skin, shiny skin, blush",
+          "action": "lying prone on massage table, face on arms, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女跳蛋遥控（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, sitting on lap, embracing, egg vibrator, remote control, sex toy, on sofa, living room, looking at partner, warm light, cowboy shot",
+      "background": "living room, fabric sofa, scattered pillows, floor lamp, warm lighting, coffee table, curtains, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, open shirt, bare chest",
+          "action": "sitting on sofa behind partner, arm around partner's waist, holding remote control, kissing partner's ear, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nightgown, nightgown slipping, blush",
+          "action": "sitting in partner's lap, thighs together, holding partner's arm, trembling, looking at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女红绳束缚（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, bondage, rope, red rope, bound wrists, arms up, missionary, vaginal, on bed, on top, looking at partner, warm light, cowboy shot",
+      "background": "bedroom, large bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "on top, missionary, hand on pillow, hand on partner's waist, looking at partner, intense gaze",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, rope, red rope, bound wrists, arms up, nude, blush",
+          "action": "lying on back, arms bound above head, head back, trembling, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女口爆吞精（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, fellatio, cum in mouth, swallowing, kneeling, between legs, on bed, looking up, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "sitting against headboard, legs apart, hand on partner's head, eyes closed, head back, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "kneeling between partner's legs, fellatio, cum in mouth, looking up at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女互相自慰（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, mutual masturbation, masturbation, sitting, on bed, facing each other, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular, abs",
+          "action": "sitting on bed, facing left, masturbation, hand on penis, looking at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "sitting against headboard, facing right, spread legs, masturbation, fingers, looking at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女同时高潮（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, creampie, cum inside, orgasm, on bed, on top, embracing, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "on top, missionary, deep, tense muscles, orgasm, arms around partner's back, forehead against partner's neck, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, legs around partner's waist, arms around partner's back, arched back, orgasm, eyes closed, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女绝顶失神（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "3:4",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, orgasm, ahegao, rolling eyes, tears, tongue out, on bed, on top, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "on top, missionary, deep, hand on pillow, looking at partner, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, gripping sheets, orgasm, ahegao, rolling eyes, tears, tongue out, blush, trembling",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女射精瞬间（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, ejaculation, cumshot, cum on stomach, cum on chest, kneeling, on bed, lying on back, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "kneeling on bed, facing right, masturbation, hand on penis, ejaculation, looking down at partner, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, cum on stomach, cum on chest, looking at partner, blush, trembling",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女乳交射精（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, paizuri, breast press, ejaculation, cum on breasts, on bed, lying on back, on top, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "kneeling over partner's chest, ejaculation, cum on breasts, looking down at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude, breasts",
+          "action": "lying on back, breasts together, paizuri, cum on breasts, looking up at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女足交射精（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, footjob, feet, ejaculation, cum on feet, on bed, sitting, lying, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "sitting against headboard, facing right, ejaculation, cum on feet, looking at partner's feet, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, facing left, legs raised, footjob, cum on feet, looking at partner, blush, shy smile",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女射在胸口（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, ejaculation, cum on chest, cum on collarbone, standing, kneeling, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular, abs",
+          "action": "standing, facing right, holding penis, ejaculation, cum on chest, looking down at partner, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "kneeling on bed, chest out, cum on chest, cum on collarbone, looking up at partner, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女后入中出（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, doggystyle, from behind, vaginal, creampie, cum inside, kneeling, on bed, on all fours, looking back, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, warm rim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "on all fours, kneeling on bed, arched back, looking back at partner, orgasm, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "kneeling behind partner, hands on partner's hips, creampie, leaning over, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女骑乘中出（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "1:1",
+      "summary": "1girl, 1boy, hetero, couple, cowgirl position, vaginal, creampie, cum inside, orgasm, on bed, girl on top, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, warm bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular, abs",
+          "action": "lying on back, hands on partner's hips, creampie, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, nude",
+          "action": "straddling, cowgirl position, hands on partner's chest, orgasm, head back, trembling, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女反复高潮（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, spooning, from behind, vaginal, orgasm, on bed, lying on side, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy wet sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "lying on side behind partner, leg up, hand on partner's hip, kissing partner's neck, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, messy hair, nude",
+          "action": "lying on side in partner's arms, orgasm, trembling, looking back at partner, eyes hazy, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "男女晨起中出（NSFW）",
+      "category": "NSFW·男女",
+      "suggested_aspect": "4:3",
+      "summary": "1girl, 1boy, hetero, couple, spooning, from behind, vaginal, creampie, cum inside, on bed, lying on side, morning light, looking at partner, sweat, cowboy shot",
+      "background": "bedroom, bed, wrinkled white sheets, fluffy pillows, sheer curtains, soft golden morning light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 2girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "男性角色",
+          "prompt": "1boy, short hair, shirtless, muscular",
+          "action": "lying on side behind partner, leg up, hand on partner's hip, creampie, chin on partner's shoulder, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread, nude, blush",
+          "action": "lying on side in partner's arms, orgasm, trembling, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具传教士（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, missionary, strap-on, vaginal, on top, on bed, lying on back, spread legs, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black lace lingerie, lingerie slipping, black strap-on, strap-on",
+          "action": "on top, missionary, hands on bed, leaning over, looking at partner, blush",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, arms around partner's shoulders, head back, blush, parted lips, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具骑乘（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "1:1",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, girl on top, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, warm bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, lingerie slipping",
+          "action": "lying on back, hands on partner's hips, looking up at partner, blush, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, black lace lingerie, lingerie slipping",
+          "action": "straddling, cowgirl position, hands on partner's chest, looking down at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具背面骑乘（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "1:1",
+      "summary": "2girls, yuri, couple, reverse cowgirl position, strap-on, vaginal, girl on top, from behind, on bed, looking back, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, warm rim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude",
+          "action": "lying on back, hands on partner's hips, looking up at partner's back, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nude",
+          "action": "reverse cowgirl position, straddling, back to viewer, hands on partner's knees, looking back, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具后入（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, doggystyle, from behind, strap-on, vaginal, kneeling, on bed, on all fours, looking back, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, warm rim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "on all fours, kneeling on bed, looking back at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, black strap-on, lingerie slipping",
+          "action": "kneeling behind partner, hands on partner's hips, leaning over, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具侧卧（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, spooning, strap-on, vaginal, from behind, lying on side, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, wrinkled white sheets, fluffy pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude",
+          "action": "lying on side behind partner, leg up, arm around partner's waist, kissing partner's neck",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on side in partner's arms, leg up, looking back at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具抵墙（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, standing sex, against wall, leg up, strap-on, vaginal, looking at partner, warm light, sweat, cowboy shot",
+      "background": "indoor corridor, wall, wall lamp, warm light, doorway, blurred background, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, open shirt",
+          "action": "standing, facing left, holding partner's thigh, hand on wall, looking at partner, intense gaze",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, messy hair, off shoulder, jacket slipping, camisole, blush",
+          "action": "facing right, back against wall, arms around partner's neck, leg up, head back, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具扶桌（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, doggystyle, bent over, from behind, strap-on, vaginal, on desk, study room, looking back, warm light, cowboy shot",
+      "background": "study room, wooden desk, desk lamp, warm light, books, sheer curtain, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, open shirt, bare chest",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, open shirt, shirt slipping, blush",
+          "action": "bent over desk, hands on desk, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女舔阴（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cunnilingus, oral, on bed, lying on back, spread legs, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude, blush",
+          "action": "leaning over, between partner's legs, cunnilingus, hands on partner's thighs, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, hand on partner's head, head back, trembling, blush, parted lips, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女69式（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "1:1",
+      "summary": "2girls, yuri, couple, sixty-nine, oral, on top, on bed, lying on back, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, hands on partner's hips, head between partner's legs, cunnilingus",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nude",
+          "action": "on top, straddling partner's face, leaning forward, cunnilingus, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具口交（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, fellatio, oral, strap-on, kneeling, between legs, on bed, looking up, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude, blush",
+          "action": "sitting against headboard, legs apart, hand on partner's head, looking down at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nude",
+          "action": "kneeling between partner's legs, fellatio, hands on partner's hips, looking up at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女双头假阳具（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, double dildo, dildo, vaginal, face-to-face, sitting, straddling, on bed, holding hands, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black lace lingerie, lingerie slipping, double dildo",
+          "action": "sitting, facing right, straddling, holding hands, forehead-to-forehead, hips moving, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair down, camisole, camisole slipping, double dildo",
+          "action": "sitting, facing left, straddling, holding hands, hips moving, looking at partner, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具自慰（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, dildo, masturbation, embracing, from behind, lying on side, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "lying on side behind partner, embracing, hand over partner's hand, kissing partner's shoulder, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on side, spread legs, masturbation, holding dildo, dildo, head back, trembling, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女胸贴胸（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, breasts together, breast press, sitting on lap, face-to-face, groping, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, warm bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude, breasts, blush",
+          "action": "sitting on partner's lap, facing right, breasts together, groping partner's breasts, leaning in, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nude, breasts, blush",
+          "action": "sitting against headboard, facing left, breasts together, arm around partner's waist, head back, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女足交（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, footjob, feet, masturbation, on bed, lying, sitting, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, facing right, legs bent, spread legs, blush, parted lips, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nude",
+          "action": "sitting at foot of bed, facing left, leg raised, footjob, toes, looking at partner, gentle smile, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具浴缸（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, in bathtub, water, foam, wet hair, steam, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, white bathtub, foam, flower petals, water reflections, steam, candlelight, warm lighting, tiled wall, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, black strap-on, nude",
+          "action": "sitting in bathtub, hands on partner's hips, looking up at partner, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, nude, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具和室（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, missionary, strap-on, vaginal, on futon, japanese room, yukata, open clothes, on top, looking at partner, warm light, cowboy shot",
+      "background": "japanese room, tatami, futon, shoji, paper sliding door, warm lantern light, night garden, wooden beams, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, yukata, open clothes, off shoulder, blush",
+          "action": "on top, missionary, hands on futon, leaning over, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, yukata, open clothes, obi loose, off shoulder, blush",
+          "action": "lying on futon, spread legs, arms around partner's shoulders, head back, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具沙发（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, on sofa, living room, robe, open robe, looking at partner, warm light, cowboy shot",
+      "background": "living room, fabric sofa, scattered pillows, floor lamp, warm lighting, coffee table, curtains, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, robe, open robe, bare chest",
+          "action": "half-reclining on sofa, hands on partner's hips, looking up at partner, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, black lace nightgown, nightgown slipping, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, leaning down, nose-to-nose, looking at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女丝滑缠绵（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, intimate, on bed, leaning over, kissing, groping, looking at partner, dim lighting, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy white sheets, lace pillows, warm bedside lamp, soft bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black lace nightgown, nightgown slipping, blush",
+          "action": "leaning over partner, hand on pillow, hand on partner's thigh, kissing partner's neck, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, red silk pajamas, open pajamas, bare chest, blush",
+          "action": "lying on back, arched back, arms around partner's shoulders, head back, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女骑坐互动（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "1:1",
+      "summary": "2girls, yuri, couple, sitting on lap, face-to-face, forehead-to-forehead, embracing, on sofa, looking at partner, warm light, cowboy shot",
+      "background": "bedroom, soft sofa, dim lighting, warm lamp, strong bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, robe, robe slipping",
+          "action": "sitting on soft cushion, hands on partner's hips, looking up at partner, parted lips, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, camisole, strap slipping, blush",
+          "action": "sitting on partner's lap, holding partner's face, forehead-to-forehead, nose-to-nose, looking at partner, gentle expression",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女浴缸湿身（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, embracing, sitting, in bathtub, water, foam, wet hair, steam, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, white bathtub, foam, flower petals, water reflections, steam, candlelight, warm lighting, tiled wall, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, nude",
+          "action": "sitting in bathtub behind partner, arms around partner's chest, kissing partner's shoulder, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, nude, blush",
+          "action": "sitting in partner's lap, leaning back, hand on partner's arm, head tilted, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女镜前拥吻（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, french kiss, against mirror, standing, embracing, bedroom, looking at partner, warm light, cowboy shot",
+      "background": "bedroom corner, large full-length mirror, wooden mirror frame, warm wall lamp, candlelight, bed corner, sheer curtains, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, robe, robe slipping",
+          "action": "standing, facing left, leaning in, hand on mirror, hand on partner's waist, french kiss, eyes half-closed, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, camisole, strap slipping, blush",
+          "action": "facing right, back against mirror, arms around partner's neck, french kiss, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女沙发交叠（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, sitting on lap, face-to-face, nose-to-nose, embracing, on sofa, living room, looking at partner, warm light, cowboy shot",
+      "background": "living room, fabric sofa, scattered pillows, floor lamp, warm lighting, coffee table, curtains, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, robe, open robe",
+          "action": "half-reclining on sofa, hands on partner's hips, looking up at partner, parted lips, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, black lace nightgown, nightgown slipping, blush",
+          "action": "straddling partner's lap, leaning down, hands on partner's shoulders, nose-to-nose, looking at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女侧卧相拥（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, spooning, embracing, on bed, lying on side, from behind, looking at partner, morning light, soft light, cowboy shot",
+      "background": "bedroom, bed, wrinkled white sheets, fluffy pillows, sheer curtains, soft golden morning light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "lying on side behind partner, arm around partner's waist, kissing partner's neck, eyes closed",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude, blush",
+          "action": "lying on side in partner's arms, looking back at partner, hand on partner's hand, gentle expression",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女浴室淋浴（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, standing, embracing, kiss, shower, wet, wet hair, water droplets, steam, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, shower, glass partition, steam, water droplets, shower head, running water, warm wall lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, nude",
+          "action": "standing under shower, facing left, hand on wall, hand on partner's waist, leaning in, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, nude, blush",
+          "action": "facing right, back against wall, hands on partner's shoulders, looking up at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女和室缠绵（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, intimate, on futon, japanese room, yukata, open clothes, leaning over, kissing, looking at partner, warm light, cowboy shot",
+      "background": "japanese room, tatami, futon, shoji, paper sliding door, warm lantern light, night garden, wooden beams, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, yukata, open clothes, off shoulder, blush",
+          "action": "leaning over partner, hand on futon, hand on partner's cheek, kissing partner's lips, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, yukata, open clothes, obi loose, off shoulder, blush",
+          "action": "lying on futon, arms around partner's shoulders, head back, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女礼服滑落（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, evening gown, dress slipping, embracing, from behind, standing, hotel room, floor-to-ceiling window, night, looking at partner, warm light, cowboy shot",
+      "background": "hotel room, floor-to-ceiling window, city night lights bokeh, warm wall lamp, floor lamp, sheer curtains, night, luxury",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, evening gown, dress slipping",
+          "action": "standing behind partner, embracing, kissing partner's neck, eyes lowered, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair up, evening gown, backless dress, dress slipping, blush",
+          "action": "standing by window, looking back at partner, hand on partner's arm, soft expression",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女床沿骑坐（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "1:1",
+      "summary": "2girls, yuri, couple, sitting on lap, face-to-face, forehead-to-forehead, embracing, on bed, looking at partner, warm light, cowboy shot",
+      "background": "bedroom, messy bed, soft pillows, warm bedside lamp, strong bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, robe, robe slipping",
+          "action": "sitting on edge of bed, hands on partner's hips, looking up at partner, parted lips, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, camisole, strap slipping, blush",
+          "action": "sitting on partner's lap, holding partner's face, forehead-to-forehead, nose-to-nose, looking at partner, gentle expression",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具站立后入（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, standing sex, doggystyle, bent over, from behind, strap-on, vaginal, against wall, looking back, warm light, cowboy shot",
+      "background": "indoor room, wall, floor lamp, warm lighting, blurred furniture, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, open shirt, bare chest",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, top slipping, blush",
+          "action": "bent over, hands on wall, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女指交（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, fingering, on bed, lying on back, spread legs, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude, blush",
+          "action": "leaning over, between partner's legs, fingering, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, gripping sheets, head back, trembling, blush, parted lips, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女素股腿交（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, tribadism, grinding, spooning, from behind, lying on side, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "lying on side behind partner, leg over partner's thighs, grinding, arm around partner's waist, kissing partner's shoulder",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on side, thighs closed, grinding, looking back at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女跳蛋按摩棒（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, vibrator, egg vibrator, sex toy, masturbation, on bed, lying, embracing, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "lying on side behind partner, holding vibrator, holding egg vibrator, looking at partner, gentle expression",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, trembling, blush, eyes hazy, parted lips, heavy breathing",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具车震（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, car interior, back seat, night, window, looking at partner, warm light, cowboy shot",
+      "background": "car interior, back seat, car window, foggy window, rain droplets, city lights bokeh, night, warm interior light",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, top slipping, blush",
+          "action": "sitting in back seat, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, jacket slipping, camisole, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders and seat, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女厨房料理台（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, doggystyle, bent over, from behind, strap-on, vaginal, kitchen, on counter, looking back, warm light, cowboy shot",
+      "background": "kitchen, marble countertop, wooden cabinets, pendant lamp, warm light, dishes, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, open shirt, bare chest",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, apron, apron strings loose, clothes slipping, blush",
+          "action": "bent over counter, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女露天温泉（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, in hot spring, outdoor, rocks, steam, snow, night, looking at partner, warm light, cowboy shot",
+      "background": "outdoor hot spring, rocks, steam, snow, night, lantern light, bamboo fence, water reflections, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, black strap-on, nude",
+          "action": "sitting by rocks, hands on partner's hips, looking up at partner, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, hair up, nude, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女泳池边（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, poolside, lounge chair, night, swimsuit, wet, looking at partner, warm light, cowboy shot",
+      "background": "outdoor pool at night, lounge chair, parasol, pool water reflections, blue light, warm garden lights, plants, night sky, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, black strap-on, bikini top pushed up",
+          "action": "reclining on lounge chair, hands on partner's hips, looking up at partner, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, wet long hair, bikini slipping, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女帐篷露营（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, missionary, strap-on, vaginal, on sleeping bag, in tent, camping, night, on top, looking at partner, warm light, sweat, cowboy shot",
+      "background": "tent interior, sleeping bag, camping lantern, warm light, night, campfire glow, tent flap, soft shadows",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude, blush",
+          "action": "on top, missionary, hands on sleeping bag, leaning over, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back on sleeping bag, spread legs, arms around partner's shoulders, head back, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女更衣室（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, french kiss, against mirror, standing, embracing, fitting room, looking at partner, warm light, cowboy shot",
+      "background": "fitting room, wooden partition, full-length mirror, hanging clothes, warm spotlight, curtain, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, silk shirt, shirt slipping",
+          "action": "standing, facing left, leaning in, hand on mirror, hand on partner's waist, french kiss, eyes half-closed",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, dress slipping, off shoulder, blush",
+          "action": "facing right, back against mirror, dress slipping down arms, arms around partner's neck, french kiss",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女女仆角色扮演（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, maid, cosplay, doggystyle, bent over, from behind, strap-on, vaginal, bedroom, looking back, warm light, cowboy shot",
+      "background": "european vintage bedroom, wooden furniture, warm wall lamp, carpet, curtains, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, maid, maid headdress, black dress, white apron, black strap-on, garter straps, thighhighs",
+          "action": "standing behind partner, lifting skirt, hand on partner's hip, leaning over, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, maid, maid headdress, black dress, white apron, garter straps, thighhighs, skirt lift, blush",
+          "action": "bent over bed, hands on bed, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女OL制服（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, office lady, cosplay, doggystyle, bent over, from behind, strap-on, vaginal, office, on desk, looking back, warm light, cowboy shot",
+      "background": "office at night, desk, computer screen glow, floor-to-ceiling window, city night lights bokeh, desk lamp, warm light",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, white shirt, black strap-on, pencil skirt, thighhighs",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, white shirt, unbuttoned, pencil skirt pushed up, black lace underwear, thighhighs, blush",
+          "action": "bent over desk, hands on desk, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女护士角色扮演（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, nurse, cosplay, cowgirl position, strap-on, vaginal, clinic, examination bed, looking at partner, warm light, cowboy shot",
+      "background": "clinic, examination bed, white curtain, warm light, medical equipment, cabinets, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nurse, nurse cap, white dress, white thighhighs, black strap-on, open clothes",
+          "action": "reclining on examination bed, hands on partner's hips, looking up at partner, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nurse, nurse cap, white dress, white thighhighs, open clothes, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女兔女郎（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, bunny girl, cosplay, doggystyle, bent over, from behind, strap-on, vaginal, hotel room, on bed, looking back, warm light, cowboy shot",
+      "background": "hotel room, large bed, warm bedside lamp, floor-to-ceiling window, sheer curtains, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, bunny girl, bunny ears, black leotard, fishnets, black strap-on",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, bunny girl, bunny ears, black leotard, highleg, fishnets, blush",
+          "action": "bent over bed, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女蒙眼束缚（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, blindfold, bondage, bound wrists, strap-on, vaginal, missionary, on bed, on top, looking at partner, warm light, cowboy shot",
+      "background": "bedroom, large bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude, blush",
+          "action": "on top, missionary, hand on pillow, hand on partner's neck, kissing partner's collarbone, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, black blindfold, bound wrists, arms up, nude, blush",
+          "action": "lying on back, arms bound above head, head back, trembling, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具后庭（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, pegging, anal, doggystyle, from behind, strap-on, kneeling, on bed, on all fours, looking back, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, warm rim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "on all fours, kneeling on bed, looking back at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, black strap-on, nude",
+          "action": "kneeling behind partner, hands on partner's hips, pegging, leaning over, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女抱立交合（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, suspended congress, standing sex, against wall, leg up, strap-on, vaginal, embracing, looking at partner, warm light, cowboy shot",
+      "background": "indoor corridor, wall, wall lamp, warm light, doorway, blurred background, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, open shirt, bare chest",
+          "action": "standing, holding partner up, hands under partner's hips, looking up at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, top slipping, blush",
+          "action": "held up, legs around partner's waist, arms around partner's neck, looking down at partner, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女浴室洗手台（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, doggystyle, bent over, from behind, strap-on, vaginal, bathroom, on sink, mirror, looking back, warm light, cowboy shot",
+      "background": "bathroom, sink, large mirror, toiletries, misty mirror, warm wall lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude",
+          "action": "standing behind partner, hands on partner's hips, leaning over, mirror reflection",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nude, blush",
+          "action": "bent over sink, hands on sink, arched back, mirror reflection, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女浴室镜子前（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, standing sex, against mirror, leg up, strap-on, vaginal, bathroom, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, large mirror, sink, misty mirror, water droplets, warm wall lamp, steam, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, black strap-on, nude",
+          "action": "standing, facing left, holding partner's thigh, hand on mirror, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, nude, blush",
+          "action": "facing right, back against mirror, arms around partner's neck, leg up, head back, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女桑拿房（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, sauna, on bench, bath towel, steam, sweat, looking at partner, warm light, cowboy shot",
+      "background": "wooden sauna room, wooden bench, sauna heater, steam, warm light, wood wall",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, bath towel around waist, nude",
+          "action": "sitting on bench, hands on partner's hips, looking up at partner, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, bath towel, towel slipping, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女阳台夜景（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, doggystyle, bent over, from behind, strap-on, vaginal, balcony, railing, night, city lights, looking back, warm light, cowboy shot",
+      "background": "apartment balcony at night, railing, potted plants, city night lights bokeh, floor-to-ceiling window, warm interior light",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, open shirt, bare chest",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nightgown, nightgown slipping, blush",
+          "action": "bent over railing, hair blown by wind, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女图书馆书架（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, standing sex, against bookshelf, leg up, strap-on, vaginal, library, looking at partner, warm light, cowboy shot",
+      "background": "library, tall bookshelves, books, aisle, warm ceiling light, bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, open shirt, bare chest",
+          "action": "standing, facing left, holding partner's thigh, hand on bookshelf, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, messy hair, unbuttoned shirt, short skirt pushed up, thighhighs, blush",
+          "action": "facing right, back against bookshelf, arms around partner's neck, leg up, head back, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女画室模特（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, missionary, strap-on, vaginal, on model stand, art studio, nude, on top, looking at partner, natural light, cowboy shot",
+      "background": "art studio, easel, sketch paper, skylight, natural light, plaster statue, paint shelf, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude, blush",
+          "action": "on top, missionary, hands on model stand, leaning over, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude, blush",
+          "action": "lying on back on white cloth, spread legs, arms around partner's shoulders, head back, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女洗衣房（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, doggystyle, bent over, from behind, strap-on, vaginal, laundry room, on washing machine, looking back, warm light, cowboy shot",
+      "background": "laundry room, washing machine, shelves, laundry basket, clothes, warm ceiling light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, dress shirt, rolled sleeves",
+          "action": "standing behind partner, hands on partner's hips, leaning over, looking at partner's face",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, loungewear, loungewear slipping, blush",
+          "action": "bent over washing machine, arched back, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女直播桌前（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, livestream room, gaming chair, night, looking at partner, warm light, sweat, cowboy shot",
+      "background": "livestream room, gaming chair, desk, ring light, microphone, purple ambient light, night, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, hoodie lifted",
+          "action": "sitting in gaming chair, hands on partner's hips, looking up at partner, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, loose top, top slipping, blush",
+          "action": "straddling, cowgirl position, hands on partner's shoulders, looking down at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女火车卧铺（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, missionary, strap-on, vaginal, on bunk, train, night, on top, looking at partner, warm light, cowboy shot",
+      "background": "train sleeper compartment, narrow bunk, white sheets, reading lamp, night window, passing lights, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude, blush",
+          "action": "on top, missionary, hands on bunk, leaning over, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude, blush",
+          "action": "lying on back on bunk, spread legs, arms around partner's shoulders, head back, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女按摩油推拿（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, massage, oil, fingering, prone, from behind, massage table, looking at partner, warm light, cowboy shot",
+      "background": "massage room, massage table, towel, scented candles, essential oil bottles, warm dim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "leaning over partner from behind, hand on partner's hips, fingering, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nude, oiled skin, shiny skin, blush",
+          "action": "lying prone on massage table, face on arms, looking back at partner, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女骑脸（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, face sitting, cunnilingus, on bed, lying on back, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "sitting on partner's face, straddling, hands on headboard, hips moving, head back, parted lips, blush",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, hands on partner's hips, head between partner's legs, cunnilingus",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女潮吹（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, fingering, squirting, orgasm, on bed, lying on back, spread legs, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude, blush",
+          "action": "leaning over, between partner's legs, fingering, fast, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, arched back, orgasm, squirting, trembling, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女红绳束缚（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, bondage, rope, red rope, bound wrists, arms up, strap-on, vaginal, missionary, on bed, on top, looking at partner, warm light, cowboy shot",
+      "background": "bedroom, large bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude",
+          "action": "on top, missionary, hand on pillow, hand on partner's waist, leaning over, looking at partner",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, rope, red rope, bound wrists, arms up, nude, blush",
+          "action": "lying on back, arms bound above head, head back, trembling, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女互相自慰（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, mutual masturbation, masturbation, holding hands, sitting, on bed, facing each other, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "sitting against headboard, facing right, spread legs, masturbation, fingers, holding hands, looking at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair down, nude",
+          "action": "sitting, facing left, spread legs, masturbation, fingers, holding hands, looking at partner, blush, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女双头假阳具骑乘（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "1:1",
+      "summary": "2girls, yuri, couple, double dildo, dildo, cowgirl position, vaginal, girl on top, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, warm bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, hair spread, nude, double dildo",
+          "action": "lying on back, hands on partner's hips, looking up at partner, heavy breathing",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, black lace lingerie, lingerie slipping, double dildo",
+          "action": "straddling, cowgirl position, hands on partner's chest, looking down at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女同时高潮（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, fingering, orgasm, embracing, on bed, lying on back, spread legs, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "leaning over, between partner's legs, fingering, fast, embracing, orgasm, trembling, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, arched back, orgasm, arms around partner's back, trembling, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女绝顶失神（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, fingering, cunnilingus, orgasm, ahegao, rolling eyes, tears, tongue out, on bed, lying on back, spread legs, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, soft pillows, messy sheets, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude, blush",
+          "action": "leaning over, between partner's legs, fingering, cunnilingus, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, gripping sheets, orgasm, ahegao, rolling eyes, tears, tongue out, blush, trembling",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具射精（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, strap-on, ejaculation, cum, vaginal, missionary, on bed, on top, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, night window, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, lingerie slipping",
+          "action": "on top, missionary, deep, ejaculation, looking at partner, blush",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, arms around partner's shoulders, arched back, orgasm, cum, trembling, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女双头假阳具高潮（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "1:1",
+      "summary": "2girls, yuri, couple, double dildo, dildo, vaginal, face-to-face, sitting, straddling, holding hands, orgasm, on bed, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, warm bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black lace lingerie, lingerie slipping, double dildo",
+          "action": "sitting, facing right, straddling, holding hands, forehead-to-forehead, orgasm, trembling, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair down, camisole, camisole slipping, double dildo",
+          "action": "sitting, facing left, straddling, holding hands, orgasm, trembling, looking at partner, blush, parted lips",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女舔阴高潮（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, cunnilingus, oral, orgasm, on bed, lying on back, spread legs, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude, blush",
+          "action": "leaning over, between partner's legs, cunnilingus, hands on partner's thighs, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on back, spread legs, hand on partner's head, arched back, orgasm, trembling, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女假阳具后入潮吹（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, doggystyle, from behind, strap-on, vaginal, squirting, orgasm, kneeling, on bed, on all fours, looking back, warm light, sweat, cowboy shot",
+      "background": "bedroom, large bed, messy white sheets, pillows, warm bedside lamp, warm rim light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "on all fours, kneeling on bed, arched back, orgasm, squirting, looking back at partner, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, black strap-on, nude",
+          "action": "kneeling behind partner, hands on partner's hips, deep, leaning over, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女骑乘高潮（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "1:1",
+      "summary": "2girls, yuri, couple, cowgirl position, strap-on, vaginal, orgasm, on bed, girl on top, looking at partner, warm light, sweat, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, warm bokeh, dim lighting",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, black strap-on, nude",
+          "action": "lying on back, hands on partner's hips, looking up at partner, blush",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, black lace lingerie, lingerie slipping",
+          "action": "straddling, cowgirl position, hands on partner's chest, orgasm, head back, trembling, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女跳蛋高潮（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, egg vibrator, vibrator, remote control, sex toy, sitting on lap, embracing, orgasm, on bed, looking at partner, warm light, cowboy shot",
+      "background": "bedroom, bed, messy sheets, soft pillows, warm bedside lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, nude",
+          "action": "sitting behind partner, arm around partner's waist, holding remote control, kissing partner's ear, looking at partner",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, nightgown, nightgown slipping, blush",
+          "action": "sitting in partner's lap, thighs together, holding partner's arm, orgasm, trembling, eyes hazy, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女浴室高潮（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "3:4",
+      "summary": "2girls, yuri, couple, standing, shower, fingering, orgasm, wet, wet hair, water droplets, steam, looking at partner, warm light, cowboy shot",
+      "background": "bathroom, shower, glass partition, steam, water droplets, shower head, running water, warm wall lamp, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, nude",
+          "action": "standing under shower, facing left, hand on wall, fingering, looking at partner, gentle expression",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, nude, blush",
+          "action": "facing right, back against wall, leg up, orgasm, trembling, head back, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
+    },
+    {
+      "label": "女女绝顶相拥（NSFW）",
+      "category": "NSFW·女女",
+      "suggested_aspect": "4:3",
+      "summary": "2girls, yuri, couple, embracing, forehead-to-forehead, holding hands, orgasm, afterglow, on bed, lying on side, looking at partner, morning light, soft light, sweat, cowboy shot",
+      "background": "bedroom, bed, wrinkled white sheets, fluffy pillows, sheer curtains, soft golden morning light, soft bokeh",
+      "negative_prompt": "worst quality, low quality, blurry, jpeg artifacts, bad anatomy, deformed genitals, bad hands, extra fingers, extra arms, extra hands, missing arms, missing hands, extra person, 3girls, multiple views, split screen, comic panel, frame, border, text, watermark, signature, 1boy, male, 2boys",
+      "items": [
+        {
+          "kind": "character",
+          "name": "女性角色 A",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on side, legs intertwined, holding hands, orgasm, afterglow, trembling, blush, parted lips",
+          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色 B",
+          "prompt": "1girl, long hair, hair spread, nude",
+          "action": "lying on side close to partner, forehead-to-forehead, hand on partner's cheek, looking at partner, gentle expression",
+          "bbox": [0.0, 0.48, 1.0, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        }
+      ]
     }
   ]
 }

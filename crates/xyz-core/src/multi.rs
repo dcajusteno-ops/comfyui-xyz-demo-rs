@@ -2823,4 +2823,128 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn nsfw_presets_adapted_from_moss_are_complete_and_partitioned() {
+        let presets = parse_multi_layout_presets(DEFAULT_MULTI_LAYOUT_PRESETS_JSON);
+        let mf: Vec<&MultiLayoutPreset> = presets
+            .iter()
+            .filter(|p| p.category == "NSFW·男女")
+            .collect();
+        let ff: Vec<&MultiLayoutPreset> = presets
+            .iter()
+            .filter(|p| p.category == "NSFW·女女")
+            .collect();
+        assert!(mf.len() >= 66, "NSFW·男女 模板不足: {}", mf.len());
+        assert!(ff.len() >= 69, "NSFW·女女 模板不足: {}", ff.len());
+
+        let mut checked = 0usize;
+        for preset in mf.iter().chain(ff.iter()) {
+            checked += 1;
+            assert!(preset.label.ends_with("（NSFW）"), "{}", preset.label);
+            assert!(!preset.summary.trim().is_empty(), "{}", preset.label);
+            assert!(!preset.background.trim().is_empty(), "{}", preset.label);
+            assert_eq!(preset.items.len(), 2, "{}", preset.label);
+            for item in &preset.items {
+                assert_eq!(item.kind, RegionKind::Character, "{}", preset.label);
+                assert!(!item.prompt.trim().is_empty(), "{}", preset.label);
+                assert!(!item.action.trim().is_empty(), "{}", preset.label);
+                assert!(!item.prompt.contains("{CHAR_"), "{}", preset.label);
+                assert!(!item.action.contains("{CHAR_"), "{}", preset.label);
+                assert!((item.weight - 1.0).abs() < 1e-9, "{}", preset.label);
+                assert!((48..=56).contains(&item.feather), "{}", preset.label);
+                let b = clamp_bbox(item.bbox);
+                assert!(
+                    b[2] - b[0] >= 0.65,
+                    "{} 角色画框过矮: {:?}",
+                    preset.label,
+                    b
+                );
+                let is_left_col = (b[1]).abs() < 1e-9 && (b[3] - 0.52).abs() < 1e-9;
+                let is_right_col = (b[1] - 0.48).abs() < 1e-9 && (b[3] - 1.0).abs() < 1e-9;
+                assert!(
+                    is_left_col || is_right_col,
+                    "{} 角色画框非左右分区列: {:?}",
+                    preset.label,
+                    b
+                );
+            }
+            assert_ne!(
+                preset.items[0].bbox, preset.items[1].bbox,
+                "{} 两个角色不能共用同一分区列",
+                preset.label
+            );
+
+            let prompts: Vec<String> = preset
+                .items
+                .iter()
+                .map(|i| i.prompt.trim().to_ascii_lowercase())
+                .collect();
+            let boys = prompts.iter().filter(|p| p.starts_with("1boy")).count();
+            let girls = prompts.iter().filter(|p| p.starts_with("1girl")).count();
+            let neg_tokens: Vec<String> = preset
+                .negative_prompt
+                .split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .collect();
+            if preset.category == "NSFW·男女" {
+                assert!(
+                    preset.summary.starts_with("1girl, 1boy"),
+                    "{}: {}",
+                    preset.label,
+                    preset.summary
+                );
+                assert_eq!((boys, girls), (1, 1), "{}", preset.label);
+                assert!(
+                    !neg_tokens
+                        .iter()
+                        .any(|t| t == "1boy" || t == "male" || t == "boy"),
+                    "{} 男女模板负向禁用男性: {}",
+                    preset.label,
+                    preset.negative_prompt
+                );
+            } else {
+                assert!(
+                    preset.summary.starts_with("2girls"),
+                    "{}: {}",
+                    preset.label,
+                    preset.summary
+                );
+                assert_eq!((boys, girls), (0, 2), "{}", preset.label);
+                assert!(neg_tokens.iter().any(|t| t == "1boy"), "{}", preset.label);
+                assert!(neg_tokens.iter().any(|t| t == "male"), "{}", preset.label);
+            }
+
+            let mut params = default_multi_params();
+            params.style_prefix = "artist:keep_style".to_owned();
+            assert!(
+                apply_multi_layout_preset(&mut params, preset),
+                "{}",
+                preset.label
+            );
+            assert_eq!(params.style_prefix, "artist:keep_style");
+            assert_eq!(params.regions.len(), 2);
+            assert_eq!(params.schedule.background_prompt, preset.background.trim());
+            assert_eq!(params.base.negative_prompt, preset.negative_prompt.trim());
+            for issue in multi_lint_issues(&params) {
+                assert!(
+                    !matches!(
+                        issue.kind,
+                        MultiLintKind::CrushedCharBox
+                            | MultiLintKind::ContradictingExpression
+                            | MultiLintKind::ShotPoseMismatch
+                            | MultiLintKind::ProseInAction
+                            | MultiLintKind::SoloInMulti
+                            | MultiLintKind::CountInRegion
+                            | MultiLintKind::VagueBackground
+                    ),
+                    "{} 触发意外 lint: {:?} {}",
+                    preset.label,
+                    issue.kind,
+                    issue.message
+                );
+            }
+        }
+        assert!(checked >= 135, "NSFW 模板总数不足: {checked}");
+    }
 }

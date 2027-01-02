@@ -1,6 +1,6 @@
 # 多人工作流 v2 使用规则（速查手册）
 
-> 适用版本：`S3.84`（MOSS 式分层工作台 + 单步 Pass 1 分区负向隔离 SDXL/NoobAI 分区引擎）。
+> 适用版本：`S3.86`（MOSS 式分层工作台 + 单步 Pass 1 分区负向隔离 SDXL/NoobAI 分区引擎 + 135 套 NSFW 构图模板）。
 > 不用构图模板、从零手写时，按本规则填入对应输入框即可稳定出图。
 
 ---
@@ -140,3 +140,12 @@
 - **调度**：`region_end = 0.65`（瞳色/身份易漂移时 `0.68`），`bridge_strength = 0.00`（紧抱吞手时 `0.10–0.15`），`auto_full_bleed = 开`
 - **采样**：`steps = 24–26`、`cfg = 5.5`、`euler_ancestral`、`simple`、`1152×864`
 - **负向必带**：`extra person, 3girls, split screen, comic panel, frame, border, missing arms, missing hands, black bars, letterbox`
+
+---
+
+## 七、NSFW 构图模板（复制自 MOSS，S3.86）
+
+- **入口**：构图模板栏新增 `NSFW·男女 66` 与 `NSFW·女女 69` 两个分类页签（共 135 套，均为成年虚构角色；标签沿用 MOSS 的 `（NSFW）` 后缀，与 MOSS 原预设各自独立，不读取 `moss_layout_presets.json`）。
+- **内容**：已把 MOSS 的中文场景/人物描述改写为多人工作流可用的英文 Danbooru 标签——`共享场景` 写互动与体位，`背景环境` 写场所光线，每个角色的 `特征` 写外貌服饰、`行为` 写姿态表情；画框统一为左右整高分区列（`0..0.52` / `0.48..1.0`，羽化 `52`），左右顺序按 MOSS 原画框水平中心保留。
+- **负向**：`NSFW·男女` 模板自动去掉 `1boy`/`male` 禁用词；`NSFW·女女` 模板保留 `1boy, male` 并加 `3girls`，套用后无需再手动改。
+- **用法**：点选模板后按常规流程绑定双角色 LoRA（各 `0.65`）即可；如需更贴合 MOSS 原构图（如上下交叠），在画布上拖动/调整分区框，或参考 §三 调参表。
