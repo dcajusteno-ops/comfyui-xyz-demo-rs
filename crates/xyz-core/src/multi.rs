@@ -236,7 +236,7 @@ fn default_bridge_strength() -> f64 {
 }
 
 fn default_refine_denoise() -> f64 {
-    0.45
+    0.50
 }
 
 fn default_refine_steps() -> i64 {
@@ -244,7 +244,7 @@ fn default_refine_steps() -> i64 {
 }
 
 fn default_lora_strength() -> f64 {
-    0.85
+    0.80
 }
 
 fn default_canvas_width() -> i64 {
@@ -1303,7 +1303,11 @@ pub fn cross_character_exclusive_tags(mine: &str, others: &[&str]) -> String {
 pub enum MultiLintKind {
     BridgeNonZero,
     RegionEndLow,
+    RegionEndTooHigh,
     GlobalMultiLoraWithoutIsolation,
+    RefineStepsTooLow,
+    NoStyleLoraInRefine,
+    CharLoraStrengthHigh,
     CrushedCharBox,
     InjectedBlanketBg,
     SoloInMulti,
@@ -1357,6 +1361,14 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
                     params.schedule.region_end
                 ),
             });
+        } else if params.schedule.region_end > 0.70 {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::RegionEndTooHigh,
+                message: format!(
+                    "当前分区锁位 {:.2} 偏高，后段融合步数太少易画质发硬/光影割裂，建议回调至 0.65",
+                    params.schedule.region_end
+                ),
+            });
         }
         let active_global_loras = params
             .base
@@ -1377,6 +1389,64 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
                     "当前有 {active_global_loras} 个 LoRA 全局叠加（未启用两步独立精修），双角色极易串脸/双胞胎/多出第 3 人：请在「图层编辑」为各角色选「专属角色 LoRA」（选后会自动开启两步精修）"
                 ),
             });
+        }
+        if params.schedule.refine_per_char_lora && bound_char_loras > 0 {
+            let eff_steps = params.schedule.refine_steps as f64 * params.schedule.refine_denoise;
+            if eff_steps < 5.0 {
+                issues.push(MultiLintIssue {
+                    kind: MultiLintKind::RefineStepsTooLow,
+                    message: format!(
+                        "Pass 2 有效步数仅约 {:.1} 步（{} × {:.2}），易导致异色瞳/模糊五官，建议提至 14 步 / denoise 0.50",
+                        eff_steps, params.schedule.refine_steps, params.schedule.refine_denoise
+                    ),
+                });
+            }
+            let bound_norm: Vec<String> = active_chars
+                .iter()
+                .filter(|r| !r.lora_name.trim().is_empty())
+                .map(|r| {
+                    r.lora_name
+                        .trim()
+                        .replace('/', "\\")
+                        .trim_end_matches(".safetensors")
+                        .to_ascii_lowercase()
+                })
+                .collect();
+            let style_loras = params
+                .base
+                .loras
+                .iter()
+                .filter(|l| {
+                    if !l.active || l.name.trim().is_empty() {
+                        return false;
+                    }
+                    let n = l
+                        .name
+                        .trim()
+                        .replace('/', "\\")
+                        .trim_end_matches(".safetensors")
+                        .to_ascii_lowercase();
+                    !bound_norm.contains(&n)
+                })
+                .count();
+            if style_loras == 0 {
+                issues.push(MultiLintIssue {
+                    kind: MultiLintKind::NoStyleLoraInRefine,
+                    message: "当前 Pass 1 未启用画风 LoRA（已启用的 LoRA 全部被角色隔离），裸底模易发平/线条偏粗；建议开启 1 个画风 LoRA（约 0.35–0.45）或填写画师词"
+                        .to_owned(),
+                });
+            }
+            if active_chars
+                .iter()
+                .any(|r| !r.lora_name.trim().is_empty() && r.lora_strength >= 0.90)
+            {
+                issues.push(MultiLintIssue {
+                    kind: MultiLintKind::CharLoraStrengthHigh,
+                    message:
+                        "专属角色 LoRA 强度 ≥ 0.90 在人脸精修框内偏猛，易过曝/串瞳色，建议降至 0.80"
+                            .to_owned(),
+                });
+            }
         }
         let has_solo = active_chars.iter().any(|r| {
             r.prompt.split(',').any(|t| {
@@ -1656,6 +1726,24 @@ pub fn fix_all_lint_issues(params: &mut MultiGenerationParams) {
         .count();
     if active_chars >= 2 {
         apply_recommended_schedule(params);
+    }
+    if params.schedule.refine_per_char_lora {
+        let eff = params.schedule.refine_steps as f64 * params.schedule.refine_denoise;
+        if eff < 5.0 {
+            params.schedule.refine_steps = default_refine_steps();
+            if params.schedule.refine_denoise < default_refine_denoise() {
+                params.schedule.refine_denoise = default_refine_denoise();
+            }
+        }
+        for r in &mut params.regions {
+            if r.enabled
+                && r.kind == RegionKind::Character
+                && !r.lora_name.trim().is_empty()
+                && r.lora_strength >= 0.90
+            {
+                r.lora_strength = default_lora_strength();
+            }
+        }
     }
     clean_region_conflict_tags(params);
     normalize_prose_action_tags(params);
@@ -2652,6 +2740,42 @@ mod tests {
                 "unexpected leaked tag `{banned}` in `{excl}`"
             );
         }
+    }
+
+    #[test]
+    fn lint_warns_quality_pitfalls_in_refine_mode() {
+        let mut p = default_multi_params();
+        p.schedule.region_end = 0.75;
+        p.schedule.refine_per_char_lora = true;
+        p.schedule.refine_steps = 8;
+        p.schedule.refine_denoise = 0.45;
+        p.regions[0].lora_name = "SDXL/cs/char_a".to_owned();
+        p.regions[0].lora_strength = 0.95;
+        p.regions[1].lora_name = "SDXL/cs/char_b".to_owned();
+        p.regions[1].lora_strength = 0.91;
+        p.base.loras = vec![
+            crate::workflow::LoraSelection::new("SDXL/cs/char_a", 0.8),
+            crate::workflow::LoraSelection::new("SDXL/cs/char_b", 0.8),
+        ];
+
+        let issues = multi_lint_issues(&p);
+        for expected in [
+            MultiLintKind::RegionEndTooHigh,
+            MultiLintKind::RefineStepsTooLow,
+            MultiLintKind::NoStyleLoraInRefine,
+            MultiLintKind::CharLoraStrengthHigh,
+        ] {
+            assert!(
+                issues.iter().any(|i| i.kind == expected),
+                "missing expected lint issue: {expected:?}"
+            );
+        }
+        fix_all_lint_issues(&mut p);
+        assert_eq!(p.schedule.region_end, 0.65);
+        assert_eq!(p.schedule.refine_steps, 14);
+        assert_eq!(p.schedule.refine_denoise, 0.50);
+        assert_eq!(p.regions[0].lora_strength, 0.80);
+        assert_eq!(p.regions[1].lora_strength, 0.80);
     }
 
     #[test]

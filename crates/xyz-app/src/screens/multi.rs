@@ -2243,7 +2243,7 @@ fn lora_and_engine_drawer(
                                 ui,
                                 theme,
                                 &format!(
-                                    "精修重绘幅度 denoise {:.2}（推荐 0.45）",
+                                    "精修重绘幅度 denoise {:.2}（推荐 0.50）",
                                     next_sch.refine_denoise
                                 ),
                                 |ui| {
@@ -2610,6 +2610,8 @@ fn smart_lint_banner(
     let mut fix_all = false;
     let mut fix_schedule = false;
     let mut fix_lora_iso = false;
+    let mut fix_refine = false;
+    let mut fix_char_strength = false;
     let mut fix_conflicts = false;
     let mut fix_props = false;
     let mut fix_bg = false;
@@ -2660,7 +2662,9 @@ fn smart_lint_banner(
                             .color(theme.text()),
                     );
                     match issue.kind {
-                        core::MultiLintKind::BridgeNonZero | core::MultiLintKind::RegionEndLow
+                        core::MultiLintKind::BridgeNonZero
+                        | core::MultiLintKind::RegionEndLow
+                        | core::MultiLintKind::RegionEndTooHigh
                             if button_sized(
                                 ui,
                                 cx,
@@ -2673,6 +2677,34 @@ fn smart_lint_banner(
                             .clicked() =>
                         {
                             fix_schedule = true;
+                        }
+                        core::MultiLintKind::RefineStepsTooLow
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "改为 14步/0.50",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_refine = true;
+                        }
+                        core::MultiLintKind::CharLoraStrengthHigh
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "角色LoRA降为0.80",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_char_strength = true;
                         }
                         core::MultiLintKind::GlobalMultiLoraWithoutIsolation
                             if button_sized(
@@ -2803,6 +2835,26 @@ fn smart_lint_banner(
         if fix_lora_iso {
             state.multi_tab.params.schedule.refine_per_char_lora = true;
             state.multi_tab.show_engine_drawer = true;
+            *changed = true;
+        }
+        if fix_refine {
+            state.multi_tab.params.schedule.refine_steps = 14;
+            if state.multi_tab.params.schedule.refine_denoise < 0.50 {
+                state.multi_tab.params.schedule.refine_denoise = 0.50;
+            }
+            state.multi_tab.show_engine_drawer = true;
+            *changed = true;
+        }
+        if fix_char_strength {
+            for r in &mut state.multi_tab.params.regions {
+                if r.enabled
+                    && r.kind == RegionKind::Character
+                    && !r.lora_name.trim().is_empty()
+                    && r.lora_strength >= 0.90
+                {
+                    r.lora_strength = 0.80;
+                }
+            }
             *changed = true;
         }
         if fix_conflicts {
