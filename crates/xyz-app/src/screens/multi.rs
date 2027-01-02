@@ -1347,7 +1347,7 @@ fn inspector_panel(
             field(
                 ui,
                 theme,
-                "专属角色 LoRA（选后自动开启两步隔离精修，Pass 1 自动跳过该 LoRA）",
+                "专属角色 LoRA（可选：仅在开启「两步精修」时生效；默认推荐关闭两步精修、直接用上方全局 LoRA 0.65）",
                 |ui| {
                     if select(
                         ui,
@@ -1357,12 +1357,6 @@ fn inspector_panel(
                         &opt_refs,
                         avail_l,
                     ) {
-                        if !next.lora_name.trim().is_empty()
-                            && !state.multi_tab.params.schedule.refine_per_char_lora
-                        {
-                            state.multi_tab.params.schedule.refine_per_char_lora = true;
-                            state.multi_tab.show_engine_drawer = true;
-                        }
                         local = true;
                     }
                 },
@@ -2086,21 +2080,19 @@ fn lora_and_engine_drawer(
                     .color(theme.text()),
             );
             let mode_text = if sch.refine_per_char_lora && isolated_count > 0 {
-                format!("两步独立 LoRA 精修（已隔离 {isolated_count} 个）")
+                format!("两步精修·实验（已隔离 {isolated_count} 个，可能降还原）")
             } else if sch.refine_per_char_lora {
                 "两步精修已开（待选专属 LoRA）".to_owned()
             } else {
-                "单步常规".to_owned()
+                "单步+负向隔离（推荐，高还原 ~31s）".to_owned()
             };
             ui.label(
                 egui::RichText::new(mode_text)
                     .font(fonts::bold(11.5))
-                    .color(if sch.refine_per_char_lora && isolated_count > 0 {
-                        theme.accent()
-                    } else if sch.refine_per_char_lora {
+                    .color(if sch.refine_per_char_lora {
                         theme.warning()
                     } else {
-                        theme.muted()
+                        theme.accent()
                     }),
             );
             muted_label(
@@ -2221,7 +2213,7 @@ fn lora_and_engine_drawer(
             ui,
             theme,
             &mut next_sch.refine_per_char_lora,
-            "分角色独立 LoRA 精修（两步模式，约 38–45s：Pass 1 仅挂画风构图 → Pass 2 各角色框单独挂专属 LoRA，彻底防串脸/融化）",
+            "实验性两步精修（Pass 1 剔除角色 LoRA → Pass 2 人脸重绘；实测约 60s 且易退化为通用脸，默认建议关闭）",
         )
         .changed()
         {
@@ -2518,22 +2510,22 @@ fn compiled_preview_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                             .round()
                             .max(1.0);
                         format!(
-                            "当前模式：两步分角色独立 LoRA 精修（denoise {:.2} / {} 步，有效约 {:.0} 步）· Pass 2 隔离：{}",
+                            "当前模式：两步精修（实验，denoise {:.2} / {} 步，有效约 {:.0} 步；Pass 1 已剔除角色 LoRA）· 隔离：{}",
                             sch.refine_denoise,
                             sch.refine_steps,
                             eff,
                             isolated_info.join(" · ")
                         )
                     } else {
-                        "当前模式：单步常规（未启用分角色 LoRA 隔离）".to_owned()
+                        "当前模式：单步 + Pass 1 分区负向隔离（推荐：角色 LoRA 建议 0.65，约 31 s，高还原零串耳）".to_owned()
                     };
                     ui.label(
                         egui::RichText::new(mode_banner)
                             .font(fonts::bold(11.8))
-                            .color(if sch.refine_per_char_lora && !isolated_info.is_empty() {
-                                theme.accent()
-                            } else {
+                            .color(if sch.refine_per_char_lora {
                                 theme.warning()
+                            } else {
+                                theme.accent()
                             }),
                     );
                     ui.add_space(4.0);
@@ -2706,13 +2698,27 @@ fn smart_lint_banner(
                         {
                             fix_char_strength = true;
                         }
+                        core::MultiLintKind::TwoPassLowersLikeness
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "切回单步高还原(0.65)",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_lora_iso = true;
+                        }
                         core::MultiLintKind::GlobalMultiLoraWithoutIsolation
                             if button_sized(
                                 ui,
                                 cx,
                                 ButtonKind::Secondary,
                                 ButtonSize::Sm,
-                                "开启两步精修",
+                                "高权重LoRA降为0.65",
                                 None,
                                 true,
                             )
@@ -2833,8 +2839,13 @@ fn smart_lint_banner(
             *changed = true;
         }
         if fix_lora_iso {
-            state.multi_tab.params.schedule.refine_per_char_lora = true;
-            state.multi_tab.show_engine_drawer = true;
+            state.multi_tab.params.schedule.refine_per_char_lora = false;
+            for l in &mut state.multi_tab.params.base.loras {
+                if l.active && l.strength >= 0.78 {
+                    l.strength = 0.65;
+                    l.clip_strength = 0.65;
+                }
+            }
             *changed = true;
         }
         if fix_refine {

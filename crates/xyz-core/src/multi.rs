@@ -1321,6 +1321,7 @@ pub enum MultiLintKind {
     RegionEndLow,
     RegionEndTooHigh,
     GlobalMultiLoraWithoutIsolation,
+    TwoPassLowersLikeness,
     RefineStepsTooLow,
     NoStyleLoraInRefine,
     CharLoraStrengthHigh,
@@ -1396,14 +1397,26 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
             .iter()
             .filter(|r| !r.lora_name.trim().is_empty())
             .count();
-        if active_global_loras >= 2
-            && (!params.schedule.refine_per_char_lora || bound_char_loras == 0)
+        if params.schedule.refine_per_char_lora && bound_char_loras > 0 {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::TwoPassLowersLikeness,
+                message: "当前开启了「两步精修（Pass 1 剔除角色 LoRA）」：实测会让角色退化为通用脸且耗时翻倍（~65 s）；推荐关闭改用「单步 + 分区负向隔离（双角色 LoRA 0.65，~31 s，4/4 高度还原）」"
+                    .to_owned(),
+            });
+        } else if !params.schedule.refine_per_char_lora
+            && active_global_loras >= 2
+            && params
+                .base
+                .loras
+                .iter()
+                .filter(|l| l.active && l.strength >= 0.78)
+                .count()
+                >= 2
         {
             issues.push(MultiLintIssue {
                 kind: MultiLintKind::GlobalMultiLoraWithoutIsolation,
-                message: format!(
-                    "当前有 {active_global_loras} 个 LoRA 全局叠加（未启用两步独立精修），双角色极易串脸/双胞胎/多出第 3 人：请在「图层编辑」为各角色选「专属角色 LoRA」（选后会自动开启两步精修）"
-                ),
+                message: "双角色 LoRA 全局权重偏高（≥ 0.78），单步分区负向隔离下建议将角色 LoRA 调至 0.65（实测 4/4 零串耳且还原度最高，~31 s）"
+                    .to_owned(),
             });
         }
         if params.schedule.refine_per_char_lora && bound_char_loras > 0 {
@@ -2779,6 +2792,7 @@ mod tests {
         let issues = multi_lint_issues(&p);
         for expected in [
             MultiLintKind::RegionEndTooHigh,
+            MultiLintKind::TwoPassLowersLikeness,
             MultiLintKind::RefineStepsTooLow,
             MultiLintKind::NoStyleLoraInRefine,
             MultiLintKind::CharLoraStrengthHigh,
