@@ -2265,17 +2265,24 @@ fn lora_and_engine_drawer(
                         Layout::top_down(Align::LEFT),
                         |ui| {
                             ui.set_width(half);
+                            let eff_steps = (next_sch.refine_steps as f64
+                                * next_sch.refine_denoise)
+                                .round()
+                                .max(1.0);
                             field(
                                 ui,
                                 theme,
-                                &format!("精修步数 {}（推荐 10）", next_sch.refine_steps),
+                                &format!(
+                                    "精修步数 {}（有效约 {:.0} 步，推荐 14）",
+                                    next_sch.refine_steps, eff_steps
+                                ),
                                 |ui| {
                                     let mut st = next_sch.refine_steps as f32;
                                     if slider_f32(
                                         ui,
                                         theme,
                                         &mut st,
-                                        6.0..=24.0,
+                                        8.0..=28.0,
                                         "",
                                         (half - 4.0).max(40.0),
                                     )
@@ -2507,10 +2514,14 @@ fn compiled_preview_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
                         })
                         .collect();
                     let mode_banner = if sch.refine_per_char_lora && !isolated_info.is_empty() {
+                        let eff = (sch.refine_steps as f64 * sch.refine_denoise)
+                            .round()
+                            .max(1.0);
                         format!(
-                            "当前模式：两步分角色独立 LoRA 精修（denoise {:.2} / {} 步）· Pass 2 隔离：{}",
+                            "当前模式：两步分角色独立 LoRA 精修（denoise {:.2} / {} 步，有效约 {:.0} 步）· Pass 2 隔离：{}",
                             sch.refine_denoise,
                             sch.refine_steps,
+                            eff,
                             isolated_info.join(" · ")
                         )
                     } else {

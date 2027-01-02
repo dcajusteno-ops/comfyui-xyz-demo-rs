@@ -2278,13 +2278,14 @@ pub fn build_multi_prompt(
         } else {
             0.45
         };
-        let refine_steps = params.schedule.refine_steps.clamp(6, 24);
+        let refine_steps = params.schedule.refine_steps.clamp(8, 28);
         let target_count = refine_targets.len() as i64;
-        let all_char_prompts: Vec<(usize, String)> = active_regions
+        // 仅用角色外貌/服装字段（`r.prompt`）计算跨角色互斥负向，绝不把 `r.action` 互动/姿势词误塞进另一角色负向
+        let all_char_features: Vec<(usize, String)> = active_regions
             .iter()
             .enumerate()
             .filter(|(_, (r, _))| r.kind == crate::multi::RegionKind::Character)
-            .map(|(i, (_, t))| (i, t.clone()))
+            .map(|(i, (r, _))| (i, r.prompt.clone()))
             .collect();
 
         prompt.insert(
@@ -2304,8 +2305,8 @@ pub fn build_multi_prompt(
                     "bbox_detector": link("p2_det", 0),
                     "image": link("10", 0),
                     "threshold": 0.35,
-                    "dilation": 24,
-                    "crop_factor": 2.0,
+                    "dilation": 12,
+                    "crop_factor": 1.55,
                     "drop_size": 30,
                     "labels": "all",
                 }),
@@ -2370,12 +2371,12 @@ pub fn build_multi_prompt(
             );
             let char_only = crate::multi::strip_interaction_for_solo_refine(raw_text);
             let p2_text = crate::multi::join_non_empty(&[&style_prefix, &background, &char_only]);
-            let other_prompts: Vec<&str> = all_char_prompts
+            let other_prompts: Vec<&str> = all_char_features
                 .iter()
                 .filter(|(i, _)| *i != r_idx)
                 .map(|(_, t)| t.as_str())
                 .collect();
-            let excl = crate::multi::cross_character_exclusive_tags(&char_only, &other_prompts);
+            let excl = crate::multi::cross_character_exclusive_tags(&layer.prompt, &other_prompts);
             let p2_neg = crate::multi::join_non_empty(&[&negative_text, &excl]);
             prompt.insert(
                 pos_id.clone(),
@@ -2421,12 +2422,12 @@ pub fn build_multi_prompt(
                         "positive": link(&pos_id, 0),
                         "negative": link(&neg_id, 0),
                         "denoise": refine_denoise,
-                        "feather": 20,
+                        "feather": 16,
                         "noise_mask": true,
                         "force_inpaint": true,
                         "wildcard": "",
                         "cycle": 1,
-                        "noise_mask_feather": 20,
+                        "noise_mask_feather": 16,
                     }),
                 ),
             );
@@ -4545,18 +4546,18 @@ mod multi_tests {
         p.schedule.background_prompt = "indoor room".to_owned();
         p.schedule.refine_per_char_lora = true;
         p.schedule.refine_denoise = 0.45;
-        p.schedule.refine_steps = 10;
+        p.schedule.refine_steps = 14;
         p.base.loras = vec![
             LoraSelection::new("style_only", 0.4),
             LoraSelection::new("char_a", 0.8),
             LoraSelection::new("char_b", 0.8),
         ];
         p.regions[0].prompt = "1girl, black hair".to_owned();
-        p.regions[0].action = "facing right, kissing".to_owned();
+        p.regions[0].action = "facing right, kissing, breast grab, groping".to_owned();
         p.regions[0].lora_name = "char_a".to_owned();
         p.regions[0].lora_strength = 0.85;
         p.regions[1].prompt = "1girl, white hair".to_owned();
-        p.regions[1].action = "facing left, kissing".to_owned();
+        p.regions[1].action = "facing left, kissing, sitting on desk, hugging waist".to_owned();
         p.regions[1].lora_name = "char_b".to_owned();
         p.regions[1].lora_strength = 0.80;
 
@@ -4583,6 +4584,24 @@ mod multi_tests {
         assert!(!p2a.contains("kissing"));
         let p2a_neg = prompt["p2_0_neg"].inputs["text"].as_str().unwrap_or("");
         assert!(p2a_neg.contains("white hair"));
+        let p2b_neg = prompt["p2_1_neg"].inputs["text"].as_str().unwrap_or("");
+        assert!(p2b_neg.contains("black hair"));
+        for banned in [
+            "kissing",
+            "hugging waist",
+            "breast grab",
+            "groping",
+            "sitting on desk",
+        ] {
+            assert!(
+                !p2a_neg.contains(banned),
+                "p2_0_neg leaked action tag `{banned}`: {p2a_neg}"
+            );
+            assert!(
+                !p2b_neg.contains(banned),
+                "p2_1_neg leaked action tag `{banned}`: {p2b_neg}"
+            );
+        }
         // 人脸检测精修链 10 -> p2_0_detailer -> p2_1_detailer -> 999_save
         assert_eq!(prompt["p2_det"].class_type, "UltralyticsDetectorProvider");
         assert_eq!(prompt["p2_0_detailer"].inputs["image"], json!(["10", 0]));

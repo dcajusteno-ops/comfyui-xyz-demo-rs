@@ -240,7 +240,7 @@ fn default_refine_denoise() -> f64 {
 }
 
 fn default_refine_steps() -> i64 {
-    10
+    14
 }
 
 fn default_lora_strength() -> f64 {
@@ -391,7 +391,7 @@ pub struct MultiSchedule {
     /// Pass 2 单角色精修重绘幅度（0.25..=0.70，默认 0.45）。
     #[serde(default = "default_refine_denoise")]
     pub refine_denoise: f64,
-    /// Pass 2 单角色精修步数（6..=24，默认 10）。
+    /// Pass 2 单角色精修步数（8..=28，默认 14；实际有效步数 ≈ 步数 × denoise）。
     #[serde(default = "default_refine_steps")]
     pub refine_steps: i64,
 }
@@ -427,7 +427,7 @@ impl MultiSchedule {
         } else {
             default_refine_denoise()
         };
-        self.refine_steps = self.refine_steps.clamp(6, 24);
+        self.refine_steps = self.refine_steps.clamp(8, 28);
     }
 }
 
@@ -1205,14 +1205,18 @@ pub fn strip_interaction_for_solo_refine(text: &str) -> String {
         .join(", ")
 }
 
-/// 通用跨角色互斥负向词生成：收集其他启用角色独有、且当前角色未出现的特征标签，
-/// 自动过滤通用人数/姿态/表情词、权重语法及单字大写 LoRA 触发词。
+/// 通用跨角色互斥负向词生成：收集其他启用角色独有、且当前角色未出现的外貌/服饰特征标签，
+/// 自动过滤通用人数/姿态/互动/表情词、权重语法及单字大写 LoRA 触发词。
 pub fn cross_character_exclusive_tags(mine: &str, others: &[&str]) -> String {
     const COMMON_SKIP: &[&str] = &[
         "1girl",
         "1boy",
         "solo",
+        "solo focus",
         "nude",
+        "yuri",
+        "yaoi",
+        "face-to-face",
         "facing left",
         "facing right",
         "gentle smile",
@@ -1234,6 +1238,23 @@ pub fn cross_character_exclusive_tags(mine: &str, others: &[&str]) -> String {
         "profile",
         "looking at viewer",
         "looking at partner",
+        // 互动/动作/姿势兜底过滤：即使误填进外貌框也绝不塞进另一角色的精修负向
+        "kiss",
+        "kissing",
+        "french kiss",
+        "hug",
+        "hugging",
+        "hugging waist",
+        "breast grab",
+        "groping",
+        "grabbing",
+        "sitting",
+        "sitting on desk",
+        "sitting on bed",
+        "standing",
+        "lying",
+        "on bed",
+        "on desk",
     ];
     let mine_set: std::collections::BTreeSet<String> = mine
         .split(',')
@@ -1249,7 +1270,20 @@ pub fn cross_character_exclusive_tags(mine: &str, others: &[&str]) -> String {
                 continue;
             }
             let low = tag.to_ascii_lowercase();
-            if mine_set.contains(&low) || COMMON_SKIP.contains(&low.as_str()) || seen.contains(&low)
+            if mine_set.contains(&low)
+                || COMMON_SKIP.contains(&low.as_str())
+                || seen.contains(&low)
+                || is_multi_count_tag(&low)
+            {
+                continue;
+            }
+            // 跳过明显的动作/体位前缀，避免误伤双人互动
+            if low.starts_with("kiss")
+                || low.starts_with("hug")
+                || low.starts_with("sitting ")
+                || low.starts_with("lying ")
+                || low.starts_with("facing ")
+                || low.starts_with("looking ")
             {
                 continue;
             }
@@ -2590,6 +2624,34 @@ mod tests {
         assert!(p.regions[1].action.contains("sitting on desk"));
         // 一键优化不擅自覆盖用户背景词（避免注入 cozy/curtains 等无关物件）
         assert_eq!(p.schedule.background_prompt, "Room");
+    }
+
+    #[test]
+    fn cross_character_exclusive_tags_never_leaks_actions() {
+        let excl = cross_character_exclusive_tags(
+            "Queen, 1girl, black hair, red eyes",
+            &[
+                "XingMeng, 1girl, white hair, blue eyes, cat ears, kissing, sitting on desk, hugging waist, breast grab, groping, facing left",
+            ],
+        );
+        assert!(excl.contains("white hair"));
+        assert!(excl.contains("blue eyes"));
+        assert!(excl.contains("cat ears"));
+        for banned in [
+            "XingMeng",
+            "1girl",
+            "kissing",
+            "sitting on desk",
+            "hugging waist",
+            "breast grab",
+            "groping",
+            "facing left",
+        ] {
+            assert!(
+                !excl.contains(banned),
+                "unexpected leaked tag `{banned}` in `{excl}`"
+            );
+        }
     }
 
     #[test]
