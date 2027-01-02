@@ -1210,6 +1210,7 @@ pub fn strip_interaction_for_solo_refine(text: &str) -> String {
 pub enum MultiLintKind {
     BridgeNonZero,
     RegionEndLow,
+    GlobalMultiLoraWithoutIsolation,
     CrushedCharBox,
     InjectedBlanketBg,
     SoloInMulti,
@@ -1261,6 +1262,26 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
                 message: format!(
                     "当前分区锁位 {:.2} 偏早，双角色特征容易松散，建议升至 0.65",
                     params.schedule.region_end
+                ),
+            });
+        }
+        let active_global_loras = params
+            .base
+            .loras
+            .iter()
+            .filter(|l| l.active && !l.name.trim().is_empty())
+            .count();
+        let bound_char_loras = active_chars
+            .iter()
+            .filter(|r| !r.lora_name.trim().is_empty())
+            .count();
+        if active_global_loras >= 2
+            && (!params.schedule.refine_per_char_lora || bound_char_loras == 0)
+        {
+            issues.push(MultiLintIssue {
+                kind: MultiLintKind::GlobalMultiLoraWithoutIsolation,
+                message: format!(
+                    "当前有 {active_global_loras} 个 LoRA 全局叠加（未启用两步独立精修），双角色极易串脸/双胞胎/多出第 3 人：请在「图层编辑」为各角色选「专属角色 LoRA」（选后会自动开启两步精修）"
                 ),
             });
         }

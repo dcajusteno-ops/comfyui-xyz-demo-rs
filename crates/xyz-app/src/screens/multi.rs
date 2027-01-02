@@ -1347,7 +1347,7 @@ fn inspector_panel(
             field(
                 ui,
                 theme,
-                "专属角色 LoRA（配合「分区调度 → 分角色独立 LoRA 精修」自动隔离）",
+                "专属角色 LoRA（选后自动开启两步隔离精修，Pass 1 自动跳过该 LoRA）",
                 |ui| {
                     if select(
                         ui,
@@ -1357,6 +1357,12 @@ fn inspector_panel(
                         &opt_refs,
                         avail_l,
                     ) {
+                        if !next.lora_name.trim().is_empty()
+                            && !state.multi_tab.params.schedule.refine_per_char_lora
+                        {
+                            state.multi_tab.params.schedule.refine_per_char_lora = true;
+                            state.multi_tab.show_engine_drawer = true;
+                        }
                         local = true;
                     }
                 },
@@ -2065,12 +2071,37 @@ fn lora_and_engine_drawer(
 
     ui.add_space(6.0);
     let sch = state.multi_tab.params.schedule.clone();
+    let isolated_count = state
+        .multi_tab
+        .params
+        .regions
+        .iter()
+        .filter(|r| r.enabled && r.kind == RegionKind::Character && !r.lora_name.trim().is_empty())
+        .count();
     card(ui, theme, |ui| {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("分区调度")
                     .font(fonts::bold(12.5))
                     .color(theme.text()),
+            );
+            let mode_text = if sch.refine_per_char_lora && isolated_count > 0 {
+                format!("两步独立 LoRA 精修（已隔离 {isolated_count} 个）")
+            } else if sch.refine_per_char_lora {
+                "两步精修已开（待选专属 LoRA）".to_owned()
+            } else {
+                "单步常规".to_owned()
+            };
+            ui.label(
+                egui::RichText::new(mode_text)
+                    .font(fonts::bold(11.5))
+                    .color(if sch.refine_per_char_lora && isolated_count > 0 {
+                        theme.accent()
+                    } else if sch.refine_per_char_lora {
+                        theme.warning()
+                    } else {
+                        theme.muted()
+                    }),
             );
             muted_label(
                 ui,
@@ -2456,6 +2487,45 @@ fn compiled_preview_modal(ctx: &Context, cx: &mut UiCtx, state: &mut AppState) {
             egui::ScrollArea::vertical()
                 .max_height((ctx.content_rect().height() - 220.0).clamp(240.0, 520.0))
                 .show(ui, |ui| {
+                    let isolated_info: Vec<String> = state
+                        .multi_tab
+                        .params
+                        .regions
+                        .iter()
+                        .filter(|r| {
+                            r.enabled
+                                && r.kind == RegionKind::Character
+                                && !r.lora_name.trim().is_empty()
+                        })
+                        .map(|r| {
+                            let short = r
+                                .lora_name
+                                .rsplit(['\\', '/'])
+                                .next()
+                                .unwrap_or(&r.lora_name);
+                            format!("{}→{short}({:.2})", r.name, r.lora_strength)
+                        })
+                        .collect();
+                    let mode_banner = if sch.refine_per_char_lora && !isolated_info.is_empty() {
+                        format!(
+                            "当前模式：两步分角色独立 LoRA 精修（denoise {:.2} / {} 步）· Pass 2 隔离：{}",
+                            sch.refine_denoise,
+                            sch.refine_steps,
+                            isolated_info.join(" · ")
+                        )
+                    } else {
+                        "当前模式：单步常规（未启用分角色 LoRA 隔离）".to_owned()
+                    };
+                    ui.label(
+                        egui::RichText::new(mode_banner)
+                            .font(fonts::bold(11.8))
+                            .color(if sch.refine_per_char_lora && !isolated_info.is_empty() {
+                                theme.accent()
+                            } else {
+                                theme.warning()
+                            }),
+                    );
+                    ui.add_space(4.0);
                     muted_label(
                         ui,
                         &theme,
@@ -2528,6 +2598,7 @@ fn smart_lint_banner(
     }
     let mut fix_all = false;
     let mut fix_schedule = false;
+    let mut fix_lora_iso = false;
     let mut fix_conflicts = false;
     let mut fix_props = false;
     let mut fix_bg = false;
@@ -2591,6 +2662,20 @@ fn smart_lint_banner(
                             .clicked() =>
                         {
                             fix_schedule = true;
+                        }
+                        core::MultiLintKind::GlobalMultiLoraWithoutIsolation
+                            if button_sized(
+                                ui,
+                                cx,
+                                ButtonKind::Secondary,
+                                ButtonSize::Sm,
+                                "开启两步精修",
+                                None,
+                                true,
+                            )
+                            .clicked() =>
+                        {
+                            fix_lora_iso = true;
                         }
                         core::MultiLintKind::SoloInMulti | core::MultiLintKind::CountInRegion
                             if button_sized(
@@ -2702,6 +2787,11 @@ fn smart_lint_banner(
     } else {
         if fix_schedule {
             core::apply_recommended_schedule(&mut state.multi_tab.params);
+            *changed = true;
+        }
+        if fix_lora_iso {
+            state.multi_tab.params.schedule.refine_per_char_lora = true;
+            state.multi_tab.show_engine_drawer = true;
             *changed = true;
         }
         if fix_conflicts {
