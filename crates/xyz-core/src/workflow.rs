@@ -1838,6 +1838,7 @@ pub fn build_multi_prompt(
     let style_clip_ref = clip_ref.clone();
 
     let mut refine_targets: Vec<(usize, Value)> = Vec::new();
+    let mut char_mask_refs: Vec<(usize, Value)> = Vec::new();
 
     let final_positive = if active_regions.len() <= 1 {
         let combined = if let Some((_, reg_text)) = active_regions.first() {
@@ -2030,11 +2031,11 @@ pub fn build_multi_prompt(
                     }),
                 ),
             );
-            if refine_active
-                && layer.kind == crate::multi::RegionKind::Character
-                && !layer.lora_name.trim().is_empty()
-            {
-                refine_targets.push((idx, mask_ref));
+            if layer.kind == crate::multi::RegionKind::Character {
+                char_mask_refs.push((idx, mask_ref.clone()));
+                if refine_active && !layer.lora_name.trim().is_empty() {
+                    refine_targets.push((idx, mask_ref));
+                }
             }
 
             region_cond = Some(match region_cond {
@@ -2216,11 +2217,132 @@ pub fn build_multi_prompt(
             "CLIPTextEncode",
             "多人负向编码",
             json!({
-                "clip": clip_ref,
+                "clip": clip_ref.clone(),
                 "text": negative_text,
             }),
         ),
     );
+
+    // Pass 1 分区负向隔离：将其他角色独有的外貌特征（如猫耳/发色/瞳色）直接压到当前角色框负向，
+    // 防止兽耳/发色在 Pass 1 就串到人脸框外（零额外耗时，同时惠及单步与两步模式）。
+    let final_negative = if char_mask_refs.len() >= 2 {
+        let char_features: Vec<(usize, &str)> = active_regions
+            .iter()
+            .enumerate()
+            .filter(|(_, (r, _))| r.kind == crate::multi::RegionKind::Character)
+            .map(|(i, (r, _))| (i, r.prompt.as_str()))
+            .collect();
+        let mut neg_region_cond: Option<Value> = None;
+        let mut any_excl = false;
+        for (r_idx, m_ref) in &char_mask_refs {
+            let (layer, _) = &active_regions[*r_idx];
+            let others: Vec<&str> = char_features
+                .iter()
+                .filter(|(i, _)| *i != *r_idx)
+                .map(|(_, t)| *t)
+                .collect();
+            let excl = crate::multi::cross_character_exclusive_tags(&layer.prompt, &others);
+            if !excl.is_empty() {
+                any_excl = true;
+            }
+            let r_neg_text = crate::multi::join_non_empty(&[&negative_text, &excl]);
+            let nc_id = format!("r{r_idx}_neg_cond");
+            let ns_id = format!("r{r_idx}_neg_set");
+            prompt.insert(
+                nc_id.clone(),
+                node(
+                    "CLIPTextEncode",
+                    &format!("角色负向隔离: {}", layer.name),
+                    json!({
+                        "clip": clip_ref.clone(),
+                        "text": r_neg_text,
+                    }),
+                ),
+            );
+            prompt.insert(
+                ns_id.clone(),
+                node(
+                    "ConditioningSetMask",
+                    &format!("应用负向隔离: {}", layer.name),
+                    json!({
+                        "conditioning": link(&nc_id, 0),
+                        "mask": m_ref.clone(),
+                        "strength": 1.0,
+                        "set_cond_area": "default",
+                    }),
+                ),
+            );
+            neg_region_cond = Some(match neg_region_cond {
+                None => link(&ns_id, 0),
+                Some(prev) => {
+                    let comb_id = format!("neg_comb_{r_idx}");
+                    prompt.insert(
+                        comb_id.clone(),
+                        node(
+                            "ConditioningCombine",
+                            "合并分区负向隔离",
+                            json!({
+                                "conditioning_1": prev,
+                                "conditioning_2": link(&ns_id, 0),
+                            }),
+                        ),
+                    );
+                    link(&comb_id, 0)
+                }
+            });
+        }
+        if any_excl {
+            if let Some(nrc) = neg_region_cond {
+                let reg_end = if params.schedule.region_end.is_finite() {
+                    params.schedule.region_end.clamp(0.20, 0.90)
+                } else {
+                    crate::multi::DEFAULT_REGION_END
+                };
+                prompt.insert(
+                    "neg_ts_reg".to_owned(),
+                    node(
+                        "ConditioningSetTimestepRange",
+                        "分区负向隔离阶段",
+                        json!({
+                            "conditioning": nrc,
+                            "start": 0.0,
+                            "end": reg_end,
+                        }),
+                    ),
+                );
+                prompt.insert(
+                    "neg_ts_glb".to_owned(),
+                    node(
+                        "ConditioningSetTimestepRange",
+                        "共享融合负向",
+                        json!({
+                            "conditioning": link("7", 0),
+                            "start": reg_end,
+                            "end": 1.0,
+                        }),
+                    ),
+                );
+                prompt.insert(
+                    "final_neg".to_owned(),
+                    node(
+                        "ConditioningCombine",
+                        "合并两阶段负向",
+                        json!({
+                            "conditioning_1": link("neg_ts_reg", 0),
+                            "conditioning_2": link("neg_ts_glb", 0),
+                        }),
+                    ),
+                );
+                link("final_neg", 0)
+            } else {
+                link("7", 0)
+            }
+        } else {
+            link("7", 0)
+        }
+    } else {
+        link("7", 0)
+    };
 
     prompt.insert(
         "22".to_owned(),
@@ -2251,7 +2373,7 @@ pub fn build_multi_prompt(
                 base,
                 model_ref,
                 final_positive,
-                link("7", 0),
+                final_negative,
                 link("9", 0),
                 resolved_seed,
             ),
@@ -4613,6 +4735,33 @@ mod multi_tests {
             prompt["999_save"].inputs["images"],
             json!(["p2_1_detailer", 0])
         );
+        // Pass 1 分区负向隔离同样生效，且不泄漏动作词
+        assert_eq!(prompt["4"].inputs["negative"], json!(["final_neg", 0]));
+        let r0_neg = prompt["r0_neg_cond"].inputs["text"].as_str().unwrap_or("");
+        assert!(r0_neg.contains("white hair"));
+        assert!(!r0_neg.contains("kissing"));
+        let r1_neg = prompt["r1_neg_cond"].inputs["text"].as_str().unwrap_or("");
+        assert!(r1_neg.contains("black hair"));
+        assert!(!r1_neg.contains("breast grab"));
+    }
+
+    #[test]
+    fn multi_prompt_single_pass_also_gets_regional_negative() {
+        let mut p = params();
+        p.schedule.refine_per_char_lora = false;
+        p.regions[0].prompt = "1girl, black hair, red eyes".to_owned();
+        p.regions[0].action = "facing right, eyes closed, kissing".to_owned();
+        p.regions[1].prompt = "1girl, white hair, blue eyes, cat ears, cat tail".to_owned();
+        p.regions[1].action = "facing left, smiling, kissing".to_owned();
+        let prompt = build_multi_prompt(&p, &BTreeMap::new());
+        assert_eq!(prompt["4"].inputs["negative"], json!(["final_neg", 0]));
+        let r0_neg = prompt["r0_neg_cond"].inputs["text"].as_str().unwrap_or("");
+        assert!(r0_neg.contains("cat ears"));
+        assert!(r0_neg.contains("animal ears"));
+        assert!(r0_neg.contains("kemonomimi"));
+        assert!(r0_neg.contains("white hair"));
+        assert!(!r0_neg.contains("kissing"));
+        assert_eq!(prompt["neg_ts_reg"].inputs["end"], p.schedule.region_end);
     }
 
     #[test]

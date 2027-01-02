@@ -1291,8 +1291,24 @@ pub fn cross_character_exclusive_tags(mine: &str, others: &[&str]) -> String {
             if !tag.contains(' ') && tag.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
                 continue;
             }
-            seen.insert(low);
+            seen.insert(low.clone());
             out.push(tag.to_owned());
+            if matches!(
+                low.as_str(),
+                "cat ears"
+                    | "fox ears"
+                    | "wolf ears"
+                    | "dog ears"
+                    | "rabbit ears"
+                    | "bunny ears"
+                    | "animal ear fluff"
+            ) {
+                for syn in ["animal ears", "kemonomimi"] {
+                    if !mine_set.contains(syn) && seen.insert(syn.to_owned()) {
+                        out.push(syn.to_owned());
+                    }
+                }
+            }
         }
     }
     out.join(", ")
@@ -2725,6 +2741,8 @@ mod tests {
         assert!(excl.contains("white hair"));
         assert!(excl.contains("blue eyes"));
         assert!(excl.contains("cat ears"));
+        assert!(excl.contains("animal ears"));
+        assert!(excl.contains("kemonomimi"));
         for banned in [
             "XingMeng",
             "1girl",
