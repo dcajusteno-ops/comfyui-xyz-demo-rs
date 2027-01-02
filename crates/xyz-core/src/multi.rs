@@ -1538,7 +1538,7 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
         || summary_low.contains("portrait");
     let mut reported_shot_mismatch = false;
 
-    for r in params.regions.iter().filter(|r| r.enabled) {
+    for (idx, r) in params.regions.iter().enumerate().filter(|(_, r)| r.enabled) {
         if r.kind != RegionKind::Character && r.prompt.trim().is_empty() {
             issues.push(MultiLintIssue {
                 kind: MultiLintKind::EmptyObject,
@@ -1558,7 +1558,7 @@ pub fn multi_lint_issues(params: &MultiGenerationParams) -> Vec<MultiLintIssue> 
         }
         if r.kind == RegionKind::Character {
             let box_h = (r.bbox[2] - r.bbox[0]).max(0.0);
-            if box_h < 0.65 {
+            if box_h < 0.65 && !is_stacked_char_row(&params.regions, idx) {
                 issues.push(MultiLintIssue {
                     kind: MultiLintKind::CrushedCharBox,
                     message: format!(
@@ -1820,11 +1820,40 @@ pub fn clean_region_conflict_tags(params: &mut MultiGenerationParams) {
     }
 }
 
+/// 判断角色框是否为「上下整宽行」分区的一员（如传教士/骑乘位的上下叠放构图）。
+/// 上下叠放的行高约 52%，属于正常布局，不应被当成被压扁的角色框。
+fn is_stacked_char_row(regions: &[MultiRegion], idx: usize) -> bool {
+    let Some(r) = regions.get(idx) else {
+        return false;
+    };
+    if !r.enabled || r.kind != RegionKind::Character {
+        return false;
+    }
+    if r.bbox[1] > 0.02 || r.bbox[3] < 0.98 {
+        return false;
+    }
+    let cy = (r.bbox[0] + r.bbox[2]) / 2.0;
+    regions.iter().enumerate().any(|(j, other)| {
+        j != idx
+            && other.enabled
+            && other.kind == RegionKind::Character
+            && other.bbox[1] <= 0.02
+            && other.bbox[3] >= 0.98
+            && other.bbox[2] > r.bbox[0]
+            && r.bbox[2] > other.bbox[0]
+            && ((other.bbox[0] + other.bbox[2]) / 2.0 - cy).abs() >= 0.15
+    })
+}
+
 /// 自动整理底部道具与角色框避让（并修复旧版 S3.74 已压扁的角色框）：
 /// - 若存在贴底道具且伸得过高（`y1 < 0.72`），归位为底部全宽条 `[0.74, 0.0, 1.0, 1.0]`；
 /// - 有底部道具时，角色底边统一规整到 `0.80`（过大则收、已被压扁则**恢复**到 `0.80`）；
-/// - 无底部道具时，若角色被压扁（高度 `< 0.65`），自动恢复至 `y2 = 1.0` 全高。
+/// - 无底部道具时，若角色被压扁（高度 `< 0.65`），自动恢复至 `y2 = 1.0` 全高；
+/// - 上下整宽行分区的叠放构图（约 52% 行高）保持原样，不展开为全高。
 pub fn lift_chars_above_bottom_props(params: &mut MultiGenerationParams) {
+    let stacked: Vec<bool> = (0..params.regions.len())
+        .map(|i| is_stacked_char_row(&params.regions, i))
+        .collect();
     let mut touched_bottom_prop = false;
     let mut top_prop = 1.0_f64;
     for r in &mut params.regions {
@@ -1838,8 +1867,8 @@ pub fn lift_chars_above_bottom_props(params: &mut MultiGenerationParams) {
     }
     if touched_bottom_prop && top_prop < 0.95 {
         let target_y2 = (top_prop + 0.06).clamp(0.78, 0.95);
-        for r in &mut params.regions {
-            if r.enabled && r.kind == RegionKind::Character {
+        for (i, r) in params.regions.iter_mut().enumerate() {
+            if r.enabled && r.kind == RegionKind::Character && !stacked[i] {
                 let h = (r.bbox[2] - r.bbox[0]).max(0.0);
                 if r.bbox[2] > target_y2 || h < 0.65 {
                     r.bbox[2] = round3(target_y2.max(r.bbox[0] + 0.65).min(1.0));
@@ -1848,8 +1877,12 @@ pub fn lift_chars_above_bottom_props(params: &mut MultiGenerationParams) {
             }
         }
     } else {
-        for r in &mut params.regions {
-            if r.enabled && r.kind == RegionKind::Character && (r.bbox[2] - r.bbox[0]) < 0.65 {
+        for (i, r) in params.regions.iter_mut().enumerate() {
+            if r.enabled
+                && r.kind == RegionKind::Character
+                && !stacked[i]
+                && (r.bbox[2] - r.bbox[0]) < 0.65
+            {
                 r.bbox[2] = 1.0;
                 r.bbox = clamp_bbox(r.bbox);
             }
@@ -2825,6 +2858,36 @@ mod tests {
     }
 
     #[test]
+    fn stacked_char_rows_keep_layout_without_crushed_lint_or_expansion() {
+        let mut p = default_multi_params();
+        p.regions[0].bbox = [0.0, 0.0, 0.52, 1.0];
+        p.regions[1].bbox = [0.48, 0.0, 1.0, 1.0];
+        let issues = multi_lint_issues(&p);
+        assert!(
+            !issues
+                .iter()
+                .any(|i| i.kind == MultiLintKind::CrushedCharBox),
+            "上下整宽行不应报 CrushedCharBox"
+        );
+        lift_chars_above_bottom_props(&mut p);
+        assert_eq!(p.regions[0].bbox, [0.0, 0.0, 0.52, 1.0]);
+        assert_eq!(p.regions[1].bbox, [0.48, 0.0, 1.0, 1.0]);
+
+        let mut q = default_multi_params();
+        q.regions[0].bbox = [0.0, 0.0, 0.52, 0.52];
+        q.regions[1].bbox = [0.0, 0.48, 0.52, 1.0];
+        let issues = multi_lint_issues(&q);
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.kind == MultiLintKind::CrushedCharBox),
+            "非整宽半高框仍应报 CrushedCharBox"
+        );
+        lift_chars_above_bottom_props(&mut q);
+        assert!(q.regions[0].bbox[2] >= 0.99);
+    }
+
+    #[test]
     fn nsfw_presets_adapted_from_moss_are_complete_and_partitioned() {
         let presets = parse_multi_layout_presets(DEFAULT_MULTI_LAYOUT_PRESETS_JSON);
         let mf: Vec<&MultiLayoutPreset> = presets
@@ -2855,25 +2918,153 @@ mod tests {
                 assert!((48..=56).contains(&item.feather), "{}", preset.label);
                 let b = clamp_bbox(item.bbox);
                 assert!(
-                    b[2] - b[0] >= 0.65,
-                    "{} 角色画框过矮: {:?}",
+                    b[2] - b[0] >= 0.5 && b[3] - b[1] >= 0.5,
+                    "{} 角色画框过窄: {:?}",
                     preset.label,
                     b
                 );
                 let is_left_col = (b[1]).abs() < 1e-9 && (b[3] - 0.52).abs() < 1e-9;
                 let is_right_col = (b[1] - 0.48).abs() < 1e-9 && (b[3] - 1.0).abs() < 1e-9;
+                let is_top_row = (b[0]).abs() < 1e-9 && (b[2] - 0.52).abs() < 1e-9;
+                let is_bottom_row = (b[0] - 0.48).abs() < 1e-9 && (b[2] - 1.0).abs() < 1e-9;
                 assert!(
-                    is_left_col || is_right_col,
-                    "{} 角色画框非左右分区列: {:?}",
+                    is_left_col || is_right_col || is_top_row || is_bottom_row,
+                    "{} 角色画框非左右列/上下行分区: {:?}",
                     preset.label,
                     b
                 );
             }
             assert_ne!(
                 preset.items[0].bbox, preset.items[1].bbox,
-                "{} 两个角色不能共用同一分区列",
+                "{} 两个角色不能共用同一分区",
                 preset.label
             );
+            let b0 = clamp_bbox(preset.items[0].bbox);
+            let b1 = clamp_bbox(preset.items[1].bbox);
+            let lr_pair = (b0[1]).abs() < 1e-9
+                && (b0[3] - 0.52).abs() < 1e-9
+                && (b1[1] - 0.48).abs() < 1e-9
+                && (b1[3] - 1.0).abs() < 1e-9
+                || (b1[1]).abs() < 1e-9
+                    && (b1[3] - 0.52).abs() < 1e-9
+                    && (b0[1] - 0.48).abs() < 1e-9
+                    && (b0[3] - 1.0).abs() < 1e-9;
+            let tb_pair = (b0[0]).abs() < 1e-9
+                && (b0[2] - 0.52).abs() < 1e-9
+                && (b1[0] - 0.48).abs() < 1e-9
+                && (b1[2] - 1.0).abs() < 1e-9
+                || (b1[0]).abs() < 1e-9
+                    && (b1[2] - 0.52).abs() < 1e-9
+                    && (b0[0] - 0.48).abs() < 1e-9
+                    && (b0[2] - 1.0).abs() < 1e-9;
+            assert!(
+                lr_pair || tb_pair,
+                "{} 两个角色必须组成互补的左右列或上下行分区: {:?} / {:?}",
+                preset.label,
+                b0,
+                b1
+            );
+
+            let summary_low = preset.summary.to_ascii_lowercase();
+            let summary_tags: Vec<&str> = summary_low.split(',').map(str::trim).collect();
+            let penetrative = summary_tags
+                .iter()
+                .any(|t| *t == "vaginal" || *t == "anal" || *t == "pegging");
+            if penetrative {
+                for tag in ["sex", "moaning", "open mouth"] {
+                    assert!(
+                        summary_tags.contains(&tag),
+                        "{} 缺少多人性行为标签 `{tag}`: {}",
+                        preset.label,
+                        preset.summary
+                    );
+                }
+                if preset.category == "NSFW·男女" {
+                    for tag in ["penis", "pussy"] {
+                        assert!(
+                            summary_tags.contains(&tag),
+                            "{} 缺少 `{tag}`: {}",
+                            preset.label,
+                            preset.summary
+                        );
+                    }
+                } else {
+                    for tag in ["pussy", "dildo"] {
+                        assert!(
+                            summary_tags.contains(&tag),
+                            "{} 缺少 `{tag}`: {}",
+                            preset.label,
+                            preset.summary
+                        );
+                    }
+                }
+                if summary_tags.contains(&"missionary") {
+                    assert!(
+                        summary_tags.contains(&"legs up"),
+                        "{} 传教士缺少 `legs up`: {}",
+                        preset.label,
+                        preset.summary
+                    );
+                }
+                for item in &preset.items {
+                    assert!(
+                        !item
+                            .action
+                            .to_ascii_lowercase()
+                            .contains("arms around partner's shoulders"),
+                        "{} 行为仍含把脸拉近的环肩动作: {}",
+                        preset.label,
+                        item.action
+                    );
+                }
+            }
+            if preset.category == "NSFW·男女" && penetrative {
+                let male = preset
+                    .items
+                    .iter()
+                    .find(|i| i.prompt.to_ascii_lowercase().starts_with("1boy"))
+                    .expect("missing male item");
+                assert!(
+                    male.prompt.to_ascii_lowercase().contains("penis"),
+                    "{} 男性角色缺少 penis: {}",
+                    preset.label,
+                    male.prompt
+                );
+            }
+            if preset.category == "NSFW·女女"
+                && (summary_low.contains("strap-on")
+                    || summary_low.contains("double dildo")
+                    || summary_low.contains("dildo"))
+            {
+                assert!(
+                    summary_tags.contains(&"dildo"),
+                    "{} 缺少 dildo: {}",
+                    preset.label,
+                    preset.summary
+                );
+                let wearer = preset.items.iter().find(|i| {
+                    let p = i.prompt.to_ascii_lowercase();
+                    p.contains("strap-on") || p.contains("double dildo")
+                });
+                if let Some(wearer) = wearer {
+                    assert!(
+                        wearer.prompt.to_ascii_lowercase().contains("dildo"),
+                        "{} 佩戴方缺少 dildo: {}",
+                        preset.label,
+                        wearer.prompt
+                    );
+                } else {
+                    assert!(
+                        preset
+                            .items
+                            .iter()
+                            .any(|i| i.prompt.to_ascii_lowercase().contains("dildo")),
+                        "{} 角色描述缺少 dildo: {:?}",
+                        preset.label,
+                        preset.items.iter().map(|i| &i.prompt).collect::<Vec<_>>()
+                    );
+                }
+            }
 
             let prompts: Vec<String> = preset
                 .items

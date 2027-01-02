@@ -215,7 +215,7 @@ MOSS 画框布局编辑器的「构图模板」数据文件（S3.46 数据化，
 
 ## 8.2 `data/multi_layout_presets.json`
 
-多人工作流 v2 的「构图模板」数据文件（S3.59 引入，S3.68 重写为 v2 schema，S3.86 加入从 MOSS 复制的 135 套 NSFW 模板；运行时可编辑并热重载）。
+多人工作流 v2 的「构图模板」数据文件（S3.59 引入，S3.68 重写为 v2 schema，S3.86 加入从 MOSS 复制的 135 套 NSFW 模板，S3.87 优化适配质量与模板栏 UI；运行时可编辑并热重载）。
 
 ```json
 {
@@ -225,16 +225,25 @@ MOSS 画框布局编辑器的「构图模板」数据文件（S3.46 数据化，
       "label": "男女传教士（NSFW）",
       "category": "NSFW·男女",
       "suggested_aspect": "4:3",
-      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, on bed, ..., cowboy shot",
+      "summary": "1girl, 1boy, hetero, couple, missionary, vaginal, on bed, ..., cowboy shot, sex, moaning, open mouth, legs up, penis, pussy",
       "background": "bedroom, large bed, messy white sheets, ..., soft bokeh",
       "negative_prompt": "worst quality, ..., extra person, 2girls, ..., 2boys",
       "items": [
         {
           "kind": "character",
           "name": "男性角色",
-          "prompt": "1boy, short messy hair, shirtless, muscular",
+          "prompt": "1boy, short messy hair, nude, muscular, penis",
           "action": "on top, missionary, leaning forward, hands on bed, looking at partner, dominant",
-          "bbox": [0.0, 0.0, 1.0, 0.52],
+          "bbox": [0.0, 0.0, 0.52, 1.0],
+          "weight": 1.0,
+          "feather": 52
+        },
+        {
+          "kind": "character",
+          "name": "女性角色",
+          "prompt": "1girl, long hair, hair spread on pillow, nude",
+          "action": "lying on back, spread legs, gripping sheets, head back, blush, parted lips, looking at partner, legs up",
+          "bbox": [0.48, 0.0, 1.0, 1.0],
           "weight": 1.0,
           "feather": 52
         }
@@ -246,7 +255,11 @@ MOSS 画框布局编辑器的「构图模板」数据文件（S3.46 数据化，
 
 - 字段：`label` 模板名；`category` 分类（缺省时按角色数自动归为 `单人` / `双人` / `多人`）；`suggested_aspect` 推荐画幅（套用时自动同步画布比例）；`summary` 共享场景/互动英文 Danbooru 标签（全局生效，分区下发时自动剥离人数词）；`background` 背景环境标签；`negative_prompt` 负向词（非空时覆盖当前负向）；`items[]` 图层（`kind` 为 `character` / `object` / `background`，`prompt` 外貌服饰、`action` 姿态表情，`bbox` 为归一化 `[y1, x1, y2, x2]`，`weight` 0–2，`feather` 0–128 像素）。
 - 当前内置 153 套：18 套常规（`女女` 6 / `双人` 3 / `男女` 3 / `多人+` 3 / `单人` 2 / `氛围道具` 1）+ 135 套从 `data/moss_layout_presets.json` **复制适配**的 NSFW 模板（`NSFW·男女` 66 套 / `NSFW·女女` 69 套；标签沿用 MOSS 的 `（NSFW）` 后缀，文案与画框为独立副本，不读取 MOSS 文件）。
-- NSFW 适配规则（S3.86）：MOSS 中文描述改写为多人工作流可用的英文 Danbooru 标签（`summary` / `background` / 角色 `prompt` / `action`），`bbox` 从 MOSS 重叠主体框适配为多人分区引擎的左右整高列（`[0,0,1,0.52]` / `[0,0.48,1,1]`，按 MOSS 水平中心决定左右顺序，`feather=52`）；`NSFW·男女` 负向不含 `1boy`/`male`，`NSFW·女女` 负向保留 `1boy, male` 并补 `3girls`；角色 `prompt` 不保留 `{CHAR_A}`/`{CHAR_B}` 占位符。
+- NSFW 适配规则（S3.86 引入，S3.87 优化）：
+  - MOSS 中文描述改写为多人工作流可用的英文 Danbooru 标签（`summary` / `background` / 角色 `prompt` / `action`），角色 `prompt` 不保留 `{CHAR_A}`/`{CHAR_B}` 占位符；`NSFW·男女` 负向不含 `1boy`/`male`，`NSFW·女女` 负向保留 `1boy, male` 并补 `3girls`。
+  - **按体位方向自适应分区**：上下叠放体位（传教士、骑乘/背面骑乘、口交、69、胸交、指交/舔阴、骑脸、抱立、俯卧压身、床上缠绵等）使用上下整宽行 `[0,0,0.52,1]` / `[0.48,0,1,1]`；并排体位（后入跪姿/站立后入/扶桌/抵墙/镜子前/洗手台/侧卧/素股/互相自慰等）使用左右整高列 `[0,0,1,0.52]` / `[0,0.48,1,1]`（按 MOSS 人物框描述的上/下/左/右/前方关键词优先，其次几何关系），`feather=52`；引擎 `is_stacked_char_row` 识别上下整宽行，lint 不误报 `CrushedCharBox`，`lift_chars_above_bottom_props` 不把 52% 行高展开为全高。
+  - **显式行为/性征标签补强**：插入体位补 `sex, moaning, open mouth`，传教士补 `legs up`，男女插入补 `penis, pussy`，女女插入/假阳具补 `pussy, dildo`；非插入性行为按需补 `penis` / `pussy` / `dildo`（口交/胸交/足交/素股/自慰/颜射等）；男性插入时 `shirtless` 改 `nude`（衣着场景改 `pants down`/`towel slipping`/`swim trunks down`）并加 `penis`；把会把脸拉近的 `arms around partner's shoulders` 改为 `gripping sheets`。
+  - **角色名按性别/分类固定**：`NSFW·男女` 按 `1boy`/`1girl` 命名 `男性角色` / `女性角色`（修正 19/39/62 号 MOSS 预设原框 C0 为女性导致的错位）；`NSFW·女女` 为 `女性角色 A` / `女性角色 B`。
 - 加载：`load_multi_layout_presets` 优先读 `data/multi_layout_presets.json`，文件缺失或解析失败回退编译期内置默认（`include_str!` 同一份文件）；桌面端按 `mtime + 文件大小` 热重载。
 
 ---

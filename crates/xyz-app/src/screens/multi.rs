@@ -535,6 +535,31 @@ pub fn show_footer(ui: &mut Ui, cx: &mut UiCtx, state: &mut AppState) {
  * 1. 构图模板栏
  * ------------------------------------------------------------------ */
 
+/// 构图模板按钮显示名：去掉末尾的 `（NSFW）` 缩短按钮宽度，完整名称保留在悬停提示里。
+fn preset_button_label(label: &str) -> &str {
+    label.strip_suffix("（NSFW）").unwrap_or(label)
+}
+
+/// 构图模板悬停提示：完整名称、分类、推荐比例、图层数、共享场景；NSFW 模板追加成年人确认提示。
+fn preset_tooltip(preset: &MultiLayoutPreset) -> String {
+    let mut tip = format!(
+        "{}（{}）\n推荐比例：{}\n图层数：{}\n{}",
+        preset.label,
+        preset.effective_category(),
+        if preset.suggested_aspect.is_empty() {
+            "保持当前"
+        } else {
+            &preset.suggested_aspect
+        },
+        preset.items.len(),
+        preset.summary
+    );
+    if preset.label.ends_with("（NSFW）") {
+        tip.push_str("\n\nNSFW 成人向模板：请确认已成年并遵守当地法律法规。");
+    }
+    tip
+}
+
 fn layout_presets_card(
     ui: &mut Ui,
     cx: &mut UiCtx,
@@ -567,41 +592,13 @@ fn layout_presets_card(
     let mut picked: Option<MultiLayoutPreset> = None;
 
     card(ui, theme, |ui| {
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
             ui.label(
                 egui::RichText::new("构图模板")
                     .font(fonts::bold(13.0))
                     .color(theme.text()),
             );
-            for cat in &categories {
-                let count = if cat == "全部" {
-                    presets.len()
-                } else {
-                    presets
-                        .iter()
-                        .filter(|p| p.effective_category() == cat)
-                        .count()
-                };
-                let active = &state.multi_tab.layout_category == cat;
-                if button_sized(
-                    ui,
-                    cx,
-                    if active {
-                        ButtonKind::Primary
-                    } else {
-                        ButtonKind::Ghost
-                    },
-                    ButtonSize::Sm,
-                    &format!("{cat} {count}"),
-                    None,
-                    true,
-                )
-                .clicked()
-                {
-                    state.multi_tab.layout_category = cat.clone();
-                }
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if button_sized(
@@ -651,39 +648,67 @@ fn layout_presets_card(
             });
         });
         ui.add_space(6.0);
-        let active_cat = state.multi_tab.layout_category.clone();
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-            for preset in presets
-                .iter()
-                .filter(|p| active_cat == "全部" || p.effective_category() == active_cat)
-            {
-                let tip = format!(
-                    "推荐比例：{}\n图层数：{}\n{}",
-                    if preset.suggested_aspect.is_empty() {
-                        "保持当前"
-                    } else {
-                        &preset.suggested_aspect
-                    },
-                    preset.items.len(),
-                    preset.summary
-                );
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+            for cat in &categories {
+                let count = if cat == "全部" {
+                    presets.len()
+                } else {
+                    presets
+                        .iter()
+                        .filter(|p| p.effective_category() == cat)
+                        .count()
+                };
+                let active = &state.multi_tab.layout_category == cat;
                 if button_sized(
                     ui,
                     cx,
-                    ButtonKind::Secondary,
+                    if active {
+                        ButtonKind::Primary
+                    } else {
+                        ButtonKind::Ghost
+                    },
                     ButtonSize::Sm,
-                    &preset.label,
+                    &format!("{cat} {count}"),
                     None,
                     true,
                 )
-                .on_hover_text(tip)
                 .clicked()
                 {
-                    picked = Some(preset.clone());
+                    state.multi_tab.layout_category = cat.clone();
                 }
             }
         });
+        ui.add_space(6.0);
+        let active_cat = state.multi_tab.layout_category.clone();
+        egui::ScrollArea::vertical()
+            .id_salt("multi_layout_presets_scroll")
+            .max_height(140.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    for preset in presets
+                        .iter()
+                        .filter(|p| active_cat == "全部" || p.effective_category() == active_cat)
+                    {
+                        if button_sized(
+                            ui,
+                            cx,
+                            ButtonKind::Secondary,
+                            ButtonSize::Sm,
+                            preset_button_label(&preset.label),
+                            None,
+                            true,
+                        )
+                        .on_hover_text(preset_tooltip(preset))
+                        .clicked()
+                        {
+                            picked = Some(preset.clone());
+                        }
+                    }
+                });
+            });
     });
 
     if reload {
@@ -3643,5 +3668,26 @@ mod tests {
         // 点在选中框右下角应命中 Se 手柄
         let handle_hit = hit_test_regions(stage, &regions, "char", Pos2::new(200.0, 270.0));
         assert_eq!(handle_hit, Some(("char".into(), BoxHandle::Se)));
+    }
+
+    #[test]
+    fn preset_button_label_strips_nsfw_suffix_and_tooltip_keeps_full_label() {
+        assert_eq!(preset_button_label("男女传教士（NSFW）"), "男女传教士");
+        assert_eq!(preset_button_label("咖啡馆双人对坐"), "咖啡馆双人对坐");
+        let presets = xyz_core::multi::parse_multi_layout_presets(
+            xyz_core::multi::DEFAULT_MULTI_LAYOUT_PRESETS_JSON,
+        );
+        let nsfw = presets
+            .iter()
+            .find(|p| p.label == "男女传教士（NSFW）")
+            .expect("missing NSFW preset");
+        let tip = preset_tooltip(nsfw);
+        assert!(tip.contains("男女传教士（NSFW）"));
+        assert!(tip.contains("NSFW 成人向模板"));
+        let sfw = presets
+            .iter()
+            .find(|p| !p.label.ends_with("（NSFW）"))
+            .expect("missing SFW preset");
+        assert!(!preset_tooltip(sfw).contains("NSFW 成人向模板"));
     }
 }
