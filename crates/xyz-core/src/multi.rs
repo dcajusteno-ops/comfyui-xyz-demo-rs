@@ -1205,6 +1205,65 @@ pub fn strip_interaction_for_solo_refine(text: &str) -> String {
         .join(", ")
 }
 
+/// 通用跨角色互斥负向词生成：收集其他启用角色独有、且当前角色未出现的特征标签，
+/// 自动过滤通用人数/姿态/表情词、权重语法及单字大写 LoRA 触发词。
+pub fn cross_character_exclusive_tags(mine: &str, others: &[&str]) -> String {
+    const COMMON_SKIP: &[&str] = &[
+        "1girl",
+        "1boy",
+        "solo",
+        "nude",
+        "facing left",
+        "facing right",
+        "gentle smile",
+        "smile",
+        "smiling",
+        "blush",
+        "eyes closed",
+        "closed eyes",
+        "very long hair",
+        "long hair",
+        "short hair",
+        "sidelocks",
+        "ahoge",
+        "hair between eyes",
+        "hair intakes",
+        "straight hair",
+        "wavy hair",
+        "blunt bangs",
+        "profile",
+        "looking at viewer",
+        "looking at partner",
+    ];
+    let mine_set: std::collections::BTreeSet<String> = mine
+        .split(',')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for other in others {
+        for raw in other.split(',') {
+            let tag = raw.trim();
+            if tag.is_empty() || tag.contains('(') || tag.contains(':') {
+                continue;
+            }
+            let low = tag.to_ascii_lowercase();
+            if mine_set.contains(&low) || COMMON_SKIP.contains(&low.as_str()) || seen.contains(&low)
+            {
+                continue;
+            }
+            // 跳过单字大写触发词（如 Queen / XingMeng）
+            if !tag.contains(' ') && tag.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                continue;
+            }
+            seen.insert(low);
+            out.push(tag.to_owned());
+        }
+    }
+    out.join(", ")
+}
+
 /// 智能检查当前多人工作流配置中容易导致“不听话”的常见问题。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MultiLintKind {

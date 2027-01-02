@@ -2258,15 +2258,75 @@ pub fn build_multi_prompt(
         ),
     );
 
-    let mut final_latent = link("4", 0);
+    prompt.insert(
+        "10".to_owned(),
+        node(
+            "VAEDecode",
+            "VAE Decode",
+            json!({ "samples": link("4", 0), "vae": link("1", 2) }),
+        ),
+    );
+
+    let mut final_image_src: (String, i64) = ("10".to_owned(), 0);
     if refine_active && !refine_targets.is_empty() {
+        // 按画框左边缘 x1 排序，确保最左侧检测到的人脸对应最左侧角色框
+        refine_targets.sort_by(|(a, _), (b, _)| {
+            active_regions[*a].0.bbox[1].total_cmp(&active_regions[*b].0.bbox[1])
+        });
         let refine_denoise = if params.schedule.refine_denoise.is_finite() {
             params.schedule.refine_denoise.clamp(0.25, 0.70)
         } else {
             0.45
         };
         let refine_steps = params.schedule.refine_steps.clamp(6, 24);
-        for (seq, (r_idx, mask_ref)) in refine_targets.into_iter().enumerate() {
+        let target_count = refine_targets.len() as i64;
+        let all_char_prompts: Vec<(usize, String)> = active_regions
+            .iter()
+            .enumerate()
+            .filter(|(_, (r, _))| r.kind == crate::multi::RegionKind::Character)
+            .map(|(i, (_, t))| (i, t.clone()))
+            .collect();
+
+        prompt.insert(
+            "p2_det".to_owned(),
+            node(
+                "UltralyticsDetectorProvider",
+                "人脸检测器",
+                json!({ "model_name": "bbox/face_yolov9c.pt" }),
+            ),
+        );
+        prompt.insert(
+            "p2_segs".to_owned(),
+            node(
+                "BboxDetectorSEGS",
+                "检测角色人脸",
+                json!({
+                    "bbox_detector": link("p2_det", 0),
+                    "image": link("10", 0),
+                    "threshold": 0.35,
+                    "dilation": 24,
+                    "crop_factor": 2.0,
+                    "drop_size": 30,
+                    "labels": "all",
+                }),
+            ),
+        );
+        prompt.insert(
+            "p2_top".to_owned(),
+            node(
+                "ImpactSEGSOrderedFilter",
+                "选取最大人脸",
+                json!({
+                    "segs": link("p2_segs", 0),
+                    "target": "area(=w*h)",
+                    "order": true,
+                    "take_start": 0,
+                    "take_count": target_count,
+                }),
+            ),
+        );
+
+        for (seq, (r_idx, _mask_ref)) in refine_targets.into_iter().enumerate() {
             let (layer, raw_text) = &active_regions[r_idx];
             let p = format!("p2_{seq}");
             let ls = if layer.lora_strength.is_finite() {
@@ -2275,6 +2335,25 @@ pub fn build_multi_prompt(
                 0.85
             };
             let lora_id = format!("{p}_lora");
+            let seg_id = format!("{p}_seg");
+            let pos_id = format!("{p}_pos");
+            let neg_id = format!("{p}_neg");
+            let det_id = format!("{p}_detailer");
+
+            prompt.insert(
+                seg_id.clone(),
+                node(
+                    "ImpactSEGSOrderedFilter",
+                    &format!("锁定第 {} 张脸(左→右)", seq + 1),
+                    json!({
+                        "segs": link("p2_top", 0),
+                        "target": "x1",
+                        "order": false,
+                        "take_start": seq as i64,
+                        "take_count": 1,
+                    }),
+                ),
+            );
             prompt.insert(
                 lora_id.clone(),
                 node(
@@ -2291,10 +2370,13 @@ pub fn build_multi_prompt(
             );
             let char_only = crate::multi::strip_interaction_for_solo_refine(raw_text);
             let p2_text = crate::multi::join_non_empty(&[&style_prefix, &background, &char_only]);
-            let pos_id = format!("{p}_pos");
-            let neg_id = format!("{p}_neg");
-            let lat_id = format!("{p}_lat");
-            let ks_id = format!("{p}_ks");
+            let other_prompts: Vec<&str> = all_char_prompts
+                .iter()
+                .filter(|(i, _)| *i != r_idx)
+                .map(|(_, t)| t.as_str())
+                .collect();
+            let excl = crate::multi::cross_character_exclusive_tags(&char_only, &other_prompts);
+            let p2_neg = crate::multi::join_non_empty(&[&negative_text, &excl]);
             prompt.insert(
                 pos_id.clone(),
                 node(
@@ -2313,52 +2395,44 @@ pub fn build_multi_prompt(
                     &format!("精修负向: {}", layer.name),
                     json!({
                         "clip": link(&lora_id, 1),
-                        "text": &negative_text,
+                        "text": if p2_neg.is_empty() { " " } else { &p2_neg },
                     }),
                 ),
             );
             prompt.insert(
-                lat_id.clone(),
+                det_id.clone(),
                 node(
-                    "SetLatentNoiseMask",
-                    &format!("精修遮罩: {}", layer.name),
+                    "DetailerForEach",
+                    &format!("人脸 LoRA 精修: {}", layer.name),
                     json!({
-                        "samples": final_latent,
-                        "mask": mask_ref,
-                    }),
-                ),
-            );
-            prompt.insert(
-                ks_id.clone(),
-                node(
-                    "KSampler",
-                    &format!("精修采样: {}", layer.name),
-                    json!({
+                        "image": link(&final_image_src.0, final_image_src.1),
+                        "segs": link(&seg_id, 0),
                         "model": link(&lora_id, 0),
-                        "positive": link(&pos_id, 0),
-                        "negative": link(&neg_id, 0),
-                        "latent_image": link(&lat_id, 0),
+                        "clip": link(&lora_id, 1),
+                        "vae": link("1", 2),
+                        "guide_size": 512,
+                        "guide_size_for": true,
+                        "max_size": 1024,
                         "seed": (resolved_seed.saturating_add(seq as i64 + 1)) % (MAX_SEED as i64),
                         "steps": refine_steps,
                         "cfg": base.cfg,
                         "sampler_name": base.sampler_name,
                         "scheduler": base.scheduler,
+                        "positive": link(&pos_id, 0),
+                        "negative": link(&neg_id, 0),
                         "denoise": refine_denoise,
+                        "feather": 20,
+                        "noise_mask": true,
+                        "force_inpaint": true,
+                        "wildcard": "",
+                        "cycle": 1,
+                        "noise_mask_feather": 20,
                     }),
                 ),
             );
-            final_latent = link(&ks_id, 0);
+            final_image_src = (det_id, 0);
         }
     }
-
-    prompt.insert(
-        "10".to_owned(),
-        node(
-            "VAEDecode",
-            "VAE Decode",
-            json!({ "samples": final_latent, "vae": link("1", 2) }),
-        ),
-    );
 
     if let Some(latent) = img2img_latent_sized(
         &mut prompt,
@@ -2376,7 +2450,7 @@ pub fn build_multi_prompt(
     }
 
     let mut final_image =
-        insert_draw_text_node_sized(&mut prompt, base, ("10".to_owned(), 0), 28, res_w, res_h);
+        insert_draw_text_node_sized(&mut prompt, base, final_image_src, 28, res_w, res_h);
     final_image =
         insert_handwriting_node_sized(&mut prompt, base, final_image, link("22", 0), link("22", 1));
     final_image =
@@ -4502,15 +4576,24 @@ mod multi_tests {
             prompt["p2_1_lora"].inputs["lora_name"],
             "char_b.safetensors"
         );
-        // Pass 2 正向词不含 yuri/kissing/face-to-face
+        // Pass 2 正向词不含 yuri/kissing/face-to-face，且负向自动排除另一角色独有词
         let p2a = prompt["p2_0_pos"].inputs["text"].as_str().unwrap_or("");
         assert!(p2a.contains("black hair"));
         assert!(!p2a.contains("yuri"));
         assert!(!p2a.contains("kissing"));
-        // 采样链 4 -> p2_0_ks -> p2_1_ks -> VAEDecode
-        assert_eq!(prompt["p2_0_lat"].inputs["samples"], json!(["4", 0]));
-        assert_eq!(prompt["p2_1_lat"].inputs["samples"], json!(["p2_0_ks", 0]));
-        assert_eq!(prompt["10"].inputs["samples"], json!(["p2_1_ks", 0]));
+        let p2a_neg = prompt["p2_0_neg"].inputs["text"].as_str().unwrap_or("");
+        assert!(p2a_neg.contains("white hair"));
+        // 人脸检测精修链 10 -> p2_0_detailer -> p2_1_detailer -> 999_save
+        assert_eq!(prompt["p2_det"].class_type, "UltralyticsDetectorProvider");
+        assert_eq!(prompt["p2_0_detailer"].inputs["image"], json!(["10", 0]));
+        assert_eq!(
+            prompt["p2_1_detailer"].inputs["image"],
+            json!(["p2_0_detailer", 0])
+        );
+        assert_eq!(
+            prompt["999_save"].inputs["images"],
+            json!(["p2_1_detailer", 0])
+        );
     }
 
     #[test]
